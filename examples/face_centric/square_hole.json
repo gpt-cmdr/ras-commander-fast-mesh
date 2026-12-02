@@ -1,0 +1,12 @@
+{
+  "schema": "face-centric-input/v0",
+  "name": "Minimal square with a square hole (two closed arcs)",
+  "units": "ft (synthetic)",
+  "options": {"default_spacing": 10.0},
+  "nodes": [{"id": 1, "x": 0, "y": 0}, {"id": 2, "x": 40, "y": 40}],
+  "arcs": [
+    {"id": 1, "from": 1, "to": 1, "vertices": [[100, 0], [100, 100], [0, 100]]},
+    {"id": 2, "from": 2, "to": 2, "spacing": 5, "vertices": [[60, 40], [60, 60], [40, 60]]}
+  ],
+  "regions": [{"name": "island", "seed": [50, 50], "type": "hole"}]
+}

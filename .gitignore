@@ -1,0 +1,9 @@
+/target/
+/working/
+/data/
+*.hdf
+*.h5
+__pycache__/
+*.pyc
+/dist/
+/tools/fc-profile/target/

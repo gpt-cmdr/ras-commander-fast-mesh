@@ -1,0 +1,250 @@
+name: wheels
+
+# Builds the engine wheel (maturin `bindings = "bin"`, the `ras-commander-fast-mesh`
+# executable with the `hdf5` feature) and smoke-tests the installed wheel.
+# The internal release workflow consumes the sanitized wheel artifacts.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wheels-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_TOOLCHAIN: "1.100.0"
+  MATURIN_VERSION: "1.16.0"
+  # A reusable call retains the caller's GitHub context. For the release caller,
+  # github.sha is the commit of the tag checked out by both jobs.
+  FAST_MESH_GIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  change-plan:
+    name: CI change plan
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, clb-ci-linux]
+    timeout-minutes: 5
+    outputs:
+      heavy: ${{ steps.plan.outputs.heavy }}
+      public: ${{ steps.plan.outputs.public }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Verify conservative selection rules
+        run: python3 -m unittest discover -s .github/scripts -p test_ci_plan.py
+      - id: plan
+        env:
+          CI_FULL: ${{ vars.CLB_CI_FULL == 'true' || startsWith(github.ref, 'refs/tags/') }}
+        run: python3 .github/scripts/ci_plan.py
+
+  windows:
+    needs: change-plan
+    name: wheel / windows-x86_64
+    if: ${{ !cancelled() && (needs.change-plan.result != 'success' || needs.change-plan.outputs.heavy != 'false') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: [self-hosted, Windows, X64, clb-ci-windows]
+    timeout-minutes: 60
+    steps:
+      - name: Require a valid admission receipt
+        shell: bash
+        env:
+          PLAN_RESULT: ${{ needs.change-plan.result }}
+          PLAN_HEAVY: ${{ needs.change-plan.outputs.heavy }}
+        run: test "$PLAN_RESULT" = success && { test "$PLAN_HEAVY" = true || test "$PLAN_HEAVY" = false; }
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+
+      # CLB Windows image: rustup without proxies, so the toolchain's own cargo goes first.
+      - name: Put the toolchain's cargo on PATH
+        shell: bash
+        run: |
+          cargo_exe="$(rustup which cargo)"
+          cargo_exe="${cargo_exe//\\//}"
+          echo "${cargo_exe%/*}" >> "$GITHUB_PATH"
+
+      - name: CMake
+        shell: bash
+        run: |
+          if command -v cmake >/dev/null 2>&1; then
+            echo "cmake from the runner image: $(command -v cmake)"
+          else
+            uv tool install "cmake==3.31.10"
+            bin="$(uv tool dir --bin)"
+            echo "$bin" >> "$GITHUB_PATH"
+            export PATH="$(cygpath -u "$bin"):$PATH"
+          fi
+          cmake --version
+          rustc --version --verbose
+
+      # The bundled HDF5 C build (hdf5-metno-src) takes about 10 minutes uncached.
+      - name: Resolve Cargo cache paths
+        id: cargo-paths
+        shell: pwsh
+        run: |
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+          "home=$cargoHome" >> $env:GITHUB_OUTPUT
+          "Cargo cache root: $cargoHome" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Cache cargo and target
+        id: cargo-cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ steps.cargo-paths.outputs.home }}/registry/index
+            ${{ steps.cargo-paths.outputs.home }}/registry/cache
+            ${{ steps.cargo-paths.outputs.home }}/git/db
+            target
+          key: wheel-v2-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            wheel-v2-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+
+      - name: Cargo cache receipt
+        if: always()
+        shell: bash
+        env:
+          CACHE_HIT: ${{ steps.cargo-cache.outputs.cache-hit }}
+        run: echo "Cargo exact-key cache hit=${CACHE_HIT:-false}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Third-party notices are current
+        shell: bash
+        run: |
+          cargo fetch --locked
+          python -I scripts/dependency_notices.py --check
+
+      # The pinned x86 Math.Pow helper is built reproducibly (tools/netpow/build_netpow32.py)
+      # and goes into the wheel's .data/scripts, next to the engine.
+      - name: Stage wheel data
+        shell: bash
+        run: |
+          python -I tools/netpow/build_netpow32.py
+          python -I -m unittest discover -s scripts -p test_stage_wheel_data.py -v
+          python -I scripts/stage_wheel_data.py --platform windows
+
+      - name: Build wheel
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check "maturin==$MATURIN_VERSION"
+          python .github/scripts/ci_time.py wheel-build -- python -m maturin build --release --out dist/raw
+
+      - name: Test and sanitize wheel SBOM
+        run: |
+          python -I -m unittest discover -s scripts -p test_sanitize_wheel_sbom.py -v
+          python -I scripts/sanitize_wheel_sbom.py --input-dir dist/raw --output-dir dist
+
+      - name: Installed-wheel smoke test
+        shell: bash
+        run: |
+          python -m venv smoke
+          smoke/Scripts/python -m pip install --disable-pip-version-check --no-index --no-deps dist/*.whl
+          smoke/Scripts/python -I tools/smoke_engine_wheel.py
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel-windows-x86_64
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 30
+
+  # manylinux_2_28 without Docker (CLB Linux runners have none): maturin links through
+  # zig against glibc 2.28 and checks the wheel's manylinux compliance itself, as in
+  # ras-commander-fast-map. HEC-RAS is not involved.
+  linux:
+    needs: change-plan
+    name: wheel / linux-x86_64 (manylinux_2_28)
+    if: ${{ !cancelled() && (needs.change-plan.result != 'success' || needs.change-plan.outputs.heavy != 'false') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: [self-hosted, Linux, X64, clb-ci-linux, slurm]
+    timeout-minutes: 60
+    env:
+      PYTHON: python
+    steps:
+      - name: Require a valid admission receipt
+        shell: bash
+        env:
+          PLAN_RESULT: ${{ needs.change-plan.result }}
+          PLAN_HEAVY: ${{ needs.change-plan.outputs.heavy }}
+        run: test "$PLAN_RESULT" = success && { test "$PLAN_HEAVY" = true || test "$PLAN_HEAVY" = false; }
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain "$RUST_TOOLCHAIN"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustc" --version --verbose
+
+      - name: CMake
+        run: |
+          if ! command -v cmake >/dev/null 2>&1; then
+            python -m pip install --disable-pip-version-check "cmake==3.31.10"
+          fi
+          cmake --version
+      # Registry only: each Slurm job runs in its own /scratch/<job id> workspace with its own
+      # zig wrappers, so a cached target/ holds hdf5-metno-src CMake caches for another
+      # path and CMake refuses them.
+      - name: Cache cargo registry
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: wheel-manylinux_2_28-registry-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            wheel-manylinux_2_28-registry-${{ env.RUST_TOOLCHAIN }}-
+
+      - name: Third-party notices are current
+        run: |
+          cargo fetch --locked
+          "$PYTHON" -I scripts/dependency_notices.py --check
+
+      # Empty: the x86 Math.Pow helper is Windows-only.
+      - name: Stage wheel data
+        run: |
+          "$PYTHON" -I -m unittest discover -s scripts -p test_stage_wheel_data.py -v
+          "$PYTHON" -I scripts/stage_wheel_data.py --platform other
+
+      - name: Build wheel
+        run: |
+          "$PYTHON" -m pip install --disable-pip-version-check "maturin==$MATURIN_VERSION" "ziglang==0.15.2"
+          "$PYTHON" -m maturin build --release --out dist/raw --zig --compatibility manylinux_2_28
+
+      - name: Test and sanitize wheel SBOM
+        run: |
+          "$PYTHON" -I -m unittest discover -s scripts -p test_sanitize_wheel_sbom.py -v
+          "$PYTHON" -I scripts/sanitize_wheel_sbom.py --input-dir dist/raw --output-dir dist
+
+      - name: Installed-wheel smoke test
+        run: |
+          "$PYTHON" -m venv smoke
+          smoke/bin/python -m pip install --disable-pip-version-check --no-index --no-deps dist/*.whl
+          smoke/bin/python -I tools/smoke_engine_wheel.py
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel-linux-x86_64
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 30

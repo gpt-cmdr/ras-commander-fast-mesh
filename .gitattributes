@@ -1,0 +1,2 @@
+# Generated notices are compared byte for byte by scripts/dependency_notices.py --check.
+licenses/** text eol=lf

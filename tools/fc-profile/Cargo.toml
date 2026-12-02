@@ -1,0 +1,32 @@
+[package]
+name = "fc-profile"
+version = "0.0.1"
+edition = "2024"
+publish = false
+description = "Profiling harness for the face_centric mesher (stage timers, in-process stack sampler, heap peaks)"
+
+# Standalone: not a member of the library's (non-)workspace, so the library's
+# Cargo.lock and CI are untouched.
+[workspace]
+
+[dependencies]
+ras-commander-fast-mesh = { path = "../..", features = ["hdf5"] }
+serde_json = "1"
+backtrace = "0.3.74"
+dhat = { version = "0.3.3", optional = true }
+
+[features]
+default = []
+# dhat-rs heap profiler (replaces the counting allocator; slows the run).
+dhat-heap = ["dep:dhat"]
+
+# Same profiles as the library (release codegen; `profiling` adds symbols), so the harness can share
+# the library's target directory and its bundled HDF5 build:
+#   CARGO_TARGET_DIR=../../target cargo build --profile profiling
+[profile.release]
+overflow-checks = true
+
+[profile.profiling]
+inherits = "release"
+debug = true
+strip = false

@@ -1,0 +1,2475 @@
+//! End-to-end `mesh` pipeline: HEC-RAS project geometry in, a meshed project
+//! copy out.
+//!
+//! 1. Read the plain-text geometry (`.g##`): perimeter, seeds, settings and
+//!    breaklines come from it. Refinement regions and structure centerlines,
+//!    which HEC-RAS 7.x stores only in the geometry HDF, come from the source
+//!    `.g##.hdf` ([`lines`]); without one (or without the `hdf5` feature) only
+//!    the text breaklines are enforced, with a warning.
+//! 2. Mesh each selected 2D area: `legacy_701` from generated or stored seeds
+//!    with the enforced lines (breakline parts, refinement-region boundaries,
+//!    structure centerlines, as `legacy-compare` builds them), or
+//!    `face_centric` from a conceptual-mesh JSON.
+//! 3. Validate; refuse to write when the validator reports errors, unless forced.
+//! 4. Write a HEC-RAS 7.x geometry HDF (replace mode on a copy of the source
+//!    `.g##.hdf`, or standalone) and the matching `.g##` text: seed points are
+//!    the mesh's cell centers and `2D Locked=-1` is set, so HEC-RAS 7.0.1 keeps
+//!    the mesh. Mesh-generation settings are left as they are.
+//! 5. Write a JSON run manifest (input/output hashes, settings, versions, mesh
+//!    statistics, validation summary).
+//!
+//! Inputs are only read. Everything is written to a staging location first and
+//! moved into place only after it has been read back and verified.
+
+pub mod cli;
+pub mod fsx;
+pub mod lines;
+pub mod prof;
+pub mod projection;
+pub mod publish;
+pub mod repair;
+pub mod text;
+
+use crate::export::{AreaExport, AreaSettings, dss_now};
+use crate::face_centric::{self, FaceCentricInput};
+use crate::geom::{self, Point};
+use crate::gtext::{self, GeometryText, TextArea};
+use crate::legacy::{self, LegacyOptions, seeds};
+use crate::settings::{LegacyMeshSettings, Setting};
+use crate::validate::{self, Severity, ValidationOptions};
+use serde_json::{Value, json};
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// Typed pipeline failures. The CLI maps these to exit status 2.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PipelineError {
+    Usage(String),
+    Io {
+        path: PathBuf,
+        message: String,
+    },
+    /// Geometry text could not be read or edited.
+    Text(String),
+    Settings {
+        area: String,
+        message: String,
+    },
+    Seeds {
+        area: String,
+        message: String,
+    },
+    Mesh {
+        area: String,
+        message: String,
+    },
+    /// The validator found errors and `force` was not given.
+    Validation {
+        summary: String,
+    },
+    Unsupported(String),
+    Input(String),
+    Export(String),
+    /// A written output did not read back as intended.
+    Verify(String),
+    Internal(String),
+}
+
+impl fmt::Display for PipelineError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Usage(s) => write!(f, "usage: {s}"),
+            Self::Io { path, message } => write!(f, "{}: {message}", path.display()),
+            Self::Text(s) => write!(f, "geometry text: {s}"),
+            Self::Settings { area, message } => write!(f, "area {area:?} settings: {message}"),
+            Self::Seeds { area, message } => write!(f, "area {area:?} seed generation: {message}"),
+            Self::Mesh { area, message } => write!(f, "area {area:?} meshing: {message}"),
+            Self::Validation { summary } => write!(
+                f,
+                "validation failed, nothing written (pass --force to write anyway): {summary}"
+            ),
+            Self::Unsupported(s) => write!(f, "unsupported: {s}"),
+            Self::Input(s) => write!(f, "input: {s}"),
+            Self::Export(s) => write!(f, "HDF export: {s}"),
+            Self::Verify(s) => write!(f, "verification failed: {s}"),
+            Self::Internal(s) => write!(f, "internal error: {s}"),
+        }
+    }
+}
+
+impl std::error::Error for PipelineError {}
+
+impl From<crate::export::ExportError> for PipelineError {
+    fn from(e: crate::export::ExportError) -> Self {
+        match e {
+            crate::export::ExportError::Verify(s) => Self::Verify(s),
+            other => Self::Export(other.to_string()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Legacy701,
+    FaceCentric,
+}
+
+impl Mode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Legacy701 => "legacy_701",
+            Self::FaceCentric => "face_centric",
+        }
+    }
+}
+
+/// Selects a mesher and its output equivalence contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Profile {
+    Hec701Exact,
+    Ras2025Exact,
+    Hec701Fast,
+    Ras2025Fast,
+    Rascmdr7x,
+}
+
+impl Profile {
+    pub const ALL: [Self; 5] = [
+        Self::Hec701Exact,
+        Self::Ras2025Exact,
+        Self::Hec701Fast,
+        Self::Ras2025Fast,
+        Self::Rascmdr7x,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hec701Exact => "hec701-exact",
+            Self::Ras2025Exact => "ras2025-exact",
+            Self::Hec701Fast => "hec701-fast",
+            Self::Ras2025Fast => "ras2025-fast",
+            Self::Rascmdr7x => "rascmdr-7x",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hec701Exact => "Official equivalent: HEC-RAS 7.0.1",
+            Self::Ras2025Exact => "Official equivalent: RAS2025 (build 0.1.0.5048)",
+            Self::Hec701Fast => "Fast, 7.0.1 type (not official-equivalent)",
+            Self::Ras2025Fast => "Fast, RAS2025 type (not official-equivalent)",
+            Self::Rascmdr7x => "RAS Commander mesher for HEC-RAS 7.x",
+        }
+    }
+
+    pub fn mode(self) -> Mode {
+        match self {
+            Self::Hec701Exact | Self::Hec701Fast | Self::Rascmdr7x => Mode::Legacy701,
+            Self::Ras2025Exact | Self::Ras2025Fast => Mode::FaceCentric,
+        }
+    }
+
+    pub fn official_equivalent(self) -> bool {
+        matches!(self, Self::Hec701Exact | Self::Ras2025Exact)
+    }
+
+    pub fn available(self) -> bool {
+        self.official_equivalent()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeedSource {
+    /// RAS Mapper-style seed generation from the perimeter and settings.
+    Generated,
+    /// The `Storage Area 2D Points=` stored in the geometry text.
+    Stored,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HdfMode {
+    /// Replace when a source geometry HDF exists, otherwise standalone.
+    Auto,
+    Replace,
+    Standalone,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Units {
+    UsCustomary,
+    Si,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Output {
+    /// Copy the whole project folder to this new directory and mesh the copy.
+    ProjectCopy(PathBuf),
+    /// Write the geometry text and HDF to these new paths.
+    Paths { geom: PathBuf, hdf: PathBuf },
+    /// Mesh and validate only; write nothing.
+    DryRun,
+}
+
+/// One conceptual-mesh input for `face_centric`: for a named area, or for the
+/// only selected area.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Conceptual {
+    pub area: Option<String>,
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Clone)]
+pub struct MeshRequest {
+    pub geometry: PathBuf,
+    /// Source geometry HDF; default `<geometry>.hdf` when it exists.
+    pub source_hdf: Option<PathBuf>,
+    /// Areas to mesh; empty = every 2D area in the text.
+    pub areas: Vec<String>,
+    pub mode: Mode,
+    /// Explicit profile; when omitted, the exact profile for `mode` is used.
+    pub profile: Option<Profile>,
+    pub seeds: SeedSource,
+    pub conceptual: Vec<Conceptual>,
+    /// `--region-type` for areas whose conceptual mesh is derived from the 7.x
+    /// geometry (`face_centric` without `--conceptual` for the area). `None`
+    /// is the default, `triangle_paver` ([`face_centric::from701`]).
+    pub region_type: Option<String>,
+    /// `--create-area`: a named `--conceptual <area>=…` input whose area is not
+    /// in the geometry text creates that 2D area (a block with HEC-RAS 7.0.1's
+    /// default keys) instead of failing. Without it a missing area is an error.
+    pub create_areas: bool,
+    /// Magnetize facepoints onto the enforced lines (HEC-RAS 7.0.1 rule). On by
+    /// default for stored and generated seeds.
+    pub enforce_breaklines: bool,
+    /// Seed-generation rules for generated seeds.
+    pub seed_rules: seeds::SeedRules,
+    /// Opt-in repair stage (`--repair`, `legacy_701` only): RAS Commander's
+    /// seed and perimeter repairs ([`repair`]). `None` keeps the default:
+    /// mesh once and refuse on errors.
+    pub repair: Option<repair::RepairOptions>,
+    /// Whose mesh to build (`--numbering`): `Ras.exe` compiling the area from
+    /// the written text (default, what HEC-RAS 7.0.1 rebuilds), or RAS
+    /// Mapper's in-memory mesh as `GeomMesh.generate` saves it. They differ in
+    /// numbering (x87 against double arithmetic up to 5500 cells) and, with
+    /// `--repair`, in the seeds meshed (text-rounded against in-memory).
+    pub numbering: legacy::TargetHost,
+    /// Write even when validation reports errors.
+    pub force: bool,
+    /// Lock the areas (text `2D Locked=-1` and HDF `Attributes.Locked`).
+    pub lock: bool,
+    pub hdf_mode: HdfMode,
+    /// `--si`/`--us`. The pipeline resolves the units once with
+    /// [`resolve_units`] (this override, else the owning project; in replace
+    /// mode the source HDF's) and meshes with the result; [`mesh_geometry`]
+    /// itself treats `None` as US Customary.
+    pub units: Option<Units>,
+    pub output: Output,
+    /// Replace existing output files (`Output::Paths` only).
+    pub overwrite: bool,
+    pub manifest: Option<PathBuf>,
+    /// The command line, recorded in the manifest.
+    pub command: Vec<String>,
+}
+
+impl MeshRequest {
+    pub fn new(geometry: impl Into<PathBuf>, output: Output) -> Self {
+        Self {
+            geometry: geometry.into(),
+            source_hdf: None,
+            areas: Vec::new(),
+            mode: Mode::Legacy701,
+            profile: None,
+            seeds: SeedSource::Generated,
+            conceptual: Vec::new(),
+            region_type: None,
+            create_areas: false,
+            enforce_breaklines: true,
+            seed_rules: seeds::SeedRules::default(),
+            repair: None,
+            numbering: legacy::TargetHost::RasExe,
+            force: false,
+            lock: true,
+            hdf_mode: HdfMode::Auto,
+            units: None,
+            output,
+            overwrite: false,
+            manifest: None,
+            command: Vec::new(),
+        }
+    }
+    pub fn resolved_profile(&self) -> Profile {
+        self.profile.unwrap_or(match self.mode {
+            Mode::Legacy701 => Profile::Hec701Exact,
+            Mode::FaceCentric => Profile::Ras2025Exact,
+        })
+    }
+
+    fn incompatible_controls(&self) -> Vec<(&'static str, &'static str)> {
+        let mut controls = Vec::new();
+        match self.resolved_profile() {
+            Profile::Hec701Exact => {
+                if self.seed_rules == seeds::SeedRules::V6Fit {
+                    controls.push(("--seed-rules v6fit", "non-hec-seed-rules"));
+                }
+                if !self.enforce_breaklines {
+                    controls.push(("--no-enforce-breaklines", "breakline-enforcement-disabled"));
+                }
+                if self.region_type.is_some() {
+                    controls.push(("--region-type", "face-centric-controls-in-legacy"));
+                }
+            }
+            Profile::Ras2025Exact if self.repair.is_some() || !self.enforce_breaklines => {
+                controls.push((
+                    "--repair (including its budget options) or --no-enforce-breaklines",
+                    "legacy-controls-in-face-centric",
+                ));
+            }
+            _ => {}
+        }
+        if self.resolved_profile().official_equivalent() && self.force {
+            controls.push(("--force", "validation-override"));
+        }
+        controls
+    }
+
+    fn equivalence_reasons(&self) -> Vec<&'static str> {
+        self.incompatible_controls()
+            .into_iter()
+            .map(|(_, reason)| reason)
+            .collect()
+    }
+
+    pub(crate) fn check_profile(&self) -> Result<(), PipelineError> {
+        let profile = self.resolved_profile();
+        if !profile.available() {
+            return Err(PipelineError::Unsupported(format!(
+                "profile {} is not implemented",
+                profile.as_str()
+            )));
+        }
+        if profile.mode() != self.mode {
+            return Err(PipelineError::Unsupported(format!(
+                "profile {} requires mode {}",
+                profile.as_str(),
+                profile.mode().as_str()
+            )));
+        }
+        if self.profile.is_some() {
+            let controls: Vec<_> = self
+                .incompatible_controls()
+                .into_iter()
+                .map(|(flag, _)| flag)
+                .collect();
+            if !controls.is_empty() {
+                return Err(PipelineError::Usage(format!(
+                    "--profile {} does not support {}",
+                    profile.as_str(),
+                    controls.join(", ")
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// One meshed area, ready to write.
+#[derive(Debug, Clone)]
+pub struct MeshedArea {
+    pub export: AreaExport,
+    pub text_edit: text::AreaTextEdit,
+    pub validation: validate::Report,
+    /// Precomputed HEC-RAS HDF layout tables shared between `validate` and the
+    /// HDF writer when `table_layout::derive_with` succeeded with closed interior
+    /// fans (`validate::validate_with_layout`). `None` falls back to deriving
+    /// in the writer.
+    pub tables: Option<Arc<crate::table_layout::LayoutTables>>,
+    /// Manifest section for this area.
+    pub info: Value,
+    pub equivalence_reasons: Vec<&'static str>,
+    /// Replace the shared `Polygon Points` row too (the perimeter changed).
+    pub perimeter_changed: bool,
+    /// Copied into the manifest's `warnings` and printed.
+    pub warnings: Vec<String>,
+    /// The conceptual-mesh JSON this area was meshed from and the SHA-256 of
+    /// the bytes that were read (`face_centric`), re-checked before publishing.
+    pub conceptual_input: Option<(PathBuf, String)>,
+    /// The conceptual mesh derived from the 7.x geometry (`face_centric`
+    /// without a JSON input), written next to the manifest for audit.
+    pub derived_conceptual: Option<DerivedConceptual>,
+    /// A new 2D area (a further part of a split face_centric mesh), added to
+    /// the geometry text and HDF rather than replacing an existing area.
+    pub added: bool,
+}
+
+/// A derived conceptual-mesh JSON (a `face-centric-input/v0` file with its
+/// `derivation` record) and where it goes.
+#[derive(Debug, Clone)]
+pub struct DerivedConceptual {
+    /// File name, written next to the manifest.
+    pub file_name: String,
+    pub bytes: Vec<u8>,
+    pub sha256: String,
+}
+
+/// Where an area's conceptual mesh comes from.
+enum ConceptualSource<'a> {
+    Json(&'a Path),
+    Derived(Box<face_centric::from701::Derived>),
+    /// A native RAS2025 project (`*.ras`) or geometry (`*.h5`).
+    Ras2025(&'a Path),
+}
+
+/// True when a `--conceptual` path names a RAS2025 project or geometry.
+fn is_ras2025(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ras") || e.eq_ignore_ascii_case("h5"))
+}
+
+/// `Storage Area Mannings=` of a 2D area created with `--create-area`
+/// (HEC-RAS 7.0.1's default for a new 2D flow area).
+pub const NEW_AREA_MANNINGS: f64 = 0.06;
+
+/// File-name-safe form of an area name.
+fn slug(name: &str) -> String {
+    let s: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if s.is_empty() { "area".into() } else { s }
+}
+
+/// Read a RAS2025 project's conceptual mesh for area `name`: the input, its
+/// manifest record and the (file, SHA-256) re-checked before publishing.
+#[cfg(feature = "hdf5")]
+fn read_ras2025(
+    name: &str,
+    path: &Path,
+    req: &MeshRequest,
+) -> Result<(FaceCentricInput, Value, (PathBuf, String)), PipelineError> {
+    use face_centric::ras2025_project::{self, ReadError};
+    let r = ras2025_project::read(path).map_err(|e| match e {
+        ReadError::Io { path, message } => PipelineError::Io { path, message },
+        ReadError::Input(m) => PipelineError::Input(format!("area {name:?}: {m}")),
+        ReadError::Unsupported { .. } => PipelineError::Unsupported(format!("area {name:?}: {e}")),
+    })?;
+    // The RAS2025 project's units must be the 7.x geometry's.
+    if let (Some(u), Some(target)) = (r.units.as_deref(), req.units) {
+        let want = match target {
+            Units::Si => "SI",
+            Units::UsCustomary => "US Customary",
+        };
+        if u != want {
+            return Err(PipelineError::Input(format!(
+                "area {name:?}: the RAS2025 project is in {u} but the 7.x geometry is in {want}"
+            )));
+        }
+    }
+    let sha = fsx::sha256_file(&r.geometry)?;
+    let record = json!({
+        "source": "native RAS2025 project",
+        "project": path.display().to_string(),
+        "geometry": r.geometry.display().to_string(),
+        "geometry_sha256": &sha,
+        "units": r.units,
+        "schema": r.input.schema, "name": r.input.name,
+        "reader": ras2025_project::READ_SCHEMA,
+    });
+    Ok((r.input, record, (r.geometry, sha)))
+}
+
+/// Without the `hdf5` feature a RAS2025 project cannot be read.
+#[cfg(not(feature = "hdf5"))]
+fn read_ras2025(
+    name: &str,
+    path: &Path,
+    _req: &MeshRequest,
+) -> Result<(FaceCentricInput, Value, (PathBuf, String)), PipelineError> {
+    Err(PipelineError::Unsupported(format!(
+        "area {name:?}: reading the RAS2025 project {} needs the hdf5 feature",
+        path.display()
+    )))
+}
+
+/// Derive the conceptual mesh of a 7.x area ([`face_centric::from701`]) from
+/// the settings `legacy_701` reads: the area's text, its breaklines (HDF
+/// rows when they pair with the text), refinement regions and SA/2D
+/// connection centerlines (source HDF).
+fn derive_area(
+    g: &GeometryText,
+    a: &TextArea,
+    req: &MeshRequest,
+    src: &lines::SourceFeatures,
+) -> Result<(face_centric::from701::Derived, Vec<String>), PipelineError> {
+    use face_centric::from701::{self, AreaRegionType, DeriveError, DeriveOptions};
+    let name = a.name.clone();
+    let region_type = match req.region_type.as_deref() {
+        None => AreaRegionType::default(),
+        Some(s) => AreaRegionType::parse(s).map_err(|e| match e {
+            DeriveError::Unsupported { .. } => {
+                PipelineError::Unsupported(format!("--region-type {e}"))
+            }
+            other => PipelineError::Usage(format!("--region-type: {other}")),
+        })?,
+    };
+    let perimeter = ccw_closed(&a.perimeter);
+    let enforced = lines::area_lines_for(g, &perimeter, src, legacy::TargetHost::RasExe);
+    let bls: Vec<&gtext::TextBreakline> = enforced.text_breaklines.iter().collect();
+    let settings_err = |e: crate::settings::SettingsError| PipelineError::Settings {
+        area: name.clone(),
+        message: e.to_string(),
+    };
+    // Imported seeds leave no spacing (`Spacing dx` 0): size the regions from
+    // the stored seeds instead, and say so in the derivation.
+    let mut inferred = None;
+    let mut settings = match LegacyMeshSettings::from_text(a, &bls, g.program_version.clone()) {
+        Ok(s) => s,
+        Err(crate::settings::SettingsError::MissingSpacing { .. }) => {
+            let Some(h) = stored_seed_cell_size(a) else {
+                return Err(settings_err(no_seed_spacing(a)));
+            };
+            let mut with_h = a.clone();
+            let pg = with_h.point_generation.get_or_insert_with(Default::default);
+            pg.spacing_dx = Some(h);
+            pg.spacing_dy = Some(h);
+            let mut s = LegacyMeshSettings::from_text(&with_h, &bls, g.program_version.clone())
+                .map_err(settings_err)?;
+            s.spacing_dx.source = crate::settings::Source::Inferred;
+            s.spacing_dy.source = crate::settings::Source::Inferred;
+            inferred = Some(h);
+            s
+        }
+        Err(e) => return Err(settings_err(e)),
+    };
+    enforced.complete_settings(&mut settings);
+    let mut ring = perimeter;
+    ring.pop();
+    let area = from701::Area701 {
+        name: &name,
+        perimeter: vec![ring],
+        settings: &settings,
+    };
+    let opts = DeriveOptions {
+        region_type,
+        units: req.units.map(|u| u.hdf_name().to_string()),
+        ..DeriveOptions::default()
+    };
+    let mut derived = from701::derive_meshable(&area, &opts).map_err(|e| match e {
+        DeriveError::Unsupported { .. } => {
+            PipelineError::Unsupported(format!("area {name:?}: {e}"))
+        }
+        DeriveError::Input(m) => PipelineError::Input(format!("area {name:?}: {m}")),
+        DeriveError::Topology(_) => PipelineError::Mesh {
+            area: name.clone(),
+            message: e.to_string(),
+        },
+    })?;
+    if let Some(h) = inferred
+        && let Some(list) = derived.provenance["approximations"].as_array_mut()
+    {
+        list.insert(
+            0,
+            json!({
+                "feature": "2D area",
+                "name": name,
+                "setting": "cell size",
+                "detail": format!(
+                    "no positive Spacing dx (imported seeds); region size {h} = sqrt(perimeter \
+                     area / {} stored seeds), the mean stored cell as a square",
+                    a.seeds.len()
+                ),
+            }),
+        );
+        // The manifest reads the input's copy of the provenance.
+        derived.input.derivation = Some(derived.provenance.clone());
+    }
+    let mut warnings: Vec<String> = enforced
+        .warnings
+        .iter()
+        .map(|w| format!("area {name:?}: {w}"))
+        .collect();
+    if let Some(r) = &src.unavailable {
+        warnings.push(format!(
+            "area {name:?}: the source geometry HDF was not read ({r}); refinement regions and \
+             SA/2D connection lines are not in the derived conceptual mesh"
+        ));
+    }
+    let n_appr = derived.provenance["approximations"]
+        .as_array()
+        .map_or(0, Vec::len);
+    if n_appr > 0 {
+        warnings.push(format!(
+            "area {name:?}: {n_appr} 7.x setting(s) have no RAS2025 equivalent and are approximated \
+             (manifest areas[].derivation.approximations)"
+        ));
+    }
+    Ok((derived, warnings))
+}
+
+/// Why `hec701-exact` keeps `face_crossing` as a warning. HEC-RAS 7.0.1 has
+/// no face-crossing check: its own mesh of LWI Lower Red's stored seeds holds
+/// faces that cross (1876703 crosses 1876425 and 1876734), and fast-mesh
+/// reproduces them. The profile's claim is HEC's construction, whose own
+/// checks are replayed, so it writes what HEC-RAS writes and reports the
+/// crossings. Other profiles keep them as errors.
+pub const HEC701_ACCEPTS_FACE_CROSSINGS: &str = concat!(
+    "hec701-exact: HEC-RAS 7.0.1 performs no face-crossing check and writes meshes ",
+    "whose faces cross (LWI Lower Red); reported, not refused"
+);
+
+/// Validator findings a profile's reference accepts (kept as warnings, listed
+/// under the manifest's `validation.accepted`).
+pub(crate) fn apply_profile_rules(v: &mut validate::Report, profile: Profile) {
+    if profile == Profile::Hec701Exact {
+        v.accept("face_crossing", HEC701_ACCEPTS_FACE_CROSSINGS);
+    }
+}
+
+/// The typed error for generating seeds in an area without spacing.
+fn no_seed_spacing(a: &TextArea) -> crate::settings::SettingsError {
+    crate::settings::SettingsError::NoSeedSpacing {
+        area: a.name.clone(),
+        point_generation: a.point_generation.as_ref().map(|p| p.raw.clone()),
+        stored_seeds: a.seeds.len(),
+    }
+}
+
+/// Side of a square with the stored seeds' mean cell area (perimeter area
+/// over stored seed count): what `Spacing dx` is for a square-lattice 7.x
+/// mesh. `None` without stored seeds or a positive perimeter area.
+fn stored_seed_cell_size(a: &TextArea) -> Option<f64> {
+    let area = geom::signed_area(&a.perimeter).abs();
+    let h = (area / a.seeds.len() as f64).sqrt();
+    (!a.seeds.is_empty() && h.is_finite() && h > 0.0).then_some(h)
+}
+
+/// Perimeter as a counter-clockwise ring with a closing duplicate, the way
+/// HEC-RAS stores the area `Perimeter` dataset.
+pub fn ccw_closed(per: &[Point]) -> Vec<Point> {
+    let mut v = per.to_vec();
+    if v.len() >= 2 && v.first() == v.last() {
+        v.pop();
+    }
+    // HEC-RAS reverses the closed point list, so a reversed ring keeps its
+    // first vertex (the `Perimeter` dataset HEC-RAS 7.0.1 writes).
+    if geom::signed_area(&v) < 0.0 && v.len() > 1 {
+        v[1..].reverse();
+    }
+    if let Some(&p) = v.first() {
+        v.push(p);
+    }
+    v
+}
+
+fn text_f32(a: &TextArea, key: &str, dflt: f32) -> f32 {
+    a.keys
+        .get(key)
+        .and_then(|v| gtext::parse_optional_f64(v).ok().flatten())
+        .filter(|x| x.is_finite())
+        .map_or(dflt, |x| x as f32)
+}
+
+fn text_flag(a: &TextArea, key: &str) -> bool {
+    a.keys
+        .get(key)
+        .is_some_and(|v| v.trim().parse::<i64>().is_ok_and(|x| x != 0))
+}
+
+/// `Attributes` row values from the area's text keys (HEC-RAS rewrites this row
+/// from the text on every geometry preprocess). Missing keys get the 7.0.1
+/// defaults; spacing and shift come from `Storage Area Point Generation Data=`.
+pub fn area_settings_from_text(a: &TextArea) -> AreaSettings {
+    let d = AreaSettings::default();
+    let pg = a.point_generation.clone().unwrap_or_default();
+    let opt = |v: Option<f64>| v.filter(|x| x.is_finite()).map_or(f32::NAN, |x| x as f32);
+    let dx = opt(pg.spacing_dx.filter(|x| *x > 0.0));
+    let dy = pg
+        .spacing_dy
+        .filter(|x| x.is_finite() && *x > 0.0)
+        .map_or(dx, |x| x as f32);
+    AreaSettings {
+        mann: text_f32(a, "Storage Area Mannings", d.mann),
+        multiple_face_mann_n: text_flag(a, "2D Multiple Face Mann n"),
+        composite_lc: text_flag(a, "2D Composite LC"),
+        cell_vol_tol: text_f32(a, "2D Cell Volume Filter Tolerance", d.cell_vol_tol),
+        cell_min_area_fraction: text_f32(
+            a,
+            "2D Cell Minimum Area Fraction",
+            d.cell_min_area_fraction,
+        ),
+        face_profile_tol: text_f32(a, "2D Face Profile Filter Tolerance", d.face_profile_tol),
+        face_area_tol: text_f32(
+            a,
+            "2D Face Area Elevation Profile Filter Tolerance",
+            d.face_area_tol,
+        ),
+        face_conv_ratio: text_f32(
+            a,
+            "2D Face Area Elevation Conveyance Ratio",
+            d.face_conv_ratio,
+        ),
+        laminar_depth: text_f32(a, "2D Face Area Laminar Depth", d.laminar_depth),
+        min_face_length_ratio: text_f32(a, "2D Face Min Length Ratio", d.min_face_length_ratio),
+        spacing_dx: dx,
+        spacing_dy: dy,
+        shift_dx: opt(pg.shift_dx),
+        shift_dy: opt(pg.shift_dy),
+    }
+}
+
+fn setting_json<T: serde::Serialize>(s: &Setting<T>) -> Value {
+    json!({"value": s.value, "source": format!("{:?}", s.source)})
+}
+
+fn settings_json(s: &LegacyMeshSettings) -> Value {
+    json!({
+        "spacing_dx": setting_json(&s.spacing_dx),
+        "spacing_dy": setting_json(&s.spacing_dy),
+        "shift_dx": s.shift_dx,
+        "shift_dy": s.shift_dy,
+        "min_face_length_ratio": setting_json(&s.min_face_length_ratio),
+        "breaklines": s.breaklines.iter().map(|b| json!({
+            "name": b.name,
+            "points": b.points.len(),
+            "near_spacing": setting_json(&b.near_spacing),
+            "far_spacing": setting_json(&b.far_spacing),
+            "near_repeats": setting_json(&b.near_repeats),
+            "protection_radius": setting_json(&b.protection_radius),
+        })).collect::<Vec<_>>(),
+        "refinement_regions": s.refinement_regions.len(),
+        "program_version": s.program_version,
+    })
+}
+
+fn attribute_settings_json(s: &AreaSettings) -> Value {
+    // Through the f32's shortest decimal form, so 0.01f32 reads 0.01, not 0.0099999997.
+    let f = |v: f32| {
+        if v.is_finite() {
+            json!(v.to_string().parse::<f64>().unwrap_or(f64::from(v)))
+        } else {
+            Value::Null
+        }
+    };
+    json!({
+        "mann": f(s.mann),
+        "multiple_face_mann_n": s.multiple_face_mann_n,
+        "composite_lc": s.composite_lc,
+        "cell_vol_tol": f(s.cell_vol_tol),
+        "cell_min_area_fraction": f(s.cell_min_area_fraction),
+        "face_profile_tol": f(s.face_profile_tol),
+        "face_area_tol": f(s.face_area_tol),
+        "face_conv_ratio": f(s.face_conv_ratio),
+        "laminar_depth": f(s.laminar_depth),
+        "min_face_length_ratio": f(s.min_face_length_ratio),
+        "spacing_dx": f(s.spacing_dx),
+        "spacing_dy": f(s.spacing_dy),
+        "shift_dx": f(s.shift_dx),
+        "shift_dy": f(s.shift_dy),
+    })
+}
+
+fn validation_json(r: &validate::Report) -> Value {
+    let mut codes: Vec<_> = r.counts.iter().collect();
+    codes.sort_by(|a, b| b.1.0.cmp(&a.1.0).then(a.0.cmp(b.0)));
+    let count = |s: Severity| {
+        r.counts
+            .values()
+            .filter(|(sev, _)| *sev == s)
+            .map(|(_, n)| n)
+            .sum::<usize>()
+    };
+    json!({
+        "errors": count(Severity::Error),
+        "warnings": count(Severity::Warning),
+        "codes": codes.iter().map(|(c, (s, n))| json!({"code": c, "severity": format!("{s:?}"), "count": n})).collect::<Vec<_>>(),
+        "examples": r.findings.iter().filter(|f| f.severity != Severity::Info).map(|f| json!({
+            "code": f.code, "severity": format!("{:?}", f.severity), "message": f.message,
+        })).collect::<Vec<_>>(),
+        "accepted": r.accepted.iter().map(|(c, rule)| json!({"code": c, "count": r.count(c), "rule": rule})).collect::<Vec<_>>(),
+        "metrics": r.metrics.iter().map(|(k, v)| (k.to_string(), if v.is_finite() { json!(v) } else { Value::Null })).collect::<serde_json::Map<_, _>>(),
+    })
+}
+
+fn mesh_stats_json(m: &crate::topology::MeshTopology) -> Value {
+    let mut sides = std::collections::BTreeMap::new();
+    for c in &m.cells {
+        *sides.entry(c.len()).or_insert(0usize) += 1;
+    }
+    let perimeter_faces = m.faces.iter().filter(|f| m.is_ghost(f.cell1)).count();
+    json!({
+        "real_cells": m.n_real_cells(),
+        "ghost_cells": m.n_ghost_cells(),
+        "faces": m.faces.len(),
+        "perimeter_faces": perimeter_faces,
+        "facepoints": m.facepoints.len(),
+        "cell_sides": sides.iter().map(|(k, v)| (k.to_string(), json!(v))).collect::<serde_json::Map<_, _>>(),
+    })
+}
+
+fn legacy_area(
+    g: &GeometryText,
+    a: &TextArea,
+    req: &MeshRequest,
+    src: &lines::SourceFeatures,
+) -> Result<MeshedArea, PipelineError> {
+    if req.resolved_profile() != Profile::Hec701Exact {
+        return legacy_area_inner(g, a, req, src);
+    }
+    let (result, arithmetic) = legacy::netpow::capture_run(|| legacy_area_inner(g, a, req, src));
+    let mut area = result?;
+    area.equivalence_reasons
+        .extend(arithmetic.equivalence_reasons());
+    arithmetic.trace(&a.name);
+    Ok(area)
+}
+
+fn legacy_area_inner(
+    g: &GeometryText,
+    a: &TextArea,
+    req: &MeshRequest,
+    src: &lines::SourceFeatures,
+) -> Result<MeshedArea, PipelineError> {
+    let name = a.name.clone();
+    let perimeter = ccw_closed(&a.perimeter);
+    let mut enforced = lines::area_lines_for(g, &perimeter, src, req.numbering);
+    if src.source.is_none() {
+        enforced.unrepresented = lines::unrepresented_in_text(g, &name, &perimeter);
+        for what in &enforced.unrepresented {
+            enforced.warnings.push(format!(
+                "{what}; without a source geometry HDF it is not enforced, so the mesh can differ \
+                 from HEC-RAS's"
+            ));
+        }
+    }
+    let bls: Vec<&gtext::TextBreakline> = enforced.text_breaklines.iter().collect();
+    let settings_err = |e: crate::settings::SettingsError| PipelineError::Settings {
+        area: name.clone(),
+        message: e.to_string(),
+    };
+    // Seed spacing is needed only to generate seeds: with stored seeds an area
+    // without `Storage Area Point Generation Data=` spacing still meshes, using
+    // the text's `2D Face Min Length Ratio=` (or its default).
+    let settings = match LegacyMeshSettings::from_text(a, &bls, g.program_version.clone()) {
+        Ok(mut s) => {
+            enforced.complete_settings(&mut s);
+            Some(s)
+        }
+        Err(crate::settings::SettingsError::MissingSpacing { .. })
+            if req.seeds == SeedSource::Stored =>
+        {
+            None
+        }
+        Err(crate::settings::SettingsError::MissingSpacing { .. }) => {
+            return Err(settings_err(no_seed_spacing(a)));
+        }
+        Err(e) => return Err(settings_err(e)),
+    };
+    let mut opts = match &settings {
+        Some(s) => LegacyOptions::from_settings(s),
+        None => LegacyOptions {
+            short_face_rel: a
+                .keys
+                .get("2D Face Min Length Ratio")
+                .and_then(|v| gtext::parse_optional_f64(v).ok().flatten())
+                .filter(|r| r.is_finite() && *r >= 0.0)
+                .unwrap_or(crate::settings::DEFAULT_MIN_FACE_LENGTH_RATIO),
+            ..LegacyOptions::default()
+        },
+    };
+    opts.enforce_breaklines = req.enforce_breaklines;
+    opts.hec_host = req.numbering;
+    // Resolved once by the caller (`resolve_units`), so unit errors are not
+    // swallowed here.
+    opts.si_units = req.units == Some(Units::Si);
+    let (seed_points, seed_info) = match req.seeds {
+        SeedSource::Generated => {
+            let settings = settings.as_ref().ok_or_else(|| {
+                PipelineError::Internal("generated seeds without settings".into())
+            })?;
+            let seed_opts = seeds::SeedOptions {
+                rules: req.seed_rules,
+                ..seeds::SeedOptions::default()
+            };
+            let _t = prof::Timer::new("seed generation");
+            let set = seeds::generate_seeds(&perimeter, settings, &seed_opts).map_err(|e| {
+                PipelineError::Seeds {
+                    area: name.clone(),
+                    message: e.to_string(),
+                }
+            })?;
+            let rounded = text::round_points(&set.points)?;
+            let moved = set
+                .points
+                .iter()
+                .zip(&rounded)
+                .map(|(p, q)| geom::distance(*p, *q))
+                .fold(0.0, f64::max);
+            let info = json!({
+                "source": "generated",
+                "rules": format!("{:?}", req.seed_rules),
+                "count": rounded.len(),
+                "stored_count": a.seeds.len(),
+                "stats": format!("{:?}", set.stats),
+                "max_text_rounding": moved,
+            });
+            // `--repair` emulates `GeomMesh.generate`, which meshes RAS
+            // Mapper's seeds unrounded and writes the text once at the end.
+            if req.repair.is_some() {
+                (set.points, info)
+            } else {
+                (rounded, info)
+            }
+        }
+        SeedSource::Stored => {
+            if a.seeds.is_empty() {
+                return Err(PipelineError::Seeds {
+                    area: name,
+                    message: "no stored Storage Area 2D Points; use generated seeds".into(),
+                });
+            }
+            let info = json!({"source": "stored", "count": a.seeds.len()});
+            (a.seeds.clone(), info)
+        }
+    };
+    let (mesh, seed_points, perimeter, repair_info, perimeter_changed, new_ratio) =
+        match &req.repair {
+            None => {
+                let m = prof::time("legacy mesh", || {
+                    legacy::generate_with_lines(&seed_points, &perimeter, &enforced.lines, &opts)
+                });
+                if prof::enabled()
+                    && let Ok(ref ok) = m
+                {
+                    eprintln!("[prof]   legacy: {:?}", ok.stats.timings_ms);
+                }
+                (m, seed_points, perimeter, None, false, None)
+            }
+            Some(ropts) => {
+                let _t = prof::Timer::new("repair (total)");
+                let out = repair::repair_legacy(
+                    &seed_points,
+                    req.seeds == SeedSource::Generated,
+                    &perimeter,
+                    &enforced.lines,
+                    &opts,
+                    ropts,
+                )?;
+                let perimeter = if out.perimeter_changed {
+                    ccw_closed(&text::round_points(&out.perimeter)?)
+                } else {
+                    out.perimeter
+                };
+                (
+                    out.mesh,
+                    out.seeds,
+                    perimeter,
+                    Some(out.evidence),
+                    out.perimeter_changed,
+                    out.ratio_changed.then_some(out.min_face_length_ratio),
+                )
+            }
+        };
+    let mesh = mesh.map_err(|e| PipelineError::Mesh {
+        area: name.clone(),
+        message: match &repair_info {
+            Some(r) => format!(
+                "{e} (after repair: {}; fixes {})",
+                r["stopped"].as_str().unwrap_or("stopped"),
+                serde_json::to_string(&r["fixes_applied"]).unwrap_or_default()
+            ),
+            None => e.to_string(),
+        },
+    })?;
+    let topology = mesh.topology;
+    let (mut validation, tables) = prof::time("validate", || {
+        validate::validate_with_layout(
+            &topology,
+            mesh.layout.as_ref(),
+            &ValidationOptions::default(),
+        )
+    });
+    apply_profile_rules(&mut validation, req.resolved_profile());
+    let mut attr = area_settings_from_text(a);
+    // Ratio escalation changed the area's setting: HEC-RAS must compile with it.
+    if let Some(r) = new_ratio {
+        attr.min_face_length_ratio = r as f32;
+    }
+    let info = json!({
+        "name": name,
+        "mode": Mode::Legacy701.as_str(),
+        "settings": settings.as_ref().map_or(Value::Null, settings_json),
+        "attributes": attribute_settings_json(&attr),
+        "mesher_options": format!("{opts:?}"),
+        "seeds": seed_info,
+        "breaklines": bls.iter().map(|b| b.name.clone()).collect::<Vec<_>>(),
+        "enforced_lines": enforced.info(),
+        "enforce_breaklines": req.enforce_breaklines,
+        "perimeter": {"source": if perimeter_changed { "repair" } else { "geometry text" }, "points": perimeter.len(), "area": geom::signed_area(&perimeter).abs(), "changed": perimeter_changed},
+        "repair": repair_info.clone().unwrap_or_else(|| json!({"schema": repair::REPAIR_SCHEMA, "enabled": false})),
+        "mesh": mesh_stats_json(&topology),
+        "build_stats": format!("{:?}", mesh.stats),
+        "validation": validation_json(&validation),
+        "locked": req.lock,
+    });
+    // `Cell Points` and the text keep the seeds HEC-RAS compiles from; the
+    // cell centres are those seeds through HEC's TIN translation and back,
+    // which can differ in the last bits.
+    let export_perimeter = perimeter.clone();
+    let export = AreaExport {
+        name: name.clone(),
+        mesh: topology,
+        perimeter,
+        seeds: Some(seed_points.clone()),
+        settings: attr,
+        locked: req.lock,
+        data_date: dss_now(),
+        layout: mesh.layout,
+    };
+    export.validate()?;
+    Ok(MeshedArea {
+        export,
+        text_edit: text::AreaTextEdit {
+            clone_of: None,
+            insert_after: None,
+            create: None,
+            area: name,
+            seeds: seed_points,
+            // HEC-RAS stores the surface line clockwise.
+            perimeter: perimeter_changed.then(|| {
+                let mut p = export_perimeter.clone();
+                p.reverse();
+                p
+            }),
+            locked: req.lock,
+            min_face_length_ratio: new_ratio,
+        },
+        validation,
+        tables: tables.map(Arc::new),
+        info,
+        equivalence_reasons: {
+            let mut r = Vec::new();
+            if req.resolved_profile() == Profile::Hec701Exact {
+                if !mesh.stats.hec.hec_numbering {
+                    r.push("hec-numbering-fallback");
+                }
+                if !enforced.unrepresented.is_empty() {
+                    r.push("text-only-structures-unrepresented");
+                }
+            }
+            r
+        },
+        perimeter_changed,
+        warnings: enforced
+            .warnings
+            .iter()
+            .map(|w| format!("area {:?}: {w}", a.name))
+            .collect(),
+        conceptual_input: None,
+        derived_conceptual: None,
+        added: false,
+    })
+}
+
+fn face_centric_area(
+    g: &GeometryText,
+    a: &TextArea,
+    source: ConceptualSource,
+    mut warnings_in: Vec<String>,
+    req: &MeshRequest,
+) -> Result<Vec<MeshedArea>, PipelineError> {
+    let name = a.name.clone();
+    let mesh_err = |m: String| PipelineError::Mesh {
+        area: name.clone(),
+        message: m,
+    };
+    // The input, its manifest record and, for a derived one, the JSON written
+    // next to the manifest.
+    let derived_701 = matches!(&source, ConceptualSource::Derived(_));
+    let (input, input_record, json_input, derived_file) = match source {
+        ConceptualSource::Json(json_path) => {
+            let raw = std::fs::read(json_path).map_err(|e| fsx::io_err(json_path, e))?;
+            let input_sha = fsx::sha256_bytes(&raw);
+            let src = String::from_utf8(raw).map_err(|e| fsx::io_err(json_path, e))?;
+            let input = FaceCentricInput::from_json(&src)
+                .map_err(|e| PipelineError::Input(format!("{}: {e}", json_path.display())))?;
+            let record = json!({"source": "json", "path": json_path.display().to_string(), "sha256": &input_sha, "schema": input.schema, "name": input.name});
+            (
+                input,
+                record,
+                Some((json_path.to_path_buf(), input_sha)),
+                None,
+            )
+        }
+        ConceptualSource::Ras2025(path) => {
+            let (input, record, digest) = read_ras2025(&name, path, req)?;
+            let bytes = serde_json::to_vec_pretty(&input)
+                .map_err(|e| PipelineError::Internal(e.to_string()))?;
+            let sha = fsx::sha256_bytes(&bytes);
+            let file_name = format!(
+                "{}.{}.conceptual.json",
+                req.geometry
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                slug(&name)
+            );
+            let mut record = record;
+            record["file"] = json!(&file_name);
+            record["path"] = Value::Null;
+            record["sha256"] = json!(&sha);
+            let file = DerivedConceptual {
+                file_name,
+                bytes,
+                sha256: sha,
+            };
+            (input, record, Some(digest), Some(file))
+        }
+        ConceptualSource::Derived(d) => {
+            let bytes = serde_json::to_vec_pretty(&d.input)
+                .map_err(|e| PipelineError::Internal(e.to_string()))?;
+            let sha = fsx::sha256_bytes(&bytes);
+            let file_name = format!(
+                "{}.{}.conceptual.json",
+                req.geometry
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                slug(&name)
+            );
+            let record = json!({
+                "source": "derived from HEC-RAS 7.x geometry",
+                "mapping": face_centric::from701::MAPPING,
+                "note": face_centric::from701::MAPPING_NOTE,
+                "schema": d.input.schema, "name": d.input.name,
+                "file": &file_name, "path": Value::Null, "sha256": &sha,
+            });
+            let file = DerivedConceptual {
+                file_name,
+                bytes,
+                sha256: sha,
+            };
+            (d.input, record, None, Some(file))
+        }
+    };
+    let mut mesh = face_centric::generate(&input).map_err(|e| mesh_err(e.to_string()))?;
+    let unrounded = mesh.topology.centers.clone();
+    mesh.topology.centers = text::round_points(&mesh.topology.centers)?;
+    let moved = unrounded
+        .iter()
+        .zip(&mesh.topology.centers)
+        .map(|(p, q)| geom::distance(*p, *q))
+        .fold(0.0, f64::max);
+    // Holes and disjoint parts: one 2D area per simply connected part (the
+    // largest keeps the area's name).
+    let protected = std::fs::read(&req.geometry)
+        .map(|b| text::connection_lines(&text::decode(&b)))
+        .unwrap_or_default();
+    let (parts, split) = face_centric::boundary::split_parts_avoiding(&mesh.topology, &protected)
+        .map_err(|e| mesh_err(e.to_string()))?;
+    let mut equivalence_reasons = mesh.equivalence_reasons.clone();
+    if derived_701 && !equivalence_reasons.contains(&"derived-7x-conceptual-input") {
+        equivalence_reasons.push("derived-7x-conceptual-input");
+    }
+    if parts.len() > 1 || split.holes_cut > 0 || split.strip_cells > 0 {
+        equivalence_reasons.push("ras2025-7x-mesh-repartitioned");
+    }
+    let names: Vec<String> = (0..parts.len())
+        .map(|k| face_centric::boundary::part_name(&name, k))
+        .collect();
+    for n in &names[1..] {
+        if g.areas.iter().any(|x| &x.name == n) {
+            return Err(PipelineError::Unsupported(format!(
+                "area {name:?}: the face_centric mesh has {} parts and the part name {n:?} \
+                 is already a storage area in the geometry text",
+                parts.len()
+            )));
+        }
+    }
+    // A 2D area created by `--create-area` (not in the geometry text).
+    let is_new = a.line == 0 && a.perimeter.is_empty();
+    let old_area = geom::signed_area(&ccw_closed(&a.perimeter)).abs();
+    let attr = area_settings_from_text(a);
+    let n_parts = parts.len();
+    // A connection line within a typical face length of a part's perimeter.
+    let face_len = mesh.quality.face_length.mean;
+    let touches = |per: &[Point]| -> bool {
+        protected.iter().any(|line| {
+            line.iter().any(|&q| {
+                per.windows(2).any(|w| {
+                    face_centric::predicates::point_segment_distance(q, w[0], w[1]) <= face_len
+                })
+            })
+        })
+    };
+    let mut out = Vec::with_capacity(n_parts);
+    for (k, part) in parts.into_iter().enumerate() {
+        let pname = names[k].clone();
+        let perimeter = ccw_closed(&text::round_points(&part.perimeter)?);
+        let new_area = geom::signed_area(&perimeter).abs();
+        let mut text_perimeter = perimeter.clone();
+        text_perimeter.reverse(); // HEC-RAS stores the surface line clockwise.
+        let (validation, tables) = validate::validate_face_centric_with_layout(
+            &part.topology,
+            &ValidationOptions::default(),
+        );
+        let centers = part.topology.centers.clone();
+        let mut info = json!({
+            "name": pname,
+            "mode": Mode::FaceCentric.as_str(),
+            "conceptual_input": &input_record,
+            "attributes": attribute_settings_json(&attr),
+            "regions": serde_json::to_value(&mesh.regions).map_err(|e| PipelineError::Internal(e.to_string()))?,
+            "build_stats": serde_json::to_value(&mesh.stats).map_err(|e| PipelineError::Internal(e.to_string()))?,
+            "quality": serde_json::to_value(&mesh.quality).map_err(|e| PipelineError::Internal(e.to_string()))?,
+            "seeds": {"source": "face_centric cell centers", "count": centers.len(), "max_text_rounding": moved},
+            "perimeter": {
+                "source": "face_centric mesh boundary",
+                "points": perimeter.len(),
+                "area": new_area,
+                "previous_area": if k == 0 && !is_new { json!(old_area) } else { Value::Null },
+                "relative_area_change": if k == 0 && old_area > 0.0 { json!((new_area - old_area) / old_area) } else { Value::Null },
+                "changed": true,
+            },
+            "mesh": mesh_stats_json(&part.topology),
+            "validation": validation_json(&validation),
+            "locked": req.lock,
+            "created": is_new && k == 0,
+            "repair": if req.repair.is_some() {
+                repair::not_applicable("face_centric builds cells from a conceptual mesh: no seeds to repair; its cleanup stage already removes the defects the legacy repair targets")
+            } else {
+                json!({"schema": repair::REPAIR_SCHEMA, "enabled": false})
+            },
+        });
+        if k == 0
+            && let Some(dv) = &input.derivation
+        {
+            info["derivation"] = dv.clone();
+        }
+        if n_parts > 1 {
+            info["split"] = json!({
+                "of_area": name,
+                "part": k + 1,
+                "parts": n_parts,
+                "components": split.components,
+                "holes_cut": split.holes_cut,
+                "strip_cells": split.strip_cells,
+                "protected_lines": protected.len(),
+                "protected_conflicts": split.protected_conflicts,
+                "added_area": k > 0,
+                "note": "faces along a cut are perimeter faces of both areas; HEC-RAS passes no flow across them unless the areas are connected",
+            });
+        }
+        let export_perimeter = perimeter.clone();
+        let export = AreaExport {
+            name: pname.clone(),
+            mesh: part.topology,
+            perimeter,
+            seeds: None,
+            settings: attr,
+            locked: req.lock,
+            data_date: dss_now(),
+            layout: None,
+        };
+        export.validate()?;
+        out.push(MeshedArea {
+            export,
+            text_edit: text::AreaTextEdit {
+                clone_of: (k > 0).then(|| name.clone()),
+                insert_after: (k > 0).then(|| names[k - 1].clone()),
+                create: (is_new && k == 0).then(|| text::NewArea {
+                    // Nominal cell size: the mean face length (the area is
+                    // locked; HEC-RAS does not regenerate points from it).
+                    spacing: text::round_to_field(mesh.quality.face_length.mean).unwrap_or(f64::NAN),
+                    mannings: NEW_AREA_MANNINGS,
+                }),
+                area: pname.clone(),
+                seeds: centers,
+                perimeter: Some(text_perimeter),
+                locked: req.lock,
+                min_face_length_ratio: None,
+            },
+            validation,
+            tables: tables.map(Arc::new),
+            info,
+            equivalence_reasons: equivalence_reasons.clone(),
+            perimeter_changed: true,
+            warnings: if k == 0 {
+                std::mem::take(&mut warnings_in)
+            } else {
+                Vec::new()
+            }
+            .into_iter()
+            .chain(if k > 0 && touches(&export_perimeter) {
+                vec![format!(
+                    "area {pname:?} (part {} of {name:?}): a lateral structure, connection or boundary-condition line lies on its boundary but still references {name:?}",
+                    k + 1
+                )]
+            } else if n_parts > 1 && k == 0 {
+                vec![format!(
+                    "area {name:?}: the face_centric mesh was split into {n_parts} 2D areas \
+                     ({names:?}); boundary conditions and connections stay on {name:?}, and no \
+                     flow crosses between the parts unless they are connected"
+                )]
+            } else {
+                Vec::new()
+            })
+            .collect(),
+            conceptual_input: if k == 0 { json_input.clone() } else { None },
+            derived_conceptual: if k == 0 { derived_file.clone() } else { None },
+            added: k > 0,
+        });
+    }
+    Ok(out)
+}
+
+/// Select the areas and mesh them (no files are written).
+pub fn mesh_geometry(
+    g: &GeometryText,
+    req: &MeshRequest,
+    src: &lines::SourceFeatures,
+) -> Result<Vec<MeshedArea>, PipelineError> {
+    req.check_profile()?;
+    let all_2d: Vec<&TextArea> = g.areas.iter().filter(|a| a.is_2d == Some(true)).collect();
+    // `--create-area`: named conceptual areas the text does not have yet.
+    let created: Vec<TextArea> = if req.mode == Mode::FaceCentric && req.create_areas {
+        req.conceptual
+            .iter()
+            .filter_map(|c| c.area.clone())
+            .filter(|n| !g.areas.iter().any(|a| &a.name == n))
+            .map(|name| TextArea {
+                name,
+                is_2d: Some(true),
+                ..TextArea::default()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if req.create_areas && req.mode != Mode::FaceCentric {
+        return Err(PipelineError::Usage(
+            "--create-area is for --mode face_centric".into(),
+        ));
+    }
+    if req.create_areas && created.is_empty() {
+        return Err(PipelineError::Usage(
+            "--create-area: no --conceptual <area>=<input> names an area that is not in the geometry text"
+                .into(),
+        ));
+    }
+    let selected: Vec<&TextArea> = if req.areas.is_empty() {
+        all_2d.iter().copied().chain(created.iter()).collect()
+    } else {
+        let mut v: Vec<&TextArea> = created
+            .iter()
+            .filter(|c| req.areas.contains(&c.name))
+            .collect();
+        for n in &req.areas {
+            if created.iter().any(|c| &c.name == n) {
+                continue;
+            }
+            let a = all_2d.iter().find(|a| &a.name == n).ok_or_else(|| {
+                PipelineError::Input(format!(
+                    "no 2D flow area {n:?} in the geometry text (2D areas: {})",
+                    all_2d
+                        .iter()
+                        .map(|a| format!("{:?}", a.name))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
+            })?;
+            if !v.iter().any(|x: &&TextArea| x.name == a.name) {
+                v.push(*a);
+            }
+        }
+        v
+    };
+    if selected.is_empty() {
+        return Err(PipelineError::Input(
+            "the geometry text has no 2D flow areas".into(),
+        ));
+    }
+    for a in &selected {
+        if a.perimeter.len() < 3 && !created.iter().any(|c| c.name == a.name) {
+            return Err(PipelineError::Input(format!(
+                "area {:?} has no perimeter (Storage Area Surface Line)",
+                a.name
+            )));
+        }
+    }
+    match req.mode {
+        Mode::Legacy701 => {
+            if !req.conceptual.is_empty() {
+                return Err(PipelineError::Usage(
+                    "--conceptual is for --mode face_centric".into(),
+                ));
+            }
+            selected
+                .iter()
+                .map(|a| legacy_area(g, a, req, src))
+                .collect()
+        }
+        Mode::FaceCentric => {
+            let unnamed: Vec<&Conceptual> =
+                req.conceptual.iter().filter(|c| c.area.is_none()).collect();
+            if !unnamed.is_empty() && (unnamed.len() > 1 || selected.len() > 1) {
+                return Err(PipelineError::Usage(
+                    "with more than one area, give --conceptual <area>=<input.json> per area"
+                        .into(),
+                ));
+            }
+            for (i, c) in req.conceptual.iter().enumerate() {
+                if let Some(n) = &c.area {
+                    if !selected.iter().any(|a| &a.name == n) {
+                        return Err(PipelineError::Usage(format!(
+                            "--conceptual names area {n:?}, which is not selected"
+                        )));
+                    }
+                    if req.conceptual[..i]
+                        .iter()
+                        .any(|o| o.area.as_ref() == Some(n))
+                    {
+                        return Err(PipelineError::Usage(format!(
+                            "more than one --conceptual input for area {n:?}"
+                        )));
+                    }
+                }
+            }
+            if !unnamed.is_empty() && req.conceptual.iter().any(|c| c.area.is_some()) {
+                return Err(PipelineError::Usage(
+                    "give either one unnamed --conceptual input or named <area>=<input.json>                      inputs, not both"
+                        .into(),
+                ));
+            }
+            selected
+                .iter()
+                .map(|a| {
+                    let c = req
+                        .conceptual
+                        .iter()
+                        .find(|c| c.area.as_deref() == Some(a.name.as_str()))
+                        .or(unnamed.first().copied());
+                    match c {
+                        Some(c) if is_ras2025(&c.path) => face_centric_area(
+                            g,
+                            a,
+                            ConceptualSource::Ras2025(&c.path),
+                            Vec::new(),
+                            req,
+                        ),
+                        Some(c) => face_centric_area(
+                            g,
+                            a,
+                            ConceptualSource::Json(&c.path),
+                            Vec::new(),
+                            req,
+                        ),
+                        // No JSON for this area: derive its conceptual mesh
+                        // from the 7.x geometry (fast-mesh's own mapping).
+                        None => {
+                            let (d, w) = derive_area(g, a, req, src)?;
+                            face_centric_area(g, a, ConceptualSource::Derived(Box::new(d)), w, req)
+                        }
+                    }
+                })
+                .collect::<Result<Vec<Vec<MeshedArea>>, PipelineError>>()
+                .map(|v| v.into_iter().flatten().collect())
+        }
+    }
+}
+
+/// True when some selected area has no `--conceptual` JSON (its conceptual
+/// mesh is derived). With no area list, any area may be unmatched unless one
+/// unnamed input is given.
+fn needs_derivation(req: &MeshRequest) -> bool {
+    if req.conceptual.is_empty() {
+        return true;
+    }
+    if req.conceptual.iter().any(|c| c.area.is_none()) {
+        return false;
+    }
+    req.areas.is_empty()
+        || req
+            .areas
+            .iter()
+            .any(|n| !req.conceptual.iter().any(|c| c.area.as_ref() == Some(n)))
+}
+
+/// Validation gate: an error summary when any area has validator errors.
+pub fn validation_summary(areas: &[MeshedArea]) -> Option<String> {
+    let bad: Vec<String> = areas
+        .iter()
+        .filter(|m| m.validation.error_count() > 0)
+        .map(|m| {
+            let mut codes: Vec<String> = m
+                .validation
+                .counts
+                .iter()
+                .filter(|(_, (s, _))| *s == Severity::Error)
+                .map(|(c, (_, n))| format!("{c} x{n}"))
+                .collect();
+            codes.sort();
+            format!("{:?}: {}", m.export.name, codes.join(", "))
+        })
+        .collect();
+    (!bad.is_empty()).then(|| bad.join("; "))
+}
+
+/// Units of the HEC-RAS project that owns `geometry`: a `.prj` in its folder
+/// with the geometry's stem (HEC-RAS names a project's files `<stem>.gNN`), a
+/// `Proj Title=` line (not an ESRI projection file) and a `Geom File=gNN` entry.
+/// `Ok(None)` when no owning project declares units; an error when owning
+/// projects disagree (possible only where file names are case-sensitive).
+pub fn project_units(geometry: &Path) -> Result<Option<Units>, PipelineError> {
+    let dir = match geometry.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let (Some(ext), Some(stem)) = (
+        geometry
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase()),
+        geometry
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned()),
+    ) else {
+        return Ok(None);
+    };
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Ok(None);
+    };
+    let mut found: Vec<(PathBuf, Units)> = Vec::new();
+    for e in entries.flatten() {
+        let p = e.path();
+        if !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("prj")) {
+            continue;
+        }
+        let same_stem = p
+            .file_stem()
+            .is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(&stem));
+        if !same_stem {
+            continue; // another project: its `gNN` is not this geometry
+        }
+        let Ok(bytes) = std::fs::read(&p) else {
+            continue;
+        };
+        let t = text::decode(&bytes);
+        if !t.lines().any(|l| l.starts_with("Proj Title=")) {
+            continue; // an ESRI .prj projection file, not a HEC-RAS project
+        }
+        let owns = t.lines().any(|l| {
+            l.strip_prefix("Geom File=")
+                .is_some_and(|g| g.trim().eq_ignore_ascii_case(&ext))
+        });
+        if !owns {
+            continue;
+        }
+        if t.lines().any(|l| l.trim() == "SI Units") {
+            found.push((p, Units::Si));
+        } else if t.lines().any(|l| l.trim() == "English Units") {
+            found.push((p, Units::UsCustomary));
+        }
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    match found.first() {
+        None => Ok(None),
+        Some((_, u)) if found.iter().all(|(_, v)| v == u) => Ok(Some(*u)),
+        Some(_) => Err(PipelineError::Input(format!(
+            "projects owning {} declare different units ({}); pass --si or --us",
+            geometry.display(),
+            found
+                .iter()
+                .map(|(p, u)| format!("{}: {u:?}", p.display()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))),
+    }
+}
+
+impl Units {
+    /// The geometry HDF's root `Units System` value.
+    pub fn hdf_name(self) -> &'static str {
+        match self {
+            Self::Si => "SI Units",
+            Self::UsCustomary => "US Customary",
+        }
+    }
+
+    /// Parse a root `Units System` value; `None` when it is empty or unknown.
+    pub fn from_hdf_name(s: &str) -> Option<Self> {
+        [Self::Si, Self::UsCustomary]
+            .into_iter()
+            .find(|units| s == units.hdf_name())
+    }
+}
+
+/// The unit system a run meshes and writes with, and where it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolvedUnits {
+    /// The units the mesher uses and the output HDF declares. `None` when
+    /// nothing declares them (replace mode on a source HDF without a `Units
+    /// System`); the mesher then uses US Customary tolerances.
+    pub effective: Option<Units>,
+    /// `"command line"`, `"project file"`, `"source geometry HDF"` or `"none"`.
+    pub source: &'static str,
+    /// The `--si`/`--us` or owning-project declaration, kept apart from the
+    /// effective units.
+    pub declared: Option<(Units, &'static str)>,
+    /// An explicit unit declaration disagrees with the owning project.
+    pub project_unit_conflict: bool,
+    /// A feature source participates in meshing but declares different units.
+    pub feature_source_unit_conflict: bool,
+}
+
+/// Resolve the units once, before meshing. `--si`/`--us` is used without
+/// project discovery; otherwise the owning project's declaration (owners that
+/// disagree are an error). In replace mode the output keeps the source HDF's
+/// `Units System` (`source_hdf_units`), so a declaration that disagrees with it
+/// is refused rather than meshing with one unit system and writing another.
+pub fn resolve_units(
+    req: &MeshRequest,
+    source_hdf_units: Option<Units>,
+) -> Result<ResolvedUnits, PipelineError> {
+    let declared = match req.units {
+        Some(u) => Some((u, "command line")),
+        None => project_units(&req.geometry)?.map(|u| (u, "project file")),
+    };
+    let project_unit_conflict = req.resolved_profile().official_equivalent()
+        && req
+            .units
+            .is_some_and(|units| match project_units(&req.geometry) {
+                Ok(project) => project.is_some_and(|u| u != units),
+                Err(_) => true,
+            });
+    if project_unit_conflict && req.profile.is_some() {
+        return Err(PipelineError::Usage(format!(
+            "--profile {} needs --si or --us to agree with the owning project's units",
+            req.resolved_profile().as_str()
+        )));
+    }
+    if let Some(s) = source_hdf_units {
+        if let Some((d, from)) = declared
+            && d != s
+        {
+            return Err(PipelineError::Input(format!(
+                "the {from} declares {} but the source geometry HDF (replace mode) declares {}; \
+                 the output would mix unit systems (fix the declaration, or write a standalone HDF)",
+                d.hdf_name(),
+                s.hdf_name()
+            )));
+        }
+        return Ok(ResolvedUnits {
+            effective: Some(s),
+            source: "source geometry HDF",
+            declared,
+            project_unit_conflict,
+            feature_source_unit_conflict: false,
+        });
+    }
+    Ok(ResolvedUnits {
+        effective: declared.map(|(u, _)| u),
+        source: declared.map_or("none", |(_, s)| s),
+        declared,
+        project_unit_conflict,
+        feature_source_unit_conflict: false,
+    })
+}
+
+/// The request with the resolved units filled in, for meshing.
+pub fn with_units(req: &MeshRequest, units: &ResolvedUnits) -> MeshRequest {
+    let mut r = req.clone();
+    r.units = units.effective;
+    r
+}
+
+/// Manifest section for the resolved units.
+pub fn units_json(units: &ResolvedUnits) -> Value {
+    json!({
+        "effective": units.effective.map(Units::hdf_name),
+        "source": units.source,
+        "declared": units.declared.map(|(u, s)| json!({"units": u.hdf_name(), "source": s})),
+        "mesher": units.effective.unwrap_or(Units::UsCustomary).hdf_name(),
+    })
+}
+
+#[cfg(feature = "hdf5")]
+mod write;
+#[cfg(feature = "hdf5")]
+pub use write::run;
+
+/// Without the `hdf5` feature only dry runs are possible.
+#[cfg(not(feature = "hdf5"))]
+pub fn run(req: &MeshRequest) -> Result<Value, PipelineError> {
+    if req.output != Output::DryRun {
+        return Err(PipelineError::Unsupported(
+            "writing meshes needs the `hdf5` cargo feature (use --dry-run to mesh and validate)"
+                .into(),
+        ));
+    }
+    dry_run(req)
+}
+
+/// The source geometry HDF: `--source-hdf`, else `<geometry>.hdf` when it exists.
+pub fn resolve_source_hdf(req: &MeshRequest) -> Result<Option<PathBuf>, PipelineError> {
+    match &req.source_hdf {
+        Some(p) if !p.is_file() => Err(fsx::io_err(p, "source geometry HDF not found")),
+        Some(p) => Ok(Some(p.clone())),
+        None => {
+            let mut s = req.geometry.as_os_str().to_owned();
+            s.push(".hdf");
+            let p = PathBuf::from(s);
+            Ok(p.is_file().then_some(p))
+        }
+    }
+}
+
+/// The enforced-line tables of the source HDF, read only for `legacy_701`.
+pub fn source_features(
+    req: &MeshRequest,
+    geometry: &gtext::GeometryText,
+    source_hdf: Option<&Path>,
+) -> Result<lines::SourceFeatures, PipelineError> {
+    // face_centric reads them for the areas whose conceptual mesh is derived
+    // from the 7.x geometry (every area without a --conceptual JSON).
+    if req.mode == Mode::FaceCentric && !needs_derivation(req) {
+        return Ok(lines::SourceFeatures::not_needed(
+            "not used by face_centric with a conceptual-mesh JSON for every area",
+        ));
+    }
+    let areas: Vec<_> = geometry
+        .areas
+        .iter()
+        .filter(|area| area.is_2d == Some(true))
+        .filter(|area| req.areas.is_empty() || req.areas.contains(&area.name))
+        .map(|area| area.name.as_str())
+        .collect();
+    let src = lines::read_source_features(source_hdf, &areas)?;
+    if source_hdf.is_some()
+        && src.source.is_none()
+        && src.skipped.is_empty()
+        && req.profile.is_some_and(Profile::official_equivalent)
+    {
+        return Err(PipelineError::Usage(format!(
+            "--profile {} requires reading the supplied source geometry HDF: {}",
+            req.resolved_profile().as_str(),
+            src.unavailable
+                .as_deref()
+                .unwrap_or("source feature tables were not read")
+        )));
+    }
+    let tolerated = |s: &crate::export::SkippedFeature| {
+        req.resolved_profile() == Profile::Ras2025Exact && degenerate_breakline_skip(s)
+    };
+    if src.skipped.iter().any(|s| !tolerated(s))
+        && req.profile.is_some_and(Profile::official_equivalent)
+    {
+        let details = src
+            .skipped
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
+        return Err(PipelineError::Usage(format!(
+            "--profile {} requires complete source geometry HDF features; skipped {}",
+            req.resolved_profile().as_str(),
+            details.join("; ")
+        )));
+    }
+    Ok(src)
+}
+
+/// A source breakline row the reader skipped because it has fewer than two
+/// distinct vertices (HEC-RAS 7.0.1 writes a breakline drawn as `BreakLine
+/// Polyline= 0` as a zero-vertex row). The 7.x-to-RAS2025 mapping has nothing
+/// to derive an arc from such a line and drops it, so `ras2025-exact` accepts
+/// the skip (the label still records `source-hdf-features-skipped`).
+/// `hec701-exact` refuses it: the 7.0.1 mesh it must reproduce is not matched
+/// for such geometries here.
+fn degenerate_breakline_skip(s: &crate::export::SkippedFeature) -> bool {
+    s.group == "Geometry/2D Flow Area Break Lines"
+        && s.reason == "fewer than 2 distinct feature vertices"
+}
+
+/// The source HDF's root `Units System`; `None` without the `hdf5` feature
+/// or when the file declares none.
+pub fn source_hdf_units(source_hdf: Option<&Path>) -> Result<Option<Units>, PipelineError> {
+    #[cfg(feature = "hdf5")]
+    if let Some(p) = source_hdf {
+        let s = crate::export::reader::read_units_system(&fsx::hdf_path(p)?)?;
+        return Ok(Units::from_hdf_name(&s));
+    }
+    let _ = source_hdf;
+    Ok(None)
+}
+
+/// Resolve units for the output and check any participating HDF feature source.
+pub(crate) fn resolve_mesh_units(
+    req: &MeshRequest,
+    source_hdf: Option<&Path>,
+    src: &lines::SourceFeatures,
+    replace: bool,
+) -> Result<ResolvedUnits, PipelineError> {
+    let hdf_units = if replace {
+        source_hdf_units(source_hdf)?
+    } else {
+        None
+    };
+    let mut units = resolve_units(req, hdf_units)?;
+    if !replace
+        && req.resolved_profile().official_equivalent()
+        && source_hdf_units(src.source.as_deref())?
+            .is_some_and(|u| u != units.effective.unwrap_or(Units::UsCustomary))
+    {
+        if req.profile.is_some() {
+            return Err(PipelineError::Usage(format!(
+                "--profile {} requires matching mesh and source HDF feature units",
+                req.resolved_profile().as_str()
+            )));
+        }
+        units.feature_source_unit_conflict = true;
+    }
+    Ok(units)
+}
+
+/// Every area's warnings.
+pub fn area_warnings(areas: &[MeshedArea]) -> Vec<String> {
+    areas.iter().flat_map(|a| a.warnings.clone()).collect()
+}
+
+#[cfg(feature = "hdf5")]
+#[derive(Debug, serde::Serialize)]
+struct InputWarning {
+    field: &'static str,
+    message: String,
+}
+
+#[cfg(feature = "hdf5")]
+#[derive(Default)]
+struct ProjectionInput {
+    output: projection::Resolved,
+    warnings: Vec<InputWarning>,
+}
+
+#[cfg(feature = "hdf5")]
+impl ProjectionInput {
+    fn record(&self, manifest: &mut Value, exact: bool) {
+        if !self.warnings.is_empty() {
+            manifest["input_warnings"] = json!(self.warnings);
+        }
+        if self.output.invalid_wkt && exact {
+            let mut reasons: Vec<String> = manifest["equivalence_reasons"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|reason| reason.as_str().map(str::to_owned))
+                .collect();
+            reasons.push("invalid-project-projection".into());
+            apply_equivalence_reasons(
+                manifest,
+                &reasons.iter().map(String::as_str).collect::<Vec<_>>(),
+            );
+        }
+    }
+}
+
+/// Resolve projection metadata once for writing or dry-run qualification.
+#[cfg(feature = "hdf5")]
+fn projection_input(
+    req: &MeshRequest,
+    source_hdf: Option<&Path>,
+    src: &lines::SourceFeatures,
+    replace: bool,
+) -> Result<ProjectionInput, PipelineError> {
+    let mut result = ProjectionInput::default();
+    if let Some(path) = src.source.as_deref()
+        && let Some(message) =
+            crate::export::reader::source_projection_warning(&fsx::hdf_path(path)?)?
+    {
+        result.warnings.push(InputWarning {
+            field: "Projection",
+            message,
+        });
+    }
+    if replace {
+        return Ok(result);
+    }
+
+    let from_hdf = source_hdf
+        .filter(|_| src.source.is_some() || src.skipped.is_empty())
+        .map(|p| {
+            Ok::<_, PipelineError>((
+                crate::export::reader::read_projection(&fsx::hdf_path(p)?)?,
+                p.to_path_buf(),
+            ))
+        })
+        .transpose()?;
+    result.output = projection::resolve(&req.geometry, from_hdf)?;
+    if result.output.invalid_wkt
+        && let Some(message) = &result.output.warning
+    {
+        if req.profile.is_some_and(Profile::official_equivalent) {
+            return Err(PipelineError::Usage(message.clone()));
+        }
+        result.warnings.push(InputWarning {
+            field: "Projection",
+            message: message.clone(),
+        });
+    }
+    Ok(result)
+}
+
+/// Mesh and validate, returning the manifest without writing anything.
+pub fn dry_run(req: &MeshRequest) -> Result<Value, PipelineError> {
+    let bytes = std::fs::read(&req.geometry).map_err(|e| fsx::io_err(&req.geometry, e))?;
+    let g = gtext::parse(&text::decode(&bytes)).map_err(|e| PipelineError::Text(e.to_string()))?;
+    let source_hdf = resolve_source_hdf(req)?;
+    let replace = match req.hdf_mode {
+        HdfMode::Standalone => false,
+        HdfMode::Auto | HdfMode::Replace => source_hdf.is_some(),
+    };
+    let src = source_features(req, &g, source_hdf.as_deref())?;
+    #[cfg(feature = "hdf5")]
+    let projection = projection_input(req, source_hdf.as_deref(), &src, replace)?;
+    let units = resolve_mesh_units(req, source_hdf.as_deref(), &src, replace)?;
+    let areas = mesh_geometry(&g, &with_units(req, &units), &src)?;
+    let mut m = manifest_for_areas(req, &areas, &units, source_hdf.as_deref(), &src);
+    #[cfg(feature = "hdf5")]
+    projection.record(&mut m, req.resolved_profile().official_equivalent());
+    m["dry_run"] = json!(true);
+    m["units"] = units_json(&units);
+    m["inputs"] = json!({
+        "geometry_text": {"path": req.geometry.display().to_string(), "sha256": fsx::sha256_bytes(&bytes), "bytes": bytes.len()},
+        "geometry_hdf": source_hdf.as_ref().map(|p| json!({"path": p.display().to_string(), "read_for_enforced_lines": src.source.is_some() && src.skipped.is_empty()})),
+    });
+    m["areas"] = Value::Array(areas.iter().map(|a| a.info.clone()).collect());
+    m["validation_passed"] = json!(validation_summary(&areas).is_none());
+    let mut warnings = area_warnings(&areas);
+    warnings.extend(src.skip_warnings());
+    m["warnings"] = json!(warnings);
+    Ok(m)
+}
+
+pub(crate) fn manifest_for_areas(
+    req: &MeshRequest,
+    areas: &[MeshedArea],
+    units: &ResolvedUnits,
+    source_hdf: Option<&Path>,
+    src: &lines::SourceFeatures,
+) -> Value {
+    let mut manifest = manifest_base(req);
+    if !src.skipped.is_empty() {
+        manifest["skipped_source_features"] = json!(src.skipped);
+    }
+    if req.resolved_profile().official_equivalent() {
+        let mut reasons = req.equivalence_reasons();
+        if !src.skipped.is_empty() {
+            reasons.push("source-hdf-features-skipped");
+        }
+        if units.project_unit_conflict {
+            reasons.push("project-unit-conflict");
+        }
+        if units.feature_source_unit_conflict {
+            reasons.push("feature-source-unit-conflict");
+        }
+        let derived = areas.iter().any(|area| {
+            area.equivalence_reasons
+                .contains(&"derived-7x-conceptual-input")
+        });
+        if req.resolved_profile() == Profile::Hec701Exact || derived {
+            if src.source_skipped(source_hdf) {
+                reasons.push("source-hdf-skipped");
+            } else if source_hdf.is_none() && req.resolved_profile() == Profile::Hec701Exact {
+                manifest["equivalence_input_scope"] = json!("geometry-text-only");
+            }
+        }
+        if req.resolved_profile() == Profile::Hec701Exact
+            && areas
+                .iter()
+                .any(|area| area.info["repair"]["complete"] == false)
+        {
+            reasons.push("repair-incomplete");
+        }
+        if validation_summary(areas).is_some() {
+            reasons.push("mesh-validation-failed");
+        }
+        for &reason in areas.iter().flat_map(|area| &area.equivalence_reasons) {
+            if !reasons.contains(&reason) {
+                reasons.push(reason);
+            }
+        }
+        apply_equivalence_reasons(&mut manifest, &reasons);
+    }
+    manifest
+}
+
+/// Qualify a profile report when the inputs or run depart from its contract.
+pub fn apply_equivalence_reasons(metadata: &mut Value, reasons: &[&str]) {
+    if !reasons.is_empty() {
+        metadata["official_equivalent"] = json!(false);
+        let details = reasons.iter().map(|&reason| match reason {
+            "hec-math-pow-x86-unresolved" => "x86 .NET Framework Math.Pow helper was unavailable or failed to answer (fallback arithmetic can still produce matching output)",
+            "hec-math-pow-x64-unresolved" => "x64 .NET Framework Math.Pow runtime was unavailable or failed to answer (fallback arithmetic can still produce matching output)",
+            "hec-math-pow-x86-unverified-helper" => "x86 .NET Framework Math.Pow helper supplied answers without verified identity and host compatibility",
+            "text-only-structures-unrepresented" => "text-only-structures-unrepresented (geometry text only: a structure centerline HEC-RAS 7.0.1 enforces from the geometry HDF is not enforced)",
+            "hec-math-pow-x64-unverified-runtime" => "x64 .NET Framework Math.Pow runtime supplied answers without verified host compatibility",
+            _ => reason,
+        }).collect::<Vec<_>>();
+        metadata["label"] = json!(format!("Not official-equivalent: {}", details.join(", ")));
+        metadata["equivalence_reasons"] = json!(reasons);
+    }
+}
+
+/// Fields every manifest carries.
+pub fn manifest_base(req: &MeshRequest) -> Value {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let mut manifest = json!({
+        "schema": "fast-mesh-run-manifest/v1",
+        "tool": {
+            "name": env!("CARGO_PKG_NAME"),
+            "version": env!("CARGO_PKG_VERSION"),
+            "git_commit": option_env!("FAST_MESH_GIT_SHA"),
+            "hdf5_feature": cfg!(feature = "hdf5"),
+        },
+        "command": req.command,
+        "started_unix": now,
+        "started_dss_utc": dss_now(),
+        "mode": req.mode.as_str(),
+        "profile": req.resolved_profile().as_str(),
+        "label": req.resolved_profile().label(),
+        "official_equivalent": req.resolved_profile().official_equivalent(),
+        "seed_source": match req.seeds { SeedSource::Generated => "generated", SeedSource::Stored => "stored" },
+        "enforce_breaklines": req.enforce_breaklines,
+        "seed_rules": format!("{:?}", req.seed_rules),
+        "lock": req.lock,
+        "force": req.force,
+        "repair": match &req.repair {
+            Some(r) => json!({"enabled": true, "schema": repair::REPAIR_SCHEMA, "options": r.json()}),
+            None => json!({"enabled": false}),
+        },
+        "target": "HEC-RAS 7.x geometry (7.0.1 layout)",
+    });
+    if req.resolved_profile() == Profile::Hec701Exact && req.repair.is_some() {
+        manifest["input_modified_by"] = json!("ras-commander-repair");
+        manifest["label"] = json!("HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs");
+    }
+    apply_equivalence_reasons(&mut manifest, &req.equivalence_reasons());
+    manifest
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    static NO_HDF: std::sync::LazyLock<lines::SourceFeatures> =
+        std::sync::LazyLock::new(|| lines::SourceFeatures::unavailable("no source geometry HDF"));
+
+    /// A 2D area (100 x 60 ft, 10 ft spacing) with a few stored seeds.
+    pub(crate) const G: &str = "Geom Title=t\nProgram Version=6.30\nStorage Area=Box,50,30\nStorage Area Surface Line= 5 \n              0.              0.\n              0.             60.\n            100.             60.\n            100.              0.\n              0.              0.\nStorage Area Type= 0 \nStorage Area Is2D=-1\nStorage Area Point Generation Data=,,10,10\nStorage Area 2D Points= 4 \n             25.             15.             75.             15.\n             25.             45.             75.             45.\nStorage Area 2D PointsPerimeterTime=26Dec2019 14:42:44\nStorage Area Mannings=0.05\n2D Cell Volume Filter Tolerance=0.01\n2D Face Min Length Ratio=0.05\n\nStorage Area=Pond\nStorage Area Is2D=0\n";
+
+    /// DMF4 (Brazos BLE) stores three breaklines with no vertices; the reader
+    /// skips them as degenerate. Only those breakline skips are accepted, and
+    /// only by `ras2025-exact` (see `source_features`).
+    #[test]
+    fn only_degenerate_breakline_skips_are_tolerated() {
+        let skip = |group: &str, reason: &str| crate::export::SkippedFeature {
+            group: group.into(),
+            dataset: "Polyline Points".into(),
+            row: Some(1204),
+            name: Some("Road 162".into()),
+            reason: reason.into(),
+        };
+        let bl = "Geometry/2D Flow Area Break Lines";
+        assert!(degenerate_breakline_skip(&skip(
+            bl,
+            "fewer than 2 distinct feature vertices"
+        )));
+        assert!(!degenerate_breakline_skip(&skip(
+            bl,
+            "non-finite coordinate"
+        )));
+        assert!(!degenerate_breakline_skip(&skip(
+            "Geometry/2D Flow Areas",
+            "fewer than 2 distinct feature vertices"
+        )));
+    }
+
+    #[test]
+    fn only_hec701_exact_accepts_face_crossings() {
+        let mut m = crate::topology::tests::grid2x2();
+        let fi = m.faces.iter().position(|f| m.is_ghost(f.cell1)).unwrap();
+        m.faces[fi].interior = vec![[1.5, 1.5]];
+        let base = validate::validate(&m, &ValidationOptions::default());
+        let n = base.count("face_crossing");
+        assert!(n > 0 && base.error_count() >= n);
+        let mut exact = base.clone();
+        apply_profile_rules(&mut exact, Profile::Hec701Exact);
+        assert_eq!(exact.error_count(), base.error_count() - n);
+        let v = validation_json(&exact);
+        assert_eq!(v["accepted"][0]["code"], "face_crossing");
+        assert_eq!(v["accepted"][0]["count"], n);
+        assert_eq!(v["accepted"][0]["rule"], HEC701_ACCEPTS_FACE_CROSSINGS);
+        let mut other = base.clone();
+        apply_profile_rules(&mut other, Profile::Ras2025Exact);
+        assert_eq!(other.error_count(), base.error_count());
+        assert_eq!(validation_json(&other)["accepted"], json!([]));
+    }
+
+    #[test]
+    fn hec_text_input_scope_and_numbering_evidence() {
+        let g = gtext::parse(G).unwrap();
+        let req = MeshRequest::new("a.g01", Output::DryRun);
+        let units = resolve_units(&req, None).unwrap();
+        let mut areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        let manifest = manifest_for_areas(&req, &areas, &units, None, &NO_HDF);
+        assert_eq!(manifest["equivalence_input_scope"], "geometry-text-only");
+        areas[0].equivalence_reasons.push("hec-numbering-fallback");
+        let manifest = manifest_for_areas(&req, &areas, &units, None, &NO_HDF);
+        assert_eq!(manifest["official_equivalent"], false);
+        assert!(
+            manifest["equivalence_reasons"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|reason| reason == "hec-numbering-fallback")
+        );
+    }
+
+    /// Text-only: a lateral structure ending in the area is enforced by
+    /// HEC-RAS 7.0.1 from the geometry HDF, so the run is not
+    /// official-equivalent; an SA/2D connection in the text is enforced and
+    /// keeps the claim.
+    #[test]
+    fn text_only_runs_name_structures_they_cannot_enforce() {
+        let req = MeshRequest::new("a.g01", Output::DryRun);
+        let units = resolve_units(&req, None).unwrap();
+        let conn = format!(
+            "{G}\nConnection=c,0,0\nConnection Line=2\n              10              10              90              50\n\
+             Connection Up SA=Box\nConnection Dn SA=Box\n"
+        );
+        let g = gtext::parse(&conn).unwrap();
+        let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        assert_eq!(
+            areas[0].info["enforced_lines"]["structure_source"],
+            "geometry text"
+        );
+        assert_eq!(
+            areas[0].info["enforced_lines"]["structures"][0],
+            "#0 Connection c"
+        );
+        let manifest = manifest_for_areas(&req, &areas, &units, None, &NO_HDF);
+        let reasons = |m: &Value| -> Vec<String> {
+            m["equivalence_reasons"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|r| r.as_str().map(str::to_owned))
+                .collect()
+        };
+        // Other reasons (the host's Math.Pow helper) may apply on a test host.
+        assert!(
+            !reasons(&manifest).contains(&"text-only-structures-unrepresented".to_string()),
+            "{manifest}"
+        );
+        assert_eq!(manifest["equivalence_input_scope"], "geometry-text-only");
+
+        let lateral = format!(
+            "{G}\nRiver Reach=R,1\nType RM Length L Ch R = 6 ,100     ,,,\n\
+             Lateral Weir End=                ,                ,        ,Box             \n\
+             Lateral Weir Centerline= 0 \n"
+        );
+        let g = gtext::parse(&lateral).unwrap();
+        let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        let manifest = manifest_for_areas(&req, &areas, &units, None, &NO_HDF);
+        assert_eq!(manifest["official_equivalent"], false);
+        assert!(
+            reasons(&manifest).contains(&"text-only-structures-unrepresented".to_string()),
+            "{manifest}"
+        );
+        assert!(
+            areas[0]
+                .warnings
+                .iter()
+                .any(|w| w.contains("lateral structure (line")),
+            "{:?}",
+            areas[0].warnings
+        );
+    }
+
+    #[cfg(not(feature = "hdf5"))]
+    #[test]
+    fn unread_source_hdf_is_rejected_or_qualified() {
+        let g = gtext::parse(G).unwrap();
+        let path = Path::new("supplied.g01.hdf");
+        let mut req = MeshRequest::new("a.g01", Output::DryRun);
+        req.profile = Some(Profile::Hec701Exact);
+        assert!(
+            matches!(source_features(&req, &g, Some(path)), Err(PipelineError::Usage(e))
+            if e.contains("requires reading the supplied source geometry HDF"))
+        );
+        req.profile = None;
+        let src = source_features(&req, &g, Some(path)).unwrap();
+        let units = resolve_mesh_units(&req, Some(path), &src, false).unwrap();
+        let areas = mesh_geometry(&g, &req, &src).unwrap();
+        let manifest = manifest_for_areas(&req, &areas, &units, Some(path), &src);
+        assert_eq!(manifest["official_equivalent"], false);
+        assert!(
+            manifest["equivalence_reasons"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|reason| reason == "source-hdf-skipped")
+        );
+        assert!(manifest.get("equivalence_input_scope").is_none());
+    }
+
+    /// A clockwise text perimeter is reversed the way HEC-RAS reverses it:
+    /// the first vertex stays first (and closes the ring).
+    #[test]
+    fn ccw_closed_keeps_the_first_vertex() {
+        let cw = [
+            [0.0, 0.0],
+            [0.0, 60.0],
+            [100.0, 60.0],
+            [100.0, 0.0],
+            [0.0, 0.0],
+        ];
+        let ccw = ccw_closed(&cw);
+        assert_eq!(
+            ccw,
+            vec![
+                [0.0, 0.0],
+                [100.0, 0.0],
+                [100.0, 60.0],
+                [0.0, 60.0],
+                [0.0, 0.0]
+            ]
+        );
+        assert_eq!(ccw_closed(&ccw), ccw);
+    }
+
+    #[test]
+    fn legacy_generated_and_stored() {
+        let g = gtext::parse(G).unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        assert_eq!(areas.len(), 1);
+        let a = &areas[0];
+        assert_eq!(a.export.mesh.n_real_cells(), 60); // 10 x 6 lattice
+        assert_eq!(a.validation.error_count(), 0);
+        assert_eq!(a.text_edit.seeds, a.export.mesh.centers);
+        assert!(a.export.locked);
+        assert_eq!(a.export.settings.mann, 0.05);
+        assert_eq!(a.export.settings.spacing_dx, 10.0);
+        assert!(geom::signed_area(&a.export.perimeter) > 0.0);
+        assert_eq!(a.export.perimeter.first(), a.export.perimeter.last());
+        req.seeds = SeedSource::Stored;
+        let s = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        assert_eq!(s[0].export.mesh.n_real_cells(), 4);
+        // The edited text round-trips through the verifier.
+        let out = text::apply(G, std::slice::from_ref(&s[0].text_edit)).unwrap();
+        text::verify(G, &out, std::slice::from_ref(&s[0].text_edit)).unwrap();
+    }
+
+    #[test]
+    fn stored_seeds_need_no_spacing() {
+        let text = G.replace("Storage Area Point Generation Data=,,10,10\n", "");
+        let g = gtext::parse(&text).unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        assert!(matches!(
+            mesh_geometry(&g, &req, &NO_HDF),
+            Err(PipelineError::Settings { .. })
+        ));
+        req.seeds = SeedSource::Stored;
+        let a = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        assert_eq!(a[0].export.mesh.n_real_cells(), 4);
+        assert_eq!(a[0].info["settings"], Value::Null);
+    }
+
+    #[test]
+    fn project_units_with_bare_file_name() {
+        // A bare file name resolves against the current directory, not an empty path.
+        assert!(project_units(Path::new("no-such-geometry.g01")).is_ok());
+    }
+
+    #[test]
+    fn area_selection_errors_are_typed() {
+        let g = gtext::parse(G).unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.areas = vec!["Pond".into()];
+        assert!(matches!(
+            mesh_geometry(&g, &req, &NO_HDF),
+            Err(PipelineError::Input(_))
+        ));
+        req.areas.clear();
+        req.mode = Mode::FaceCentric;
+        // Without --conceptual the area's conceptual mesh is derived.
+        assert!(mesh_geometry(&g, &req, &NO_HDF).is_ok());
+        req.region_type = Some("cartesian".into());
+        assert!(matches!(
+            mesh_geometry(&g, &req, &NO_HDF),
+            Err(PipelineError::Unsupported(_))
+        ));
+        req.region_type = Some("bogus".into());
+        assert!(matches!(
+            mesh_geometry(&g, &req, &NO_HDF),
+            Err(PipelineError::Usage(_))
+        ));
+        req.region_type = None;
+        // Ambiguous conceptual inputs are refused before any file is read.
+        let c = |area: Option<&str>, p: &str| Conceptual {
+            area: area.map(String::from),
+            path: PathBuf::from(p),
+        };
+        for inputs in [
+            vec![c(Some("Box"), "a.json"), c(Some("Box"), "b.json")],
+            vec![c(Some("Box"), "a.json"), c(None, "b.json")],
+        ] {
+            req.conceptual = inputs;
+            let e = mesh_geometry(&g, &req, &NO_HDF).unwrap_err();
+            assert!(matches!(e, PipelineError::Usage(_)), "{e}");
+        }
+    }
+
+    /// `face_centric` without `--conceptual`: the conceptual mesh is derived
+    /// from the 7.x area (fast-mesh's own mapping), recorded in the manifest
+    /// section and serialized for audit; re-meshing that JSON gives the same
+    /// mesh.
+    #[test]
+    fn face_centric_derives_the_conceptual_mesh_from_701_geometry() {
+        let g = gtext::parse(G).unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        let a = &areas[0];
+        assert_eq!(a.validation.error_count(), 0, "{:?}", a.validation.counts);
+        assert_eq!(
+            a.info["conceptual_input"]["source"],
+            "derived from HEC-RAS 7.x geometry"
+        );
+        assert_eq!(
+            a.info["derivation"]["mapping"],
+            face_centric::from701::MAPPING
+        );
+        assert_eq!(a.info["derivation"]["cell_size"], 10.0);
+        assert!(a.conceptual_input.is_none());
+        let d = a.derived_conceptual.as_ref().unwrap();
+        assert_eq!(d.file_name, "x.g01.Box.conceptual.json");
+        assert_eq!(d.sha256, fsx::sha256_bytes(&d.bytes));
+        // The serialized conceptual mesh is a valid input that meshes the same.
+        let input = FaceCentricInput::from_json(std::str::from_utf8(&d.bytes).unwrap()).unwrap();
+        let again = face_centric::generate(&input).unwrap();
+        let centers = text::round_points(&again.topology.centers).unwrap();
+        assert_eq!(centers, a.text_edit.seeds);
+        // The perimeter is the 7.x perimeter (100 x 60).
+        assert!((geom::signed_area(&a.export.perimeter) - 6000.0).abs() < 1e-6);
+    }
+
+    /// Imported seeds leave `Spacing dx` 0 (LWI Mermentau). The derivation
+    /// sizes its regions from the stored seeds' mean cell and records that.
+    #[test]
+    fn face_centric_sizes_regions_from_stored_seeds_without_spacing() {
+        let g = gtext::parse(&G.replace(
+            "Point Generation Data=,,10,10",
+            "Point Generation Data=0,0,0,0",
+        ))
+        .unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        let d = &areas[0].info["derivation"];
+        // 100 x 60 ft over 4 stored seeds: sqrt(1500).
+        let h = 1500f64.sqrt();
+        assert_eq!(d["cell_size"], h);
+        assert_eq!(d["source"]["spacing_dx"]["source"], "inferred");
+        let first = &d["approximations"][0];
+        assert_eq!(first["feature"], "2D area");
+        assert_eq!(first["setting"], "cell size");
+        assert!(
+            first["detail"].as_str().unwrap().contains("4 stored seeds"),
+            "{first}"
+        );
+        assert!(
+            areas[0].warnings.iter().any(|w| w.contains("approximated")),
+            "{:?}",
+            areas[0].warnings
+        );
+    }
+
+    /// Without spacing there is nothing to generate seeds from: a typed
+    /// `settings` error that says why and what to do; stored seeds still mesh.
+    #[test]
+    fn generated_seeds_without_spacing_are_explained() {
+        let text = G.replace(
+            "Point Generation Data=,,10,10",
+            "Point Generation Data=0,0,0,0",
+        );
+        let g = gtext::parse(&text).unwrap();
+        let req = MeshRequest::new("x.g01", Output::DryRun);
+        assert_eq!(req.seeds, SeedSource::Generated);
+        let e = mesh_geometry(&g, &req, &NO_HDF).unwrap_err();
+        let PipelineError::Settings { area, message } = &e else {
+            panic!("{e}");
+        };
+        assert_eq!(area, "Box");
+        assert!(
+            message.contains("`Storage Area Point Generation Data=0,0,0,0` has no positive")
+                && message.contains("RAS Mapper cannot generate them either")
+                && message.contains("4 seeds were imported: mesh them with --seeds stored"),
+            "{message}"
+        );
+        let mut stored = req.clone();
+        stored.seeds = SeedSource::Stored;
+        assert_eq!(mesh_geometry(&g, &stored, &NO_HDF).unwrap().len(), 1);
+        // Neither spacing nor stored seeds: the derivation cannot size its
+        // regions either.
+        let start = text.find("Storage Area 2D Points=").unwrap();
+        let end = text.find("Storage Area 2D PointsPerimeterTime").unwrap();
+        let bare = format!("{}{}", &text[..start], &text[end..]);
+        let g = gtext::parse(&bare).unwrap();
+        let e = mesh_geometry(&g, &req, &NO_HDF).unwrap_err();
+        assert!(e.to_string().contains("Set a cell spacing"), "{e}");
+        let mut fc = req.clone();
+        fc.mode = Mode::FaceCentric;
+        let e = mesh_geometry(&g, &fc, &NO_HDF).unwrap_err();
+        assert!(e.to_string().contains("cannot generate seeds"), "{e}");
+    }
+
+    #[test]
+    fn face_centric_area_replaces_perimeter() {
+        let dir = std::env::temp_dir().join(format!("fm-pipe-fc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let j = dir.join("box.json");
+        std::fs::write(
+            &j,
+            r#"{"schema":"face-centric-input/v0","options":{"default_spacing":20},
+                "nodes":[{"id":1,"x":0,"y":0}],
+                "arcs":[{"id":1,"from":1,"to":1,"vertices":[[100,0],[100,60],[0,60]]}]}"#,
+        )
+        .unwrap();
+        let g = gtext::parse(G).unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        req.conceptual = vec![Conceptual {
+            area: None,
+            path: j.clone(),
+        }];
+        let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        let a = &areas[0];
+        assert!(a.perimeter_changed);
+        assert_eq!(a.validation.error_count(), 0, "{:?}", a.validation.counts);
+        let per = a.text_edit.perimeter.as_ref().unwrap();
+        assert!(geom::signed_area(per) < 0.0, "text perimeter is clockwise");
+        assert!((geom::signed_area(&a.export.perimeter) - 6000.0).abs() < 1e-6);
+        let out = text::apply(G, std::slice::from_ref(&a.text_edit)).unwrap();
+        text::verify(G, &out, std::slice::from_ref(&a.text_edit)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

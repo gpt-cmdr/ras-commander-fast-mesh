@@ -1,0 +1,2347 @@
+{
+  "about": "Pinned RAS2025 0.1.0.5048 parity of face_centric (tests/face_centric_parity.rs). Inputs prefixed repo: are in this repository; other paths are under FAST_MESH_RAS2025_DIR. Fractions of reference elements matched within 1e-6 (exact), 1% or 10% of the median reference face.",
+  "cases": [
+    {
+      "expected": {
+        "cells": 938,
+        "centers_10pct": 0.948827,
+        "facepoints_10pct": 0.854902,
+        "facepoints_1pct": 0.639216,
+        "facepoints_exact": 0.421569,
+        "faces_10pct": 0.769869,
+        "reference_cells": 938
+      },
+      "input": "repo:examples/face_centric/ras2025/tri_square.json",
+      "name": "tri_square",
+      "recipe": null,
+      "reference": "conceptual/tri_square/fixture"
+    },
+    {
+      "expected": {
+        "cells": 938,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 938
+      },
+      "input": "repo:examples/face_centric/ras2025/tri_square.json",
+      "name": "raw_tri_square",
+      "recipe": null,
+      "reference": "isolation/ref/raw_tri_square/fixture"
+    },
+    {
+      "expected": {
+        "cells": 918,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 918
+      },
+      "input": "repo:examples/face_centric/ras2025/cart_rotated.json",
+      "name": "cart_rotated",
+      "recipe": null,
+      "reference": "conceptual/cart_rotated/fixture"
+    },
+    {
+      "expected": {
+        "cells": 918,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 918
+      },
+      "input": "repo:examples/face_centric/ras2025/cart_rotated.json",
+      "name": "raw_cart_rotated",
+      "recipe": null,
+      "reference": "isolation/ref/raw_cart_rotated/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1218,
+        "centers_10pct": 0.810345,
+        "facepoints_10pct": 0.64574,
+        "facepoints_1pct": 0.213752,
+        "facepoints_exact": 0.206278,
+        "faces_10pct": 0.429253,
+        "reference_cells": 1218
+      },
+      "input": "repo:examples/face_centric/ras2025/hole_square.json",
+      "name": "hole_square",
+      "recipe": null,
+      "reference": "conceptual/hole_square/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1218,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1218
+      },
+      "input": "repo:examples/face_centric/ras2025/hole_square.json",
+      "name": "raw_hole_square",
+      "recipe": null,
+      "reference": "isolation/ref/raw_hole_square/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1070,
+        "centers_10pct": 0.853545,
+        "facepoints_10pct": 0.670608,
+        "facepoints_1pct": 0.260135,
+        "facepoints_exact": 0.214527,
+        "faces_10pct": 0.464823,
+        "reference_cells": 1072
+      },
+      "input": "repo:examples/face_centric/ras2025/arc_bias_curve.json",
+      "name": "arc_bias_curve",
+      "recipe": null,
+      "reference": "conceptual/arc_bias_curve/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1070,
+        "centers_10pct": 0.985075,
+        "facepoints_10pct": 0.986486,
+        "facepoints_1pct": 0.986486,
+        "facepoints_exact": 0.986486,
+        "faces_10pct": 0.976548,
+        "reference_cells": 1072
+      },
+      "input": "repo:examples/face_centric/ras2025/arc_bias_curve.json",
+      "name": "raw_arc_bias_curve",
+      "recipe": null,
+      "reference": "isolation/ref/raw_arc_bias_curve/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3304,
+        "centers_10pct": 0.913136,
+        "facepoints_10pct": 0.830986,
+        "facepoints_1pct": 0.293346,
+        "facepoints_exact": 0.15493,
+        "faces_10pct": 0.690041,
+        "reference_cells": 3304
+      },
+      "input": "repo:examples/face_centric/ras2025/channel_quad.json",
+      "name": "channel_quad",
+      "recipe": null,
+      "reference": "conceptual/channel_quad/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3304,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3304
+      },
+      "input": "repo:examples/face_centric/ras2025/channel_quad.json",
+      "name": "raw_channel_quad",
+      "recipe": null,
+      "reference": "isolation/ref/raw_channel_quad/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1234,
+        "centers_10pct": 0.722853,
+        "facepoints_10pct": 0.583573,
+        "facepoints_1pct": 0.174352,
+        "facepoints_exact": 0.148415,
+        "faces_10pct": 0.393358,
+        "reference_cells": 1234
+      },
+      "input": "repo:examples/face_centric/ras2025/unset_arcs.json",
+      "name": "unset_arcs",
+      "recipe": null,
+      "reference": "conceptual/unset_arcs/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1234,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1234
+      },
+      "input": "repo:examples/face_centric/ras2025/unset_arcs.json",
+      "name": "raw_unset_arcs",
+      "recipe": null,
+      "reference": "isolation/ref/raw_unset_arcs/fixture"
+    },
+    {
+      "expected": {
+        "cells": 938,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 938
+      },
+      "input": "repo:examples/face_centric/ras2025/tri_square.json",
+      "name": "default_recipe_tri_square",
+      "recipe": "Default()",
+      "reference": "conceptual/tri_square/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3304,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3304
+      },
+      "input": "repo:examples/face_centric/ras2025/channel_quad.json",
+      "name": "default_recipe_channel_quad",
+      "recipe": "Default()",
+      "reference": "conceptual/channel_quad/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1234,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1234
+      },
+      "input": "repo:examples/face_centric/ras2025/unset_arcs.json",
+      "name": "default_recipe_unset_arcs",
+      "recipe": "Default()",
+      "reference": "conceptual/unset_arcs/fixture"
+    },
+    {
+      "expected": {
+        "cells": 938,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 938
+      },
+      "input": "isolation/iso/t_sq50.json",
+      "name": "raw_t_sq50",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_t_sq50/fixture"
+    },
+    {
+      "expected": {
+        "cells": 924,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 924
+      },
+      "input": "isolation/iso/t_rot30.json",
+      "name": "raw_t_rot30",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_t_rot30/fixture"
+    },
+    {
+      "expected": {
+        "cells": 696,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 696
+      },
+      "input": "isolation/iso/t_rect_730.json",
+      "name": "raw_t_rect_730",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_t_rect_730/fixture"
+    },
+    {
+      "expected": {
+        "cells": 420,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 420
+      },
+      "input": "isolation/iso/t_tri_shape.json",
+      "name": "raw_t_tri_shape",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_t_tri_shape/fixture"
+    },
+    {
+      "expected": {
+        "cells": 932,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 932
+      },
+      "input": "isolation/iso/t_sq50_cw.json",
+      "name": "raw_t_sq50_cw",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_t_sq50_cw/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3698,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3698
+      },
+      "input": "isolation/iso/r_size25.json",
+      "name": "raw_r_size25",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_r_size25/fixture"
+    },
+    {
+      "expected": {
+        "cells": 240,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 240
+      },
+      "input": "isolation/iso/r_size100.json",
+      "name": "raw_r_size100",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_r_size100/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1962,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1962
+      },
+      "input": "isolation/iso/s_stretch01.json",
+      "name": "raw_s_stretch01",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_s_stretch01/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1270,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1270
+      },
+      "input": "isolation/iso/s_stretch04.json",
+      "name": "raw_s_stretch04",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_s_stretch04/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1234,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1234
+      },
+      "input": "isolation/iso/u_base.json",
+      "name": "raw_u_base",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_u_base/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1991,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1991
+      },
+      "input": "isolation/iso/u_fine5.json",
+      "name": "raw_u_fine5",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_u_fine5/fixture"
+    },
+    {
+      "expected": {
+        "cells": 861,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 861
+      },
+      "input": "isolation/iso/a_count13.json",
+      "name": "raw_a_count13",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_a_count13/fixture"
+    },
+    {
+      "expected": {
+        "cells": 854,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 0.944316,
+        "facepoints_exact": 0.944316,
+        "faces_10pct": 1.0,
+        "reference_cells": 854
+      },
+      "input": "isolation/iso/c_40x25_rot0.json",
+      "name": "raw_c_40x25_rot0",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_c_40x25_rot0/fixture"
+    },
+    {
+      "expected": {
+        "cells": 538,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 538
+      },
+      "input": "isolation/iso/c_40_rot30.json",
+      "name": "raw_c_40_rot30",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_c_40_rot30/fixture"
+    },
+    {
+      "expected": {
+        "cells": 2740,
+        "centers_10pct": 0.895985,
+        "facepoints_10pct": 0.814725,
+        "facepoints_1pct": 0.270972,
+        "facepoints_exact": 0.155703,
+        "faces_10pct": 0.674249,
+        "reference_cells": 2740
+      },
+      "input": "isolation/quad/q_mea_b40_c8.json",
+      "name": "q_mea_b40_c8",
+      "recipe": null,
+      "reference": "isolation/quadref/q_mea_b40_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 2740,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 2740
+      },
+      "input": "isolation/quad/q_mea_b40_c8.json",
+      "name": "raw_q_mea_b40_c8",
+      "recipe": null,
+      "reference": "isolation/quadref/raw_q_mea_b40_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3446,
+        "centers_10pct": 0.934997,
+        "facepoints_10pct": 0.872611,
+        "facepoints_1pct": 0.582348,
+        "facepoints_exact": 0.411738,
+        "faces_10pct": 0.764133,
+        "reference_cells": 3446
+      },
+      "input": "isolation/quad/q_str_b25_c8x12.json",
+      "name": "q_str_b25_c8x12",
+      "recipe": null,
+      "reference": "isolation/quadref/q_str_b25_c8x12/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3446,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3446
+      },
+      "input": "isolation/quad/q_str_b25_c8x12.json",
+      "name": "raw_q_str_b25_c8x12",
+      "recipe": null,
+      "reference": "isolation/quadref/raw_q_str_b25_c8x12/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3292,
+        "centers_10pct": 0.941981,
+        "facepoints_10pct": 0.860147,
+        "facepoints_1pct": 0.520782,
+        "facepoints_exact": 0.423961,
+        "faces_10pct": 0.733321,
+        "reference_cells": 3292
+      },
+      "input": "isolation/quad/q_str_b25_c8.json",
+      "name": "q_str_b25_c8",
+      "recipe": null,
+      "reference": "isolation/quadref/q_str_b25_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3292,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3292
+      },
+      "input": "isolation/quad/q_str_b25_c8.json",
+      "name": "raw_q_str_b25_c8",
+      "recipe": null,
+      "reference": "isolation/quadref/raw_q_str_b25_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3304,
+        "centers_10pct": 0.913136,
+        "facepoints_10pct": 0.830986,
+        "facepoints_1pct": 0.293346,
+        "facepoints_exact": 0.15493,
+        "faces_10pct": 0.690041,
+        "reference_cells": 3304
+      },
+      "input": "isolation/quad/q_mea_b25_c8.json",
+      "name": "q_mea_b25_c8",
+      "recipe": null,
+      "reference": "isolation/quadref/q_mea_b25_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3304,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3304
+      },
+      "input": "isolation/quad/q_mea_b25_c8.json",
+      "name": "raw_q_mea_b25_c8",
+      "recipe": null,
+      "reference": "isolation/quadref/raw_q_mea_b25_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 240,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 0.272401,
+        "facepoints_exact": 0.272401,
+        "faces_10pct": 1.0,
+        "reference_cells": 240
+      },
+      "input": "isolation/bend/b_sector90.json",
+      "name": "b_sector90",
+      "recipe": null,
+      "reference": "isolation/bendref/b_sector90/fixture"
+    },
+    {
+      "expected": {
+        "cells": 480,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 0.247723,
+        "facepoints_exact": 0.247723,
+        "faces_10pct": 1.0,
+        "reference_cells": 480
+      },
+      "input": "isolation/bend/b_sector180.json",
+      "name": "b_sector180",
+      "recipe": null,
+      "reference": "isolation/bendref/b_sector180/fixture"
+    },
+    {
+      "expected": {
+        "cells": 680,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 0.793282,
+        "facepoints_exact": 0.325581,
+        "faces_10pct": 1.0,
+        "reference_cells": 680
+      },
+      "input": "isolation/bend/b_w50.json",
+      "name": "b_w50",
+      "recipe": null,
+      "reference": "isolation/bendref/b_w50/fixture"
+    },
+    {
+      "expected": {
+        "cells": 656,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 0.30656,
+        "facepoints_exact": 0.240964,
+        "faces_10pct": 1.0,
+        "reference_cells": 656
+      },
+      "input": "isolation/bend/b_w200.json",
+      "name": "b_w200",
+      "recipe": null,
+      "reference": "isolation/bendref/b_w200/fixture"
+    },
+    {
+      "expected": {
+        "cells": 632,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 0.998611,
+        "facepoints_1pct": 0.272222,
+        "facepoints_exact": 0.241667,
+        "faces_10pct": 0.997039,
+        "reference_cells": 632
+      },
+      "input": "isolation/bend/b_w400.json",
+      "name": "b_w400",
+      "recipe": null,
+      "reference": "isolation/bendref/b_w400/fixture"
+    },
+    {
+      "expected": {
+        "cells": 416,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 0.30608,
+        "facepoints_exact": 0.251572,
+        "faces_10pct": 1.0,
+        "reference_cells": 416
+      },
+      "input": "isolation/bend/b_w200_sp40.json",
+      "name": "b_w200_sp40",
+      "recipe": null,
+      "reference": "isolation/bendref/b_w200_sp40/fixture"
+    },
+    {
+      "expected": {
+        "cells": 652,
+        "centers_10pct": 0.983129,
+        "facepoints_10pct": 0.961022,
+        "facepoints_1pct": 0.291667,
+        "facepoints_exact": 0.247312,
+        "faces_10pct": 0.936918,
+        "reference_cells": 652
+      },
+      "input": "isolation/bend/b_a1.5.json",
+      "name": "b_a1.5",
+      "recipe": null,
+      "reference": "isolation/bendref/b_a1.5/fixture"
+    },
+    {
+      "expected": {
+        "cells": 656,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 0.480589,
+        "facepoints_exact": 0.240964,
+        "faces_10pct": 1.0,
+        "reference_cells": 656
+      },
+      "input": "isolation/bend/b_one_meander.json",
+      "name": "b_one_meander",
+      "recipe": null,
+      "reference": "isolation/bendref/b_one_meander/fixture"
+    },
+    {
+      "expected": {
+        "cells": 680,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 680
+      },
+      "input": "isolation/bendraw/raw_b_w50.json",
+      "name": "raw_b_w50",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_w50/fixture"
+    },
+    {
+      "expected": {
+        "cells": 672,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 672
+      },
+      "input": "isolation/bendraw/raw_b_w100.json",
+      "name": "raw_b_w100",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_w100/fixture"
+    },
+    {
+      "expected": {
+        "cells": 656,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 656
+      },
+      "input": "isolation/bendraw/raw_b_w200.json",
+      "name": "raw_b_w200",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_w200/fixture"
+    },
+    {
+      "expected": {
+        "cells": 632,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 632
+      },
+      "input": "isolation/bendraw/raw_b_w400.json",
+      "name": "raw_b_w400",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_w400/fixture"
+    },
+    {
+      "expected": {
+        "cells": 640,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 640
+      },
+      "input": "isolation/bendraw/raw_b_a0.25.json",
+      "name": "raw_b_a0.25",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_a0.25/fixture"
+    },
+    {
+      "expected": {
+        "cells": 656,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 656
+      },
+      "input": "isolation/bendraw/raw_b_a0.75.json",
+      "name": "raw_b_a0.75",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_a0.75/fixture"
+    },
+    {
+      "expected": {
+        "cells": 652,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 652
+      },
+      "input": "isolation/bendraw/raw_b_a1.5.json",
+      "name": "raw_b_a1.5",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_a1.5/fixture"
+    },
+    {
+      "expected": {
+        "cells": 656,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 656
+      },
+      "input": "isolation/bendraw/raw_b_one_meander.json",
+      "name": "raw_b_one_meander",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_one_meander/fixture"
+    },
+    {
+      "expected": {
+        "cells": 656,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 656
+      },
+      "input": "isolation/bendraw/raw_b_one_straight.json",
+      "name": "raw_b_one_straight",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_one_straight/fixture"
+    },
+    {
+      "expected": {
+        "cells": 240,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 240
+      },
+      "input": "isolation/bendraw/raw_b_sector90.json",
+      "name": "raw_b_sector90",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_sector90/fixture"
+    },
+    {
+      "expected": {
+        "cells": 480,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 480
+      },
+      "input": "isolation/bendraw/raw_b_sector180.json",
+      "name": "raw_b_sector180",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_sector180/fixture"
+    },
+    {
+      "expected": {
+        "cells": 416,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 416
+      },
+      "input": "isolation/bendraw/raw_b_w200_sp40.json",
+      "name": "raw_b_w200_sp40",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_w200_sp40/fixture"
+    },
+    {
+      "expected": {
+        "cells": 640,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 640
+      },
+      "input": "isolation/bendraw/raw_b_str.json",
+      "name": "raw_b_str",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_str/fixture"
+    },
+    {
+      "expected": {
+        "cells": 792,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 792
+      },
+      "input": "isolation/bendraw/raw_b_str_c8x12.json",
+      "name": "raw_b_str_c8x12",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_str_c8x12/fixture"
+    },
+    {
+      "expected": {
+        "cells": 794,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 794
+      },
+      "input": "isolation/bendraw/raw_b_w200_c8x12.json",
+      "name": "raw_b_w200_c8x12",
+      "recipe": null,
+      "reference": "isolation/bendrawref/raw_b_w200_c8x12/fixture"
+    },
+    {
+      "expected": {
+        "cells": 680,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 680
+      },
+      "input": "isolation/bend/b_w50.json",
+      "name": "default_recipe_b_w50",
+      "recipe": "Default()",
+      "reference": "isolation/bendref/b_w50/fixture"
+    },
+    {
+      "expected": {
+        "cells": 672,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 672
+      },
+      "input": "isolation/bend/b_w100.json",
+      "name": "default_recipe_b_w100",
+      "recipe": "Default()",
+      "reference": "isolation/bendref/b_w100/fixture"
+    },
+    {
+      "expected": {
+        "cells": 656,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 656
+      },
+      "input": "isolation/bend/b_w200.json",
+      "name": "default_recipe_b_w200",
+      "recipe": "Default()",
+      "reference": "isolation/bendref/b_w200/fixture"
+    },
+    {
+      "expected": {
+        "cells": 632,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 632
+      },
+      "input": "isolation/bend/b_w400.json",
+      "name": "default_recipe_b_w400",
+      "recipe": "Default()",
+      "reference": "isolation/bendref/b_w400/fixture"
+    },
+    {
+      "expected": {
+        "cells": 640,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 640
+      },
+      "input": "isolation/bend/b_a0.25.json",
+      "name": "default_recipe_b_a0.25",
+      "recipe": "Default()",
+      "reference": "isolation/bendref/b_a0.25/fixture"
+    },
+    {
+      "expected": {
+        "cells": 656,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 656
+      },
+      "input": "isolation/bend/b_a0.75.json",
+      "name": "default_recipe_b_a0.75",
+      "recipe": "Default()",
+      "reference": "isolation/bendref/b_a0.75/fixture"
+    },
+    {
+      "expected": {
+        "cells": 652,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 652
+      },
+      "input": "isolation/bend/b_a1.5.json",
+      "name": "default_recipe_b_a1.5",
+      "recipe": "Default()",
+      "reference": "isolation/bendref/b_a1.5/fixture"
+    },
+    {
+      "expected": {
+        "cells": 656,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 656
+      },
+      "input": "isolation/bend/b_one_meander.json",
+      "name": "default_recipe_b_one_meander",
+      "recipe": "Default()",
+      "reference": "isolation/bendref/b_one_meander/fixture"
+    },
+    {
+      "expected": {
+        "cells": 656,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 656
+      },
+      "input": "isolation/bend/b_one_straight.json",
+      "name": "default_recipe_b_one_straight",
+      "recipe": "Default()",
+      "reference": "isolation/bendref/b_one_straight/fixture"
+    },
+    {
+      "expected": {
+        "cells": 240,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 240
+      },
+      "input": "isolation/bend/b_sector90.json",
+      "name": "default_recipe_b_sector90",
+      "recipe": "Default()",
+      "reference": "isolation/bendref/b_sector90/fixture"
+    },
+    {
+      "expected": {
+        "cells": 480,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 480
+      },
+      "input": "isolation/bend/b_sector180.json",
+      "name": "default_recipe_b_sector180",
+      "recipe": "Default()",
+      "reference": "isolation/bendref/b_sector180/fixture"
+    },
+    {
+      "expected": {
+        "cells": 416,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 416
+      },
+      "input": "isolation/bend/b_w200_sp40.json",
+      "name": "default_recipe_b_w200_sp40",
+      "recipe": "Default()",
+      "reference": "isolation/bendref/b_w200_sp40/fixture"
+    },
+    {
+      "expected": {
+        "cells": 640,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 640
+      },
+      "input": "isolation/bendraw/b_str.json",
+      "name": "default_recipe_b_str",
+      "recipe": "Default()",
+      "reference": "isolation/bendrawref/b_str/fixture"
+    },
+    {
+      "expected": {
+        "cells": 792,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 792
+      },
+      "input": "isolation/bendraw/b_str_c8x12.json",
+      "name": "default_recipe_b_str_c8x12",
+      "recipe": "Default()",
+      "reference": "isolation/bendrawref/b_str_c8x12/fixture"
+    },
+    {
+      "expected": {
+        "cells": 794,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 794
+      },
+      "input": "isolation/bendraw/b_w200_c8x12.json",
+      "name": "default_recipe_b_w200_c8x12",
+      "recipe": "Default()",
+      "reference": "isolation/bendrawref/b_w200_c8x12/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3304,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3304
+      },
+      "input": "isolation/quad/q_mea_b25_c8.json",
+      "name": "default_recipe_q_mea_b25_c8",
+      "recipe": "Default()",
+      "reference": "isolation/quadref/q_mea_b25_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 2740,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 2740
+      },
+      "input": "isolation/quad/q_mea_b40_c8.json",
+      "name": "default_recipe_q_mea_b40_c8",
+      "recipe": "Default()",
+      "reference": "isolation/quadref/q_mea_b40_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3292,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3292
+      },
+      "input": "isolation/quad/q_str_b25_c8.json",
+      "name": "default_recipe_q_str_b25_c8",
+      "recipe": "Default()",
+      "reference": "isolation/quadref/q_str_b25_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3446,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3446
+      },
+      "input": "isolation/quad/q_str_b25_c8x12.json",
+      "name": "default_recipe_q_str_b25_c8x12",
+      "recipe": "Default()",
+      "reference": "isolation/quadref/q_str_b25_c8x12/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3320,
+        "centers_10pct": 0.925301,
+        "facepoints_10pct": 0.849733,
+        "facepoints_1pct": 0.352399,
+        "facepoints_exact": 0.153175,
+        "faces_10pct": 0.719249,
+        "reference_cells": 3320
+      },
+      "input": "isolation/quad/q_half_b25_c8.json",
+      "name": "q_half_b25_c8",
+      "recipe": null,
+      "reference": "isolation/quadref/q_half_b25_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3320,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3320
+      },
+      "input": "isolation/quad/q_half_b25_c8.json",
+      "name": "raw_q_half_b25_c8",
+      "recipe": null,
+      "reference": "isolation/quadref/raw_q_half_b25_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3320,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3320
+      },
+      "input": "isolation/quad/q_half_b25_c8.json",
+      "name": "default_recipe_q_half_b25_c8",
+      "recipe": "Default()",
+      "reference": "isolation/quadref/q_half_b25_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 2976,
+        "centers_10pct": 0.915323,
+        "facepoints_10pct": 0.809496,
+        "facepoints_1pct": 0.292415,
+        "facepoints_exact": 0.18066,
+        "faces_10pct": 0.662484,
+        "reference_cells": 2976
+      },
+      "input": "isolation/quad/q_mea_b25_c4.json",
+      "name": "q_mea_b25_c4",
+      "recipe": null,
+      "reference": "isolation/quadref/q_mea_b25_c4/fixture"
+    },
+    {
+      "expected": {
+        "cells": 2976,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 2976
+      },
+      "input": "isolation/quad/q_mea_b25_c4.json",
+      "name": "raw_q_mea_b25_c4",
+      "recipe": null,
+      "reference": "isolation/quadref/raw_q_mea_b25_c4/fixture"
+    },
+    {
+      "expected": {
+        "cells": 2976,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 2976
+      },
+      "input": "isolation/quad/q_mea_b25_c4.json",
+      "name": "default_recipe_q_mea_b25_c4",
+      "recipe": "Default()",
+      "reference": "isolation/quadref/q_mea_b25_c4/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3304,
+        "centers_10pct": 0.913136,
+        "facepoints_10pct": 0.830986,
+        "facepoints_1pct": 0.293346,
+        "facepoints_exact": 0.15493,
+        "faces_10pct": 0.690041,
+        "reference_cells": 3304
+      },
+      "input": "isolation/quad/q_mea_b25_c8_size50.json",
+      "name": "q_mea_b25_c8_size50",
+      "recipe": null,
+      "reference": "isolation/quadref/q_mea_b25_c8_size50/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3304,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3304
+      },
+      "input": "isolation/quad/q_mea_b25_c8_size50.json",
+      "name": "raw_q_mea_b25_c8_size50",
+      "recipe": null,
+      "reference": "isolation/quadref/raw_q_mea_b25_c8_size50/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3304,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3304
+      },
+      "input": "isolation/quad/q_mea_b25_c8_size50.json",
+      "name": "default_recipe_q_mea_b25_c8_size50",
+      "recipe": "Default()",
+      "reference": "isolation/quadref/q_mea_b25_c8_size50/fixture"
+    },
+    {
+      "expected": {
+        "cells": 2982,
+        "centers_10pct": 0.943662,
+        "facepoints_10pct": 0.838355,
+        "facepoints_1pct": 0.413094,
+        "facepoints_exact": 0.3146,
+        "faces_10pct": 0.702358,
+        "reference_cells": 2982
+      },
+      "input": "isolation/quad/q_str_b25_c4.json",
+      "name": "q_str_b25_c4",
+      "recipe": null,
+      "reference": "isolation/quadref/q_str_b25_c4/fixture"
+    },
+    {
+      "expected": {
+        "cells": 2982,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 2982
+      },
+      "input": "isolation/quad/q_str_b25_c4.json",
+      "name": "raw_q_str_b25_c4",
+      "recipe": null,
+      "reference": "isolation/quadref/raw_q_str_b25_c4/fixture"
+    },
+    {
+      "expected": {
+        "cells": 2982,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 2982
+      },
+      "input": "isolation/quad/q_str_b25_c4.json",
+      "name": "default_recipe_q_str_b25_c4",
+      "recipe": "Default()",
+      "reference": "isolation/quadref/q_str_b25_c4/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3292,
+        "centers_10pct": 0.941981,
+        "facepoints_10pct": 0.860147,
+        "facepoints_1pct": 0.520782,
+        "facepoints_exact": 0.423961,
+        "faces_10pct": 0.733321,
+        "reference_cells": 3292
+      },
+      "input": "isolation/quad/q_str_b25_c8_size15.json",
+      "name": "q_str_b25_c8_size15",
+      "recipe": null,
+      "reference": "isolation/quadref/q_str_b25_c8_size15/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3292,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3292
+      },
+      "input": "isolation/quad/q_str_b25_c8_size15.json",
+      "name": "raw_q_str_b25_c8_size15",
+      "recipe": null,
+      "reference": "isolation/quadref/raw_q_str_b25_c8_size15/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3292,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3292
+      },
+      "input": "isolation/quad/q_str_b25_c8_size15.json",
+      "name": "default_recipe_q_str_b25_c8_size15",
+      "recipe": "Default()",
+      "reference": "isolation/quadref/q_str_b25_c8_size15/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3292,
+        "centers_10pct": 0.941981,
+        "facepoints_10pct": 0.860147,
+        "facepoints_1pct": 0.520782,
+        "facepoints_exact": 0.423961,
+        "faces_10pct": 0.733321,
+        "reference_cells": 3292
+      },
+      "input": "isolation/quad/q_str_b25_c8_size50.json",
+      "name": "q_str_b25_c8_size50",
+      "recipe": null,
+      "reference": "isolation/quadref/q_str_b25_c8_size50/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3292,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3292
+      },
+      "input": "isolation/quad/q_str_b25_c8_size50.json",
+      "name": "raw_q_str_b25_c8_size50",
+      "recipe": null,
+      "reference": "isolation/quadref/raw_q_str_b25_c8_size50/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3292,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3292
+      },
+      "input": "isolation/quad/q_str_b25_c8_size50.json",
+      "name": "default_recipe_q_str_b25_c8_size50",
+      "recipe": "Default()",
+      "reference": "isolation/quadref/q_str_b25_c8_size50/fixture"
+    },
+    {
+      "expected": {
+        "cells": 2802,
+        "centers_10pct": 0.914347,
+        "facepoints_10pct": 0.857738,
+        "facepoints_1pct": 0.664881,
+        "facepoints_exact": 0.455357,
+        "faces_10pct": 0.783977,
+        "reference_cells": 2802
+      },
+      "input": "isolation/quad/q_str_b40_c8.json",
+      "name": "q_str_b40_c8",
+      "recipe": null,
+      "reference": "isolation/quadref/q_str_b40_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 2802,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 2802
+      },
+      "input": "isolation/quad/q_str_b40_c8.json",
+      "name": "raw_q_str_b40_c8",
+      "recipe": null,
+      "reference": "isolation/quadref/raw_q_str_b40_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 2802,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 2802
+      },
+      "input": "isolation/quad/q_str_b40_c8.json",
+      "name": "default_recipe_q_str_b40_c8",
+      "recipe": "Default()",
+      "reference": "isolation/quadref/q_str_b40_c8/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3442,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3442
+      },
+      "input": "isolation/transl/raw_qx_t1k.json",
+      "name": "raw_qx_t1k",
+      "recipe": null,
+      "reference": "isolation/translref/raw_qx_t1k/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3420,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3420
+      },
+      "input": "isolation/transl/raw_qx_tbe.json",
+      "name": "raw_qx_tbe",
+      "recipe": null,
+      "reference": "isolation/translref/raw_qx_tbe/fixture"
+    },
+    {
+      "expected": {
+        "cells": 951,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 951
+      },
+      "input": "isolation/v5/raw_a_bias3_spacing40.json",
+      "name": "raw_a_bias3_spacing40",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_a_bias3_spacing40/fixture"
+    },
+    {
+      "expected": {
+        "cells": 986,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 986
+      },
+      "input": "isolation/v5/raw_a_floating.json",
+      "name": "raw_a_floating",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_a_floating/fixture"
+    },
+    {
+      "expected": {
+        "cells": 927,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 927
+      },
+      "input": "isolation/v5/raw_a_curve_straight.json",
+      "name": "raw_a_curve_straight",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_a_curve_straight/fixture"
+    },
+    {
+      "expected": {
+        "cells": 984,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 984
+      },
+      "input": "isolation/v5/raw_a_magnet05.json",
+      "name": "raw_a_magnet05",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_a_magnet05/fixture"
+    },
+    {
+      "expected": {
+        "cells": 984,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 984
+      },
+      "input": "isolation/v5/raw_a_straightline.json",
+      "name": "raw_a_straightline",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_a_straightline/fixture"
+    },
+    {
+      "expected": {
+        "cells": 982,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 982
+      },
+      "input": "isolation/v5/raw_a_areaweight.json",
+      "name": "raw_a_areaweight",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_a_areaweight/fixture"
+    },
+    {
+      "expected": {
+        "cells": 982,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 982
+      },
+      "input": "isolation/v5/raw_a_constrained.json",
+      "name": "raw_a_constrained",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_a_constrained/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1029,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1029
+      },
+      "input": "isolation/v5/raw_ac_straight_magnet05.json",
+      "name": "raw_ac_straight_magnet05",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_ac_straight_magnet05/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1029,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1029
+      },
+      "input": "isolation/v5/ac_straight_magnet05.json",
+      "name": "default_recipe_ac_straight_magnet05",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/ac_straight_magnet05/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1029,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1029
+      },
+      "input": "isolation/v5/raw_ac_magnet1.json",
+      "name": "raw_ac_magnet1",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_ac_magnet1/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1029,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1029
+      },
+      "input": "isolation/v5/ac_magnet1.json",
+      "name": "default_recipe_ac_magnet1",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/ac_magnet1/fixture"
+    },
+    {
+      "expected": {
+        "cells": 989,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 989
+      },
+      "input": "isolation/v5/raw_ac_areaweight1.json",
+      "name": "raw_ac_areaweight1",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_ac_areaweight1/fixture"
+    },
+    {
+      "expected": {
+        "cells": 989,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 989
+      },
+      "input": "isolation/v5/ac_areaweight1.json",
+      "name": "default_recipe_ac_areaweight1",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/ac_areaweight1/fixture"
+    },
+    {
+      "expected": {
+        "cells": 960,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 960
+      },
+      "input": "isolation/v5/raw_ac_bias3_spacing40.json",
+      "name": "raw_ac_bias3_spacing40",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_ac_bias3_spacing40/fixture"
+    },
+    {
+      "expected": {
+        "cells": 960,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 960
+      },
+      "input": "isolation/v5/ac_bias3_spacing40.json",
+      "name": "default_recipe_ac_bias3_spacing40",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/ac_bias3_spacing40/fixture"
+    },
+    {
+      "expected": {
+        "cells": 981,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 981
+      },
+      "input": "isolation/v5/raw_ac_floating33.json",
+      "name": "raw_ac_floating33",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_ac_floating33/fixture"
+    },
+    {
+      "expected": {
+        "cells": 981,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 981
+      },
+      "input": "isolation/v5/ac_floating33.json",
+      "name": "default_recipe_ac_floating33",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/ac_floating33/fixture"
+    },
+    {
+      "expected": {
+        "cells": 992,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 992
+      },
+      "input": "isolation/v5/raw_ac_ras2025_rules.json",
+      "name": "raw_ac_ras2025_rules",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_ac_ras2025_rules/fixture"
+    },
+    {
+      "expected": {
+        "cells": 992,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 992
+      },
+      "input": "isolation/v5/ac_ras2025_rules.json",
+      "name": "default_recipe_ac_ras2025_rules",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/ac_ras2025_rules/fixture"
+    },
+    {
+      "expected": {
+        "cells": 953,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 953
+      },
+      "input": "isolation/v5/raw_ac_corner_ras2025.json",
+      "name": "raw_ac_corner_ras2025",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_ac_corner_ras2025/fixture"
+    },
+    {
+      "expected": {
+        "cells": 953,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 953
+      },
+      "input": "isolation/v5/ac_corner_ras2025.json",
+      "name": "default_recipe_ac_corner_ras2025",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/ac_corner_ras2025/fixture"
+    },
+    {
+      "expected": {
+        "cells": 838,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 838
+      },
+      "input": "isolation/v5/raw_i_two_sizes.json",
+      "name": "raw_i_two_sizes",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_i_two_sizes/fixture"
+    },
+    {
+      "expected": {
+        "cells": 838,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 838
+      },
+      "input": "isolation/v5/i_two_sizes.json",
+      "name": "default_recipe_i_two_sizes",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/i_two_sizes/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1168,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1168
+      },
+      "input": "isolation/v5/raw_i_blank_right.json",
+      "name": "raw_i_blank_right",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_i_blank_right/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1168,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1168
+      },
+      "input": "isolation/v5/i_blank_right.json",
+      "name": "default_recipe_i_blank_right",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/i_blank_right/fixture"
+    },
+    {
+      "expected": {
+        "cells": 859,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 859
+      },
+      "input": "isolation/v5/raw_i_blank_both.json",
+      "name": "raw_i_blank_both",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_i_blank_both/fixture"
+    },
+    {
+      "expected": {
+        "cells": 859,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 859
+      },
+      "input": "isolation/v5/i_blank_both.json",
+      "name": "default_recipe_i_blank_both",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/i_blank_both/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1168,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1168
+      },
+      "input": "isolation/v5/raw_i_blank_single.json",
+      "name": "raw_i_blank_single",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_i_blank_single/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1168,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1168
+      },
+      "input": "isolation/v5/i_blank_single.json",
+      "name": "default_recipe_i_blank_single",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/i_blank_single/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1006,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1006
+      },
+      "input": "isolation/v5/raw_m_two_parts.json",
+      "name": "raw_m_two_parts",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_m_two_parts/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1006,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1006
+      },
+      "input": "isolation/v5/m_two_parts.json",
+      "name": "default_recipe_m_two_parts",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/m_two_parts/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1136,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1136
+      },
+      "input": "isolation/v5/raw_m_part_with_hole.json",
+      "name": "raw_m_part_with_hole",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_m_part_with_hole/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1136,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1136
+      },
+      "input": "isolation/v5/m_part_with_hole.json",
+      "name": "default_recipe_m_part_with_hole",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/m_part_with_hole/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3292,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3292
+      },
+      "input": "isolation/v5/raw_qi_str_unset.json",
+      "name": "raw_qi_str_unset",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_qi_str_unset/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3292,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3292
+      },
+      "input": "isolation/v5/qi_str_unset.json",
+      "name": "default_recipe_qi_str_unset",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/qi_str_unset/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3304,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3304
+      },
+      "input": "isolation/v5/raw_qi_mea_unset.json",
+      "name": "raw_qi_mea_unset",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_qi_mea_unset/fixture"
+    },
+    {
+      "expected": {
+        "cells": 3304,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 3304
+      },
+      "input": "isolation/v5/qi_mea_unset.json",
+      "name": "default_recipe_qi_mea_unset",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/qi_mea_unset/fixture"
+    },
+    {
+      "expected": {
+        "cells": 2556,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 2556
+      },
+      "input": "isolation/v5/raw_qi_str_unset_size50.json",
+      "name": "raw_qi_str_unset_size50",
+      "recipe": null,
+      "reference": "isolation/v5ref/raw_qi_str_unset_size50/fixture"
+    },
+    {
+      "expected": {
+        "cells": 2556,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 2556
+      },
+      "input": "isolation/v5/qi_str_unset_size50.json",
+      "name": "default_recipe_qi_str_unset_size50",
+      "recipe": "Default()",
+      "reference": "isolation/v5ref/qi_str_unset_size50/fixture"
+    },
+    {
+      "expected": {
+        "cells": 918,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 918
+      },
+      "input": "isolation/iso/c_40x25_rot30.json",
+      "name": "raw_c_40x25_rot30",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_c_40x25_rot30/fixture"
+    },
+    {
+      "expected": {
+        "cells": 1449,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 1449
+      },
+      "input": "isolation/iso/c_40_rot0_arc20.json",
+      "name": "raw_c_40_rot0_arc20",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_c_40_rot0_arc20/fixture"
+    },
+    {
+      "expected": {
+        "cells": 550,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 550
+      },
+      "input": "isolation/iso/cb_40_rot15.json",
+      "name": "raw_cb_40_rot15",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_cb_40_rot15/fixture"
+    },
+    {
+      "expected": {
+        "cells": 538,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 538
+      },
+      "input": "isolation/iso/cb_40_rot45.json",
+      "name": "raw_cb_40_rot45",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_cb_40_rot45/fixture"
+    },
+    {
+      "expected": {
+        "cells": 600,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 600
+      },
+      "input": "isolation/iso/cb_30x50_rot60.json",
+      "name": "raw_cb_30x50_rot60",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_cb_30x50_rot60/fixture"
+    },
+    {
+      "expected": {
+        "cells": 532,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 532
+      },
+      "input": "isolation/iso/cb_40_rot30_arc38.json",
+      "name": "raw_cb_40_rot30_arc38",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_cb_40_rot30_arc38/fixture"
+    },
+    {
+      "expected": {
+        "cells": 560,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 560
+      },
+      "input": "isolation/iso/cb_40_rot30_arc80.json",
+      "name": "raw_cb_40_rot30_arc80",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_cb_40_rot30_arc80/fixture"
+    },
+    {
+      "expected": {
+        "cells": 518,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 518
+      },
+      "input": "isolation/iso/cb_40_rot30_hole.json",
+      "name": "raw_cb_40_rot30_hole",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_cb_40_rot30_hole/fixture"
+    },
+    {
+      "expected": {
+        "cells": 800,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 800
+      },
+      "input": "isolation/iso/cb_40_rot30_tri.json",
+      "name": "raw_cb_40_rot30_tri",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_cb_40_rot30_tri/fixture"
+    },
+    {
+      "expected": {
+        "cells": 516,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 0.994253,
+        "faces_10pct": 1.0,
+        "reference_cells": 516
+      },
+      "input": "isolation/iso/cb_40_rot20_curve.json",
+      "name": "raw_cb_40_rot20_curve",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_cb_40_rot20_curve/fixture"
+    },
+    {
+      "expected": {
+        "cells": 608,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 608
+      },
+      "input": "isolation/iso/cb_40_rot30_unset.json",
+      "name": "raw_cb_40_rot30_unset",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_cb_40_rot30_unset/fixture"
+    },
+    {
+      "expected": {
+        "cells": 578,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 0.979381,
+        "faces_10pct": 1.0,
+        "reference_cells": 578
+      },
+      "input": "isolation/iso/cb_40_rot15_unset.json",
+      "name": "raw_cb_40_rot15_unset",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_cb_40_rot15_unset/fixture"
+    },
+    {
+      "expected": {
+        "cells": 450,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 450
+      },
+      "input": "isolation/iso/cbs0_40_rot30_arc80.json",
+      "name": "raw_cbs0_40_rot30_arc80",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_cbs0_40_rot30_arc80/fixture"
+    },
+    {
+      "expected": {
+        "cells": 590,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 590
+      },
+      "input": "isolation/iso/cbs0_40_rot0_arc20.json",
+      "name": "raw_cbs0_40_rot0_arc20",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_cbs0_40_rot0_arc20/fixture"
+    },
+    {
+      "expected": {
+        "cells": 516,
+        "centers_10pct": 1.0,
+        "facepoints_10pct": 1.0,
+        "facepoints_1pct": 1.0,
+        "facepoints_exact": 1.0,
+        "faces_10pct": 1.0,
+        "reference_cells": 516
+      },
+      "input": "isolation/iso/cbs0_40_rot30_hole.json",
+      "name": "raw_cbs0_40_rot30_hole",
+      "recipe": null,
+      "reference": "isolation/isoref/raw_cbs0_40_rot30_hole/fixture"
+    }
+  ],
+  "schema": "face-centric-parity/v0",
+  "tolerance": 0.0005
+}

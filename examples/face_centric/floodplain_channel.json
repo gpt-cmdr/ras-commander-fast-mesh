@@ -1,0 +1,38 @@
+{
+  "schema": "face-centric-input/v0",
+  "name": "Synthetic floodplain with a meandering quad channel, a rotated Cartesian block and a hole",
+  "units": "ft (synthetic, local coordinates)",
+  "options": {"default_spacing": 60.0, "growth": 0.15},
+  "nodes": [
+    {"id": 1, "x": 0, "y": 0}, {"id": 2, "x": 2000, "y": 0},
+    {"id": 3, "x": 2000, "y": 450}, {"id": 4, "x": 2000, "y": 550},
+    {"id": 5, "x": 2000, "y": 1000}, {"id": 6, "x": 0, "y": 1000},
+    {"id": 7, "x": 0, "y": 550}, {"id": 8, "x": 0, "y": 450},
+    {"id": 9, "x": 300, "y": 700}, {"id": 10, "x": 1500, "y": 140}
+  ],
+  "arcs": [
+    {"id": 1, "from": 1, "to": 2},
+    {"id": 2, "from": 2, "to": 3},
+    {"id": 3, "from": 3, "to": 4, "count": 4},
+    {"id": 4, "from": 4, "to": 5},
+    {"id": 5, "from": 5, "to": 6},
+    {"id": 6, "from": 6, "to": 7},
+    {"id": 7, "from": 7, "to": 8, "count": 4},
+    {"id": 8, "from": 8, "to": 1},
+    {"id": 9, "from": 8, "to": 3, "spacing": 40,
+     "vertices": [[400, 400], [800, 480], [1200, 380], [1600, 470]]},
+    {"id": 10, "from": 7, "to": 4, "spacing": 40,
+     "vertices": [[400, 500], [800, 580], [1200, 480], [1600, 570]]},
+    {"id": 11, "from": 9, "to": 9, "spacing": 30,
+     "vertices": [[900, 650], [950, 900], [350, 950]]},
+    {"id": 12, "from": 10, "to": 10, "spacing": 25,
+     "vertices": [[1560, 200], [1500, 260], [1440, 200]]}
+  ],
+  "regions": [
+    {"name": "channel", "seed": [1000, 480], "type": "quad"},
+    {"name": "urban", "seed": [600, 800], "type": "cartesian", "dx": 30, "dy": 20, "rotation_deg": 25},
+    {"name": "pond", "seed": [1500, 200], "type": "hole"},
+    {"name": "south_fp", "seed": [1000, 100], "type": "triangular", "max_size": 90},
+    {"name": "north_fp", "seed": [1500, 900], "type": "triangular"}
+  ]
+}

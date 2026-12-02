@@ -1,0 +1,4405 @@
+{
+ "areas": [
+  {
+   "label": "be_g01",
+   "family": "baldeagle",
+   "area": "BaldEagleCr",
+   "real_cells": 87039,
+   "units": "US Customary",
+   "text_program_version": "5.07",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.52,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 8,
+      "4": 84271,
+      "5": 2021,
+      "6": 631,
+      "7": 101,
+      "8": 7
+     },
+     "facepoints": 90263,
+     "faces": 177301,
+     "ghost_cells": 2840,
+     "perimeter_faces": 2840,
+     "real_cells": 87039
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.92,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated_unrepaired": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "exit": 2,
+    "stderr_tail": "error: validation failed, nothing written (pass --force to write anyway): \"BaldEagleCr\": too_many_sides x2",
+    "wall_s": 0.37
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.92,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 9,
+      "4": 85575,
+      "5": 2077,
+      "6": 462,
+      "7": 131,
+      "8": 18
+     },
+     "facepoints": 91418,
+     "faces": 179689,
+     "ghost_cells": 2833,
+     "perimeter_faces": 2833,
+     "real_cells": 88272
+    },
+    "repair": {
+     "fixes_applied": [
+      "MaxFaces:midpoints(+4pts)"
+     ],
+     "iterations": 2,
+     "seed_count_before": 88268,
+     "seed_count_after": 88272,
+     "final_state": "Complete"
+    },
+    "repair_used": true,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (91105, 2) vs (89879, 2)",
+      "Cells Face and Orientation Info": "shape (91105, 2) vs (89879, 2)",
+      "Cells Face and Orientation Values": "shape (359378, 2) vs (354602, 2)",
+      "Cells FacePoint Indexes": "shape (91105, 8) vs (89879, 8)",
+      "FacePoints Cell Index Values": "shape (362211,) vs (357442,)",
+      "FacePoints Cell Info": "shape (91418, 2) vs (90263, 2)",
+      "FacePoints Coordinate": "shape (91418, 2) vs (90263, 2)",
+      "FacePoints Face and Orientation Info": "shape (91418, 2) vs (90263, 2)",
+      "FacePoints Face and Orientation Values": "shape (359378, 2) vs (354602, 2)",
+      "FacePoints Is Perimeter": "shape (91418,) vs (90263,)",
+      "Faces Cell Indexes": "shape (179689, 2) vs (177301, 2)",
+      "Faces FacePoint Indexes": "shape (179689, 2) vs (177301, 2)",
+      "Faces NormalUnitVector and Length": "shape (179689, 3) vs (177301, 3)",
+      "Faces Perimeter Info": "shape (179689, 2) vs (177301, 2)",
+      "Faces Perimeter Values": "shape (728, 2) vs (727, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 88272,
+     "stored": 87039,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 5.07, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 1.75,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 4.01,
+     "label": "Not official-equivalent: derived-7x-conceptual-input, ras2025-face-straightening",
+     "mesh": {
+      "cell_sides": {
+       "3": 203969
+      },
+      "facepoints": 103588,
+      "faces": 307556,
+      "ghost_cells": 3205,
+      "perimeter_faces": 3205,
+      "real_cells": 203969
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 100.0,
+     "target_side": 151.95660431253765,
+     "ratio": 1.5195660431253766,
+     "regions": 1,
+     "arcs": 5
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>",
+    "exit": 0,
+    "wall_s": 1.61,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input, ras2025-face-straightening",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input",
+     "ras2025-face-straightening"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 89060
+     },
+     "facepoints": 45586,
+     "faces": 134645,
+     "ghost_cells": 2110,
+     "perimeter_faces": 2110,
+     "real_cells": 89060
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.023,
+    "breakline_coverage": {
+     "breaklines": 1,
+     "length_inside": 1454.2,
+     "coverage": 1.0,
+     "min_line_coverage": 1.0,
+     "median_line_coverage": 1.0,
+     "lines_below_0.95": 0,
+     "tol": 0.152
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 1,
+     "length_inside": 1454.2,
+     "coverage": 0.9976,
+     "min_line_coverage": 0.9976,
+     "median_line_coverage": 0.9976,
+     "lines_below_0.95": 0,
+     "tol": 0.152
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 2.01,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>"
+    }
+   }
+  },
+  {
+   "label": "be_g02",
+   "family": "baldeagle",
+   "area": "BaldEagleCr",
+   "real_cells": 28449,
+   "units": "US Customary",
+   "text_program_version": "6.00",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.27,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 6,
+      "4": 26210,
+      "5": 1723,
+      "6": 443,
+      "7": 59,
+      "8": 8
+     },
+     "facepoints": 30805,
+     "faces": 59253,
+     "ghost_cells": 1898,
+     "perimeter_faces": 1898,
+     "real_cells": 28449
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.39,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated_unrepaired": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "exit": 2,
+    "stderr_tail": "error: validation failed, nothing written (pass --force to write anyway): \"BaldEagleCr\": too_many_sides x1",
+    "wall_s": 0.16
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.41,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 3,
+      "4": 26222,
+      "5": 1677,
+      "6": 474,
+      "7": 76,
+      "8": 5
+     },
+     "facepoints": 30843,
+     "faces": 59299,
+     "ghost_cells": 1900,
+     "perimeter_faces": 1900,
+     "real_cells": 28457
+    },
+    "repair": {
+     "fixes_applied": [
+      "MaxFaces:midpoints(+2pts)"
+     ],
+     "iterations": 2,
+     "seed_count_before": 28455,
+     "seed_count_after": 28457,
+     "final_state": "Complete"
+    },
+    "repair_used": true,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (30357, 2) vs (30347, 2)",
+      "Cells Face and Orientation Info": "shape (30357, 2) vs (30347, 2)",
+      "Cells Face and Orientation Values": "shape (118598, 2) vs (118506, 2)",
+      "Cells FacePoint Indexes": "shape (30357, 8) vs (30347, 8)",
+      "FacePoints Cell Index Values": "shape (120498,) vs (120404,)",
+      "FacePoints Cell Info": "shape (30843, 2) vs (30805, 2)",
+      "FacePoints Coordinate": "shape (30843, 2) vs (30805, 2)",
+      "FacePoints Face and Orientation Info": "shape (30843, 2) vs (30805, 2)",
+      "FacePoints Face and Orientation Values": "shape (118598, 2) vs (118506, 2)",
+      "FacePoints Is Perimeter": "shape (30843,) vs (30805,)",
+      "Faces Cell Indexes": "shape (59299, 2) vs (59253, 2)",
+      "Faces FacePoint Indexes": "shape (59299, 2) vs (59253, 2)",
+      "Faces NormalUnitVector and Length": "shape (59299, 3) vs (59253, 3)",
+      "Faces Perimeter Info": "shape (59299, 2) vs (59253, 2)",
+      "Faces Perimeter Values": "shape (808, 2) vs (809, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 28457,
+     "stored": 28449,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 6.00, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.67,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 1.22,
+     "label": "Not official-equivalent: derived-7x-conceptual-input, ras2025-face-straightening",
+     "mesh": {
+      "cell_sides": {
+       "3": 67075
+      },
+      "facepoints": 34615,
+      "faces": 101689,
+      "ghost_cells": 2153,
+      "perimeter_faces": 2153,
+      "real_cells": 67075
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 200.0,
+     "target_side": 303.3915802139125,
+     "ratio": 1.5169579010695626,
+     "regions": 1,
+     "arcs": 12
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>",
+    "exit": 0,
+    "wall_s": 0.57,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input, ras2025-face-straightening",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input",
+     "ras2025-face-straightening"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 29538
+     },
+     "facepoints": 15477,
+     "faces": 45014,
+     "ghost_cells": 1414,
+     "perimeter_faces": 1414,
+     "real_cells": 29538
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.038,
+    "breakline_coverage": {
+     "breaklines": 7,
+     "length_inside": 51727.8,
+     "coverage": 1.0,
+     "min_line_coverage": 1.0,
+     "median_line_coverage": 1.0,
+     "lines_below_0.95": 0,
+     "tol": 0.3034
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 7,
+     "length_inside": 51727.8,
+     "coverage": 0.9641,
+     "min_line_coverage": 0.8694,
+     "median_line_coverage": 0.9859,
+     "lines_below_0.95": 1,
+     "tol": 0.3034
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.73,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>"
+    }
+   }
+  },
+  {
+   "label": "be_g03",
+   "family": "baldeagle",
+   "area": "BaldEagleCr",
+   "real_cells": 24718,
+   "units": "US Customary",
+   "text_program_version": "6.00",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.26,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 13,
+      "4": 18541,
+      "5": 3992,
+      "6": 1706,
+      "7": 402,
+      "8": 64
+     },
+     "facepoints": 29919,
+     "faces": 54636,
+     "ghost_cells": 1547,
+     "perimeter_faces": 1547,
+     "real_cells": 24718
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.38,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated_unrepaired": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "exit": 2,
+    "stderr_tail": "error: validation failed, nothing written (pass --force to write anyway): \"BaldEagleCr\": too_many_sides x20",
+    "wall_s": 0.13
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.42,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 3,
+      "4": 17341,
+      "5": 1296,
+      "6": 233,
+      "7": 95,
+      "8": 40
+     },
+     "facepoints": 20875,
+     "faces": 39882,
+     "ghost_cells": 1528,
+     "perimeter_faces": 1528,
+     "real_cells": 19008
+    },
+    "repair": {
+     "fixes_applied": [
+      "MaxFaces:midpoints(+40pts)",
+      "MaxFaces:midpoints(+8pts)",
+      "MaxFaces:midpoints(+4pts)"
+     ],
+     "iterations": 4,
+     "seed_count_before": 18956,
+     "seed_count_after": 19008,
+     "final_state": "Complete"
+    },
+    "repair_used": true,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (20536, 2) vs (26265, 2)",
+      "Cells Face and Orientation Info": "shape (20536, 2) vs (26265, 2)",
+      "Cells Face and Orientation Values": "shape (79764, 2) vs (109272, 2)",
+      "Cells FacePoint Indexes": "shape (20536, 8) vs (26265, 8)",
+      "FacePoints Cell Index Values": "shape (81292,) vs (110819,)",
+      "FacePoints Cell Info": "shape (20875, 2) vs (29919, 2)",
+      "FacePoints Coordinate": "shape (20875, 2) vs (29919, 2)",
+      "FacePoints Face and Orientation Info": "shape (20875, 2) vs (29919, 2)",
+      "FacePoints Face and Orientation Values": "shape (79764, 2) vs (109272, 2)",
+      "FacePoints Is Perimeter": "shape (20875,) vs (29919,)",
+      "Faces Cell Indexes": "shape (39882, 2) vs (54636, 2)",
+      "Faces FacePoint Indexes": "shape (39882, 2) vs (54636, 2)",
+      "Faces NormalUnitVector and Length": "shape (39882, 3) vs (54636, 3)",
+      "Faces Perimeter Info": "shape (39882, 2) vs (54636, 2)",
+      "Faces Perimeter Values": "shape (808, 2) vs (809, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 19008,
+     "stored": 24718,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 6.00, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.66,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.67,
+     "label": "Not official-equivalent: derived-7x-conceptual-input, ras2025-face-straightening",
+     "mesh": {
+      "cell_sides": {
+       "3": 44829
+      },
+      "facepoints": 23281,
+      "faces": 68109,
+      "ghost_cells": 1731,
+      "perimeter_faces": 1731,
+      "real_cells": 44829
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 250.0,
+     "target_side": 327.7901285505753,
+     "ratio": 1.311160514202301,
+     "regions": 2,
+     "arcs": 16
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>",
+    "exit": 0,
+    "wall_s": 0.46,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 26481
+     },
+     "facepoints": 13901,
+     "faces": 40381,
+     "ghost_cells": 1319,
+     "perimeter_faces": 1319,
+     "real_cells": 26481
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.071,
+    "breakline_coverage": {
+     "breaklines": 3,
+     "length_inside": 11702.7,
+     "coverage": 1.0,
+     "min_line_coverage": 1.0,
+     "median_line_coverage": 1.0,
+     "lines_below_0.95": 0,
+     "tol": 0.3278
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 3,
+     "length_inside": 11702.7,
+     "coverage": 0.9724,
+     "min_line_coverage": 0.9431,
+     "median_line_coverage": 0.9663,
+     "lines_below_0.95": 1,
+     "tol": 0.3278
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.61,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>"
+    }
+   }
+  },
+  {
+   "label": "be_g06",
+   "family": "baldeagle",
+   "area": "193",
+   "real_cells": 974,
+   "units": "US Customary",
+   "text_program_version": "5.07",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 193 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.1,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 858,
+      "5": 110,
+      "6": 6
+     },
+     "facepoints": 1157,
+     "faces": 2130,
+     "ghost_cells": 242,
+     "perimeter_faces": 242,
+     "real_cells": 974
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.12,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 193 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 193 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.14,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 1,
+      "4": 858,
+      "5": 112,
+      "6": 6
+     },
+     "facepoints": 1164,
+     "faces": 2140,
+     "ghost_cells": 249,
+     "perimeter_faces": 249,
+     "real_cells": 977
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "repair_used": false,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (1226, 2) vs (1216, 2)",
+      "Cells Face and Orientation Info": "shape (1226, 2) vs (1216, 2)",
+      "Cells Face and Orientation Values": "shape (4280, 2) vs (4260, 2)",
+      "Cells FacePoint Indexes": "shape (1226, 6) vs (1216, 6)",
+      "FacePoints Cell Index Values": "shape (4529,) vs (4502,)",
+      "FacePoints Cell Info": "shape (1164, 2) vs (1157, 2)",
+      "FacePoints Coordinate": "shape (1164, 2) vs (1157, 2)",
+      "FacePoints Face and Orientation Info": "shape (1164, 2) vs (1157, 2)",
+      "FacePoints Face and Orientation Values": "shape (4280, 2) vs (4260, 2)",
+      "FacePoints Is Perimeter": "shape (1164,) vs (1157,)",
+      "Faces Cell Indexes": "shape (2140, 2) vs (2130, 2)",
+      "Faces FacePoint Indexes": "shape (2140, 2) vs (2130, 2)",
+      "Faces NormalUnitVector and Length": "shape (2140, 3) vs (2130, 3)",
+      "Faces Perimeter Info": "shape (2140, 2) vs (2130, 2)",
+      "Faces Perimeter Values": "shape (89, 2) vs (90, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 977,
+     "stored": 974,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 5.07, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.15,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 193 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area 193 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.14,
+     "label": "Not official-equivalent: derived-7x-conceptual-input, ras2025-face-straightening",
+     "mesh": {
+      "cell_sides": {
+       "3": 2496
+      },
+      "facepoints": 1390,
+      "faces": 3885,
+      "ghost_cells": 282,
+      "perimeter_faces": 282,
+      "real_cells": 2496
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 200.0,
+     "target_side": 316.31138275987263,
+     "ratio": 1.5815569137993633,
+     "regions": 1,
+     "arcs": 1
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area 193 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual 193=<local evidence folder>",
+    "exit": 0,
+    "wall_s": 0.11,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input, ras2025-face-straightening",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input",
+     "ras2025-face-straightening"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 991
+     },
+     "facepoints": 585,
+     "faces": 1575,
+     "ghost_cells": 177,
+     "perimeter_faces": 177,
+     "real_cells": 991
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.017,
+    "breakline_coverage": {
+     "breaklines": 0
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 0
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.14,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area 193 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual 193=<local evidence folder>"
+    }
+   }
+  },
+  {
+   "label": "be_g06",
+   "family": "baldeagle",
+   "area": "194",
+   "real_cells": 1191,
+   "units": "US Customary",
+   "text_program_version": "5.07",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 194 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.11,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 1084,
+      "5": 107
+     },
+     "facepoints": 1355,
+     "faces": 2545,
+     "ghost_cells": 219,
+     "perimeter_faces": 219,
+     "real_cells": 1191
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.12,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 194 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 194 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.1,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 1084,
+      "5": 107
+     },
+     "facepoints": 1355,
+     "faces": 2545,
+     "ghost_cells": 219,
+     "perimeter_faces": 219,
+     "real_cells": 1191
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "repair_used": false,
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    },
+    "seeds": {
+     "ours": 1191,
+     "stored": 1191,
+     "values_equal": true,
+     "max_abs_diff": 0.0
+    },
+    "class": "reproduces stored"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.12,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 194 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area 194 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.14,
+     "label": "Not official-equivalent: derived-7x-conceptual-input",
+     "mesh": {
+      "cell_sides": {
+       "3": 2926
+      },
+      "facepoints": 1590,
+      "faces": 4515,
+      "ghost_cells": 252,
+      "perimeter_faces": 252,
+      "real_cells": 2926
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 200.0,
+     "target_side": 311.71417713028256,
+     "ratio": 1.5585708856514129,
+     "regions": 1,
+     "arcs": 1
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area 194 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual 194=<local evidence folder>",
+    "exit": 0,
+    "wall_s": 0.11,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 1216
+     },
+     "facepoints": 691,
+     "faces": 1906,
+     "ghost_cells": 164,
+     "perimeter_faces": 164,
+     "real_cells": 1216
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.021,
+    "breakline_coverage": {
+     "breaklines": 0
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 0
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.12,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area 194 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual 194=<local evidence folder>"
+    }
+   }
+  },
+  {
+   "label": "be_g06",
+   "family": "baldeagle",
+   "area": "LockHaven",
+   "real_cells": 1955,
+   "units": "US Customary",
+   "text_program_version": "5.07",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area LockHaven --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.14,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 2,
+      "4": 1883,
+      "5": 70
+     },
+     "facepoints": 2092,
+     "faces": 4046,
+     "ghost_cells": 204,
+     "perimeter_faces": 204,
+     "real_cells": 1955
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.16,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area LockHaven --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area LockHaven --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.14,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 1862,
+      "5": 81,
+      "6": 3,
+      "7": 3
+     },
+     "facepoints": 2101,
+     "faces": 4049,
+     "ghost_cells": 206,
+     "perimeter_faces": 206,
+     "real_cells": 1949
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "repair_used": false,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (2155, 2) vs (2159, 2)",
+      "Cells Face and Orientation Info": "shape (2155, 2) vs (2159, 2)",
+      "Cells Face and Orientation Values": "shape (8098, 2) vs (8092, 2)",
+      "Cells FacePoint Indexes": "shape (2155, 7) vs (2159, 5)",
+      "FacePoints Cell Index Values": "shape (8304,) vs (8296,)",
+      "FacePoints Cell Info": "shape (2101, 2) vs (2092, 2)",
+      "FacePoints Coordinate": "shape (2101, 2) vs (2092, 2)",
+      "FacePoints Face and Orientation Info": "shape (2101, 2) vs (2092, 2)",
+      "FacePoints Face and Orientation Values": "shape (8098, 2) vs (8092, 2)",
+      "FacePoints Is Perimeter": "shape (2101,) vs (2092,)",
+      "Faces Cell Indexes": "shape (4049, 2) vs (4046, 2)",
+      "Faces FacePoint Indexes": "shape (4049, 2) vs (4046, 2)",
+      "Faces NormalUnitVector and Length": "shape (4049, 3) vs (4046, 3)",
+      "Faces Perimeter Info": "shape (4049, 2) vs (4046, 2)",
+      "Faces Perimeter Values": "shape (64, 2) vs (67, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 1949,
+     "stored": 1955,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 5.07, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.16,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area LockHaven --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area LockHaven --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.16,
+     "label": "Not official-equivalent: derived-7x-conceptual-input",
+     "mesh": {
+      "cell_sides": {
+       "3": 4650
+      },
+      "facepoints": 2439,
+      "faces": 7088,
+      "ghost_cells": 226,
+      "perimeter_faces": 226,
+      "real_cells": 4650
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 200.0,
+     "target_side": 307.59228739538213,
+     "ratio": 1.5379614369769106,
+     "regions": 1,
+     "arcs": 1
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area LockHaven --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual LockHaven=<local evidence folder>",
+    "exit": 0,
+    "wall_s": 0.11,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 1981
+     },
+     "facepoints": 1063,
+     "faces": 3043,
+     "ghost_cells": 143,
+     "perimeter_faces": 143,
+     "real_cells": 1981
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.013,
+    "breakline_coverage": {
+     "breaklines": 0
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 0
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.14,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area LockHaven --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual LockHaven=<local evidence folder>"
+    }
+   }
+  },
+  {
+   "label": "be_g08",
+   "family": "baldeagle",
+   "area": "BaldEagleCr",
+   "real_cells": 14206,
+   "units": "US Customary",
+   "text_program_version": "5.03",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.19,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 6,
+      "4": 12822,
+      "5": 974,
+      "6": 268,
+      "7": 105,
+      "8": 31
+     },
+     "facepoints": 15775,
+     "faces": 29980,
+     "ghost_cells": 1193,
+     "perimeter_faces": 1193,
+     "real_cells": 14206
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.7,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.19,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 4,
+      "4": 12893,
+      "5": 860,
+      "6": 289,
+      "7": 54,
+      "8": 7
+     },
+     "facepoints": 15518,
+     "faces": 29624,
+     "ghost_cells": 1196,
+     "perimeter_faces": 1196,
+     "real_cells": 14107
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "repair_used": false,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (15303, 2) vs (15399, 2)",
+      "Cells Face and Orientation Info": "shape (15303, 2) vs (15399, 2)",
+      "Cells Face and Orientation Values": "shape (59248, 2) vs (59960, 2)",
+      "Cells FacePoint Indexes": "shape (15303, 8) vs (15399, 8)",
+      "FacePoints Cell Index Values": "shape (60444,) vs (61153,)",
+      "FacePoints Cell Info": "shape (15518, 2) vs (15775, 2)",
+      "FacePoints Coordinate": "shape (15518, 2) vs (15775, 2)",
+      "FacePoints Face and Orientation Info": "shape (15518, 2) vs (15775, 2)",
+      "FacePoints Face and Orientation Values": "shape (59248, 2) vs (59960, 2)",
+      "FacePoints Is Perimeter": "shape (15518,) vs (15775,)",
+      "Faces Cell Indexes": "shape (29624, 2) vs (29980, 2)",
+      "Faces FacePoint Indexes": "shape (29624, 2) vs (29980, 2)",
+      "Faces NormalUnitVector and Length": "shape (29624, 3) vs (29980, 3)",
+      "Faces Perimeter Info": "shape (29624, 2) vs (29980, 2)",
+      "Faces Perimeter Values": "shape (750, 2) vs (747, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 14107,
+     "stored": 14206,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 5.03, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.25,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.57,
+     "label": "Not official-equivalent: derived-7x-conceptual-input, ras2025-face-straightening",
+     "mesh": {
+      "cell_sides": {
+       "3": 33788
+      },
+      "facepoints": 17558,
+      "faces": 51345,
+      "ghost_cells": 1326,
+      "perimeter_faces": 1326,
+      "real_cells": 33788
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 250.0,
+     "target_side": 374.8380332694238,
+     "ratio": 1.4993521330776953,
+     "regions": 1,
+     "arcs": 4
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>",
+    "exit": 0,
+    "wall_s": 0.33,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 15364
+     },
+     "facepoints": 8122,
+     "faces": 23485,
+     "ghost_cells": 878,
+     "perimeter_faces": 878,
+     "real_cells": 15364
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.082,
+    "breakline_coverage": {
+     "breaklines": 3,
+     "length_inside": 34780.6,
+     "coverage": 1.0,
+     "min_line_coverage": 1.0,
+     "median_line_coverage": 1.0,
+     "lines_below_0.95": 0,
+     "tol": 0.3748
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 3,
+     "length_inside": 34780.6,
+     "coverage": 0.9857,
+     "min_line_coverage": 0.9773,
+     "median_line_coverage": 0.9873,
+     "lines_below_0.95": 0,
+     "tol": 0.3748
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.39,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>"
+    }
+   }
+  },
+  {
+   "label": "be_g09",
+   "family": "baldeagle",
+   "area": "BaldEagleCr",
+   "real_cells": 18066,
+   "units": "US Customary",
+   "text_program_version": "5.07",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.19,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 12,
+      "4": 16756,
+      "5": 1196,
+      "6": 97,
+      "7": 5
+     },
+     "facepoints": 19529,
+     "faces": 37594,
+     "ghost_cells": 1531,
+     "perimeter_faces": 1531,
+     "real_cells": 18066
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.26,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.21,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 3,
+      "4": 16583,
+      "5": 1184,
+      "6": 126,
+      "7": 19
+     },
+     "facepoints": 19425,
+     "faces": 37339,
+     "ghost_cells": 1528,
+     "perimeter_faces": 1528,
+     "real_cells": 17915
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "repair_used": false,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (19443, 2) vs (19597, 2)",
+      "Cells Face and Orientation Info": "shape (19443, 2) vs (19597, 2)",
+      "Cells Face and Orientation Values": "shape (74678, 2) vs (75188, 2)",
+      "Cells FacePoint Indexes": "shape (19443, 7) vs (19597, 7)",
+      "FacePoints Cell Index Values": "shape (76206,) vs (76719,)",
+      "FacePoints Cell Info": "shape (19425, 2) vs (19529, 2)",
+      "FacePoints Coordinate": "shape (19425, 2) vs (19529, 2)",
+      "FacePoints Face and Orientation Info": "shape (19425, 2) vs (19529, 2)",
+      "FacePoints Face and Orientation Values": "shape (74678, 2) vs (75188, 2)",
+      "FacePoints Is Perimeter": "shape (19425,) vs (19529,)",
+      "Faces Cell Indexes": "shape (37339, 2) vs (37594, 2)",
+      "Faces FacePoint Indexes": "shape (37339, 2) vs (37594, 2)",
+      "Faces NormalUnitVector and Length": "shape (37339, 3) vs (37594, 3)",
+      "Faces Perimeter Info": "shape (37339, 2) vs (37594, 2)",
+      "Faces Perimeter Values": "shape (794, 2) vs (800, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 17915,
+     "stored": 18066,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 5.07, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.31,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.64,
+     "label": "Not official-equivalent: derived-7x-conceptual-input, ras2025-face-straightening",
+     "mesh": {
+      "cell_sides": {
+       "3": 42797
+      },
+      "facepoints": 22265,
+      "faces": 65061,
+      "ghost_cells": 1731,
+      "perimeter_faces": 1731,
+      "real_cells": 42797
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 250.0,
+     "target_side": 383.417147265967,
+     "ratio": 1.533668589063868,
+     "regions": 2,
+     "arcs": 7
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>",
+    "exit": 0,
+    "wall_s": 0.34,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input, ras2025-face-straightening",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input",
+     "ras2025-face-straightening"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 18169
+     },
+     "facepoints": 9650,
+     "faces": 27818,
+     "ghost_cells": 1129,
+     "perimeter_faces": 1129,
+     "real_cells": 18169
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.006,
+    "breakline_coverage": {
+     "breaklines": 4,
+     "length_inside": 42320.0,
+     "coverage": 1.0,
+     "min_line_coverage": 1.0,
+     "median_line_coverage": 1.0,
+     "lines_below_0.95": 0,
+     "tol": 0.3834
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 4,
+     "length_inside": 42320.0,
+     "coverage": 0.9824,
+     "min_line_coverage": 0.9663,
+     "median_line_coverage": 0.9786,
+     "lines_below_0.95": 0,
+     "tol": 0.3834
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.43,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>"
+    }
+   }
+  },
+  {
+   "label": "be_g10",
+   "family": "baldeagle",
+   "area": "Upstream2D",
+   "real_cells": 5330,
+   "units": "US Customary",
+   "text_program_version": "5.03",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area Upstream2D --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.12,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 2,
+      "4": 5121,
+      "5": 207
+     },
+     "facepoints": 5608,
+     "faces": 10937,
+     "ghost_cells": 349,
+     "perimeter_faces": 349,
+     "real_cells": 5330
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.14,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area Upstream2D --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area Upstream2D --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.12,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 2,
+      "4": 5121,
+      "5": 207
+     },
+     "facepoints": 5608,
+     "faces": 10937,
+     "ghost_cells": 349,
+     "perimeter_faces": 349,
+     "real_cells": 5330
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "repair_used": false,
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    },
+    "seeds": {
+     "ours": 5330,
+     "stored": 5330,
+     "values_equal": true,
+     "max_abs_diff": 0.0
+    },
+    "class": "reproduces stored"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.16,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area Upstream2D --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area Upstream2D --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.24,
+     "label": "Not official-equivalent: derived-7x-conceptual-input",
+     "mesh": {
+      "cell_sides": {
+       "3": 12583
+      },
+      "facepoints": 6498,
+      "faces": 19080,
+      "ghost_cells": 411,
+      "perimeter_faces": 411,
+      "real_cells": 12583
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 200.0,
+     "target_side": 306.76946432683854,
+     "ratio": 1.5338473216341928,
+     "regions": 1,
+     "arcs": 1
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area Upstream2D --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual Upstream2D=<local evidence folder>",
+    "exit": 0,
+    "wall_s": 0.15,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 5366
+     },
+     "facepoints": 2817,
+     "faces": 8182,
+     "ghost_cells": 266,
+     "perimeter_faces": 266,
+     "real_cells": 5366
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.007,
+    "breakline_coverage": {
+     "breaklines": 0
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 0
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.17,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area Upstream2D --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual Upstream2D=<local evidence folder>"
+    }
+   }
+  },
+  {
+   "label": "be_g11",
+   "family": "baldeagle",
+   "area": "BaldEagleCr",
+   "real_cells": 3359,
+   "units": "US Customary",
+   "text_program_version": "5.03",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.15,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 1,
+      "4": 2844,
+      "5": 464,
+      "6": 47,
+      "7": 3
+     },
+     "facepoints": 3937,
+     "faces": 7295,
+     "ghost_cells": 588,
+     "perimeter_faces": 588,
+     "real_cells": 3359
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.7,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.16,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 1,
+      "4": 2764,
+      "5": 448,
+      "6": 59,
+      "7": 6,
+      "8": 2
+     },
+     "facepoints": 3870,
+     "faces": 7149,
+     "ghost_cells": 587,
+     "perimeter_faces": 587,
+     "real_cells": 3280
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "repair_used": false,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (3867, 2) vs (3947, 2)",
+      "Cells Face and Orientation Info": "shape (3867, 2) vs (3947, 2)",
+      "Cells Face and Orientation Values": "shape (14298, 2) vs (14590, 2)",
+      "Cells FacePoint Indexes": "shape (3867, 8) vs (3947, 7)",
+      "FacePoints Cell Index Values": "shape (14885,) vs (15178,)",
+      "FacePoints Cell Info": "shape (3870, 2) vs (3937, 2)",
+      "FacePoints Coordinate": "shape (3870, 2) vs (3937, 2)",
+      "FacePoints Face and Orientation Info": "shape (3870, 2) vs (3937, 2)",
+      "FacePoints Face and Orientation Values": "shape (14298, 2) vs (14590, 2)",
+      "FacePoints Is Perimeter": "shape (3870,) vs (3937,)",
+      "Faces Cell Indexes": "shape (7149, 2) vs (7295, 2)",
+      "Faces FacePoint Indexes": "shape (7149, 2) vs (7295, 2)",
+      "Faces NormalUnitVector and Length": "shape (7149, 3) vs (7295, 3)",
+      "Faces Perimeter Info": "shape (7149, 2) vs (7295, 2)",
+      "Faces Perimeter Values": "shape (720, 2) vs (741, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 3280,
+     "stored": 3359,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 5.03, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.18,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.23,
+     "label": "Not official-equivalent: derived-7x-conceptual-input, ras2025-face-straightening",
+     "mesh": {
+      "cell_sides": {
+       "3": 8087
+      },
+      "facepoints": 4373,
+      "faces": 12459,
+      "ghost_cells": 657,
+      "perimeter_faces": 657,
+      "real_cells": 8087
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 500.0,
+     "target_side": 771.7859801351578,
+     "ratio": 1.5435719602703157,
+     "regions": 1,
+     "arcs": 4
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>",
+    "exit": 0,
+    "wall_s": 0.15,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input, ras2025-face-straightening",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input",
+     "ras2025-face-straightening"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 3422
+     },
+     "facepoints": 1920,
+     "faces": 5341,
+     "ghost_cells": 416,
+     "perimeter_faces": 416,
+     "real_cells": 3422
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.019,
+    "breakline_coverage": {
+     "breaklines": 3,
+     "length_inside": 34780.6,
+     "coverage": 0.9558,
+     "min_line_coverage": 0.8506,
+     "median_line_coverage": 1.0,
+     "lines_below_0.95": 1,
+     "tol": 0.7718
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 3,
+     "length_inside": 34780.6,
+     "coverage": 0.9804,
+     "min_line_coverage": 0.962,
+     "median_line_coverage": 0.9839,
+     "lines_below_0.95": 0,
+     "tol": 0.7718
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.15,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>"
+    }
+   }
+  },
+  {
+   "label": "be_g11",
+   "family": "baldeagle",
+   "area": "Upper 2D Area",
+   "real_cells": 1066,
+   "units": "US Customary",
+   "text_program_version": "5.03",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"Upper 2D Area\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.09,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 945,
+      "5": 119,
+      "6": 2
+     },
+     "facepoints": 1221,
+     "faces": 2286,
+     "ghost_cells": 185,
+     "perimeter_faces": 185,
+     "real_cells": 1066
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.1,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"Upper 2D Area\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"Upper 2D Area\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.09,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 945,
+      "5": 120,
+      "6": 2
+     },
+     "facepoints": 1222,
+     "faces": 2288,
+     "ghost_cells": 184,
+     "perimeter_faces": 184,
+     "real_cells": 1067
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "repair_used": false,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "1244 rows differ",
+      "Cells Face and Orientation Info": "377 rows differ",
+      "Cells Face and Orientation Values": "shape (4576, 2) vs (4572, 2)",
+      "Cells FacePoint Indexes": "330 rows differ",
+      "FacePoints Cell Index Values": "shape (4760,) vs (4757,)",
+      "FacePoints Cell Info": "shape (1222, 2) vs (1221, 2)",
+      "FacePoints Coordinate": "shape (1222, 2) vs (1221, 2)",
+      "FacePoints Face and Orientation Info": "shape (1222, 2) vs (1221, 2)",
+      "FacePoints Face and Orientation Values": "shape (4576, 2) vs (4572, 2)",
+      "FacePoints Is Perimeter": "shape (1222,) vs (1221,)",
+      "Faces Cell Indexes": "shape (2288, 2) vs (2286, 2)",
+      "Faces FacePoint Indexes": "shape (2288, 2) vs (2286, 2)",
+      "Faces NormalUnitVector and Length": "shape (2288, 3) vs (2286, 3)",
+      "Faces Perimeter Info": "shape (2288, 2) vs (2286, 2)",
+      "Faces Perimeter Values": "18 rows differ"
+     }
+    },
+    "seeds": {
+     "ours": 1067,
+     "stored": 1066,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 5.03, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.1,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"Upper 2D Area\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area \"Upper 2D Area\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.14,
+     "label": "Not official-equivalent: derived-7x-conceptual-input",
+     "mesh": {
+      "cell_sides": {
+       "3": 2597
+      },
+      "facepoints": 1414,
+      "faces": 4010,
+      "ghost_cells": 229,
+      "perimeter_faces": 229,
+      "real_cells": 2597
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 500.0,
+     "target_side": 777.7995286217941,
+     "ratio": 1.5555990572435883,
+     "regions": 1,
+     "arcs": 1
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area \"Upper 2D Area\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual \"Upper 2D Area=<local evidence folder>\"",
+    "exit": 0,
+    "wall_s": 0.1,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 1065
+     },
+     "facepoints": 607,
+     "faces": 1671,
+     "ghost_cells": 147,
+     "perimeter_faces": 147,
+     "real_cells": 1065
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 0.999,
+    "breakline_coverage": {
+     "breaklines": 0
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 0
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.1,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area \"Upper 2D Area\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual \"Upper 2D Area=<local evidence folder>\""
+    }
+   }
+  },
+  {
+   "label": "be_g12",
+   "family": "baldeagle",
+   "area": "BaldEagleCr",
+   "real_cells": 3439,
+   "units": "US Customary",
+   "text_program_version": "5.06",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.15,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 1,
+      "4": 2958,
+      "5": 399,
+      "6": 65,
+      "7": 13,
+      "8": 3
+     },
+     "facepoints": 4023,
+     "faces": 7461,
+     "ghost_cells": 587,
+     "perimeter_faces": 587,
+     "real_cells": 3439
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.17,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.15,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 1,
+      "4": 3008,
+      "5": 293,
+      "6": 8
+     },
+     "facepoints": 3759,
+     "faces": 7068,
+     "ghost_cells": 588,
+     "perimeter_faces": 588,
+     "real_cells": 3310
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "repair_used": false,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (3898, 2) vs (4026, 2)",
+      "Cells Face and Orientation Info": "shape (3898, 2) vs (4026, 2)",
+      "Cells Face and Orientation Values": "shape (14136, 2) vs (14922, 2)",
+      "Cells FacePoint Indexes": "shape (3898, 6) vs (4026, 8)",
+      "FacePoints Cell Index Values": "shape (14724,) vs (15509,)",
+      "FacePoints Cell Info": "shape (3759, 2) vs (4023, 2)",
+      "FacePoints Coordinate": "shape (3759, 2) vs (4023, 2)",
+      "FacePoints Face and Orientation Info": "shape (3759, 2) vs (4023, 2)",
+      "FacePoints Face and Orientation Values": "shape (14136, 2) vs (14922, 2)",
+      "FacePoints Is Perimeter": "shape (3759,) vs (4023,)",
+      "Faces Cell Indexes": "shape (7068, 2) vs (7461, 2)",
+      "Faces FacePoint Indexes": "shape (7068, 2) vs (7461, 2)",
+      "Faces NormalUnitVector and Length": "shape (7068, 3) vs (7461, 3)",
+      "Faces Perimeter Info": "shape (7068, 2) vs (7461, 2)",
+      "Faces Perimeter Values": "shape (453, 2) vs (452, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 3310,
+     "stored": 3439,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 5.06, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.16,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.21,
+     "label": "Not official-equivalent: derived-7x-conceptual-input, ras2025-face-straightening",
+     "mesh": {
+      "cell_sides": {
+       "3": 8103
+      },
+      "facepoints": 4381,
+      "faces": 12483,
+      "ghost_cells": 657,
+      "perimeter_faces": 657,
+      "real_cells": 8103
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 500.0,
+     "target_side": 762.7562925449489,
+     "ratio": 1.5255125850898978,
+     "regions": 1,
+     "arcs": 1
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>",
+    "exit": 0,
+    "wall_s": 0.14,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input, ras2025-face-straightening",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input",
+     "ras2025-face-straightening"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 3470
+     },
+     "facepoints": 1947,
+     "faces": 5416,
+     "ghost_cells": 422,
+     "perimeter_faces": 422,
+     "real_cells": 3470
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.009,
+    "breakline_coverage": {
+     "breaklines": 0
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 0
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.14,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>"
+    }
+   }
+  },
+  {
+   "label": "be_g13",
+   "family": "baldeagle",
+   "area": "BaldEagleCr",
+   "real_cells": 14364,
+   "units": "US Customary",
+   "text_program_version": "5.07",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.27,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 4,
+      "4": 12958,
+      "5": 964,
+      "6": 290,
+      "7": 113,
+      "8": 35
+     },
+     "facepoints": 15944,
+     "faces": 30307,
+     "ghost_cells": 1139,
+     "perimeter_faces": 1139,
+     "real_cells": 14364
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.58,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated_unrepaired": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "exit": 2,
+    "stderr_tail": "error: validation failed, nothing written (pass --force to write anyway): \"BaldEagleCr\": too_many_sides x1",
+    "wall_s": 0.1
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.27,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 6,
+      "4": 12867,
+      "5": 902,
+      "6": 497,
+      "7": 70,
+      "8": 10
+     },
+     "facepoints": 15995,
+     "faces": 30346,
+     "ghost_cells": 1144,
+     "perimeter_faces": 1144,
+     "real_cells": 14352
+    },
+    "repair": {
+     "fixes_applied": [
+      "MaxFaces:midpoints(+2pts)"
+     ],
+     "iterations": 2,
+     "seed_count_before": 14350,
+     "seed_count_after": 14352,
+     "final_state": "Complete"
+    },
+    "repair_used": true,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (15496, 2) vs (15503, 2)",
+      "Cells Face and Orientation Info": "shape (15496, 2) vs (15503, 2)",
+      "Cells Face and Orientation Values": "shape (60692, 2) vs (60614, 2)",
+      "Cells FacePoint Indexes": "shape (15496, 8) vs (15503, 8)",
+      "FacePoints Cell Index Values": "shape (61836,) vs (61753,)",
+      "FacePoints Cell Info": "shape (15995, 2) vs (15944, 2)",
+      "FacePoints Coordinate": "shape (15995, 2) vs (15944, 2)",
+      "FacePoints Face and Orientation Info": "shape (15995, 2) vs (15944, 2)",
+      "FacePoints Face and Orientation Values": "shape (60692, 2) vs (60614, 2)",
+      "FacePoints Is Perimeter": "shape (15995,) vs (15944,)",
+      "Faces Cell Indexes": "shape (30346, 2) vs (30307, 2)",
+      "Faces FacePoint Indexes": "shape (30346, 2) vs (30307, 2)",
+      "Faces NormalUnitVector and Length": "shape (30346, 3) vs (30307, 3)",
+      "Faces Perimeter Info": "shape (30346, 2) vs (30307, 2)",
+      "Faces Perimeter Values": "shape (522, 2) vs (524, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 14352,
+     "stored": 14364,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 5.07, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.38,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.57,
+     "label": "Not official-equivalent: derived-7x-conceptual-input, ras2025-face-straightening",
+     "mesh": {
+      "cell_sides": {
+       "3": 34156
+      },
+      "facepoints": 17719,
+      "faces": 51874,
+      "ghost_cells": 1280,
+      "perimeter_faces": 1280,
+      "real_cells": 34156
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 250.0,
+     "target_side": 374.01109298935637,
+     "ratio": 1.4960443719574255,
+     "regions": 1,
+     "arcs": 5
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>",
+    "exit": 0,
+    "wall_s": 0.32,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input, ras2025-face-straightening",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input",
+     "ras2025-face-straightening"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 15688
+     },
+     "facepoints": 8269,
+     "faces": 23956,
+     "ghost_cells": 848,
+     "perimeter_faces": 848,
+     "real_cells": 15688
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.092,
+    "breakline_coverage": {
+     "breaklines": 4,
+     "length_inside": 36234.8,
+     "coverage": 0.9972,
+     "min_line_coverage": 0.9884,
+     "median_line_coverage": 1.0,
+     "lines_below_0.95": 0,
+     "tol": 0.374
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 4,
+     "length_inside": 36234.8,
+     "coverage": 0.9924,
+     "min_line_coverage": 0.9337,
+     "median_line_coverage": 0.9905,
+     "lines_below_0.95": 1,
+     "tol": 0.374
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.38,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area BaldEagleCr --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual BaldEagleCr=<local evidence folder>"
+    }
+   }
+  },
+  {
+   "label": "sg503_g04",
+   "family": "ebfe",
+   "area": "1207020503",
+   "real_cells": 122457,
+   "units": "US Customary",
+   "text_program_version": "6.30",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020503 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.93,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 294,
+      "4": 71214,
+      "5": 33487,
+      "6": 14428,
+      "7": 2703,
+      "8": 331
+     },
+     "facepoints": 159226,
+     "faces": 281682,
+     "ghost_cells": 2054,
+     "perimeter_faces": 2054,
+     "real_cells": 122457
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 13,
+     "of": 15,
+     "differing": {
+      "Faces Perimeter Info": "20370 rows differ",
+      "Faces Perimeter Values": "shape (12454, 2) vs (12453, 2)"
+     }
+    },
+    "tables_vs_alt_reference": {
+     "exact": 13,
+     "of": 15,
+     "differing": {
+      "Faces Perimeter Info": "20370 rows differ",
+      "Faces Perimeter Values": "shape (12454, 2) vs (12453, 2)"
+     }
+    },
+    "reference_vs_alt_reference": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 1.81,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020503 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated_unrepaired": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020503 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "exit": 2,
+    "stderr_tail": "error: validation failed, nothing written (pass --force to write anyway): \"1207020503\": too_many_sides x8",
+    "wall_s": 0.64
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020503 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 1.68,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 246,
+      "4": 49959,
+      "5": 23995,
+      "6": 10129,
+      "7": 1682,
+      "8": 213
+     },
+     "facepoints": 112102,
+     "faces": 198325,
+     "ghost_cells": 1849,
+     "perimeter_faces": 1849,
+     "real_cells": 86224
+    },
+    "repair": {
+     "fixes_applied": [
+      "MaxFaces:midpoints(+16pts)"
+     ],
+     "iterations": 2,
+     "seed_count_before": 86208,
+     "seed_count_after": 86224,
+     "final_state": "Complete"
+    },
+    "repair_used": true,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (88073, 2) vs (124511, 2)",
+      "Cells Face and Orientation Info": "shape (88073, 2) vs (124511, 2)",
+      "Cells Face and Orientation Values": "shape (396650, 2) vs (563364, 2)",
+      "Cells FacePoint Indexes": "shape (88073, 8) vs (124511, 8)",
+      "FacePoints Cell Index Values": "shape (398499,) vs (565418,)",
+      "FacePoints Cell Info": "shape (112102, 2) vs (159226, 2)",
+      "FacePoints Coordinate": "shape (112102, 2) vs (159226, 2)",
+      "FacePoints Face and Orientation Info": "shape (112102, 2) vs (159226, 2)",
+      "FacePoints Face and Orientation Values": "shape (396650, 2) vs (563364, 2)",
+      "FacePoints Is Perimeter": "shape (112102,) vs (159226,)",
+      "Faces Cell Indexes": "shape (198325, 2) vs (281682, 2)",
+      "Faces FacePoint Indexes": "shape (198325, 2) vs (281682, 2)",
+      "Faces NormalUnitVector and Length": "shape (198325, 3) vs (281682, 3)",
+      "Faces Perimeter Info": "shape (198325, 2) vs (281682, 2)",
+      "Faces Perimeter Values": "shape (11954, 2) vs (12453, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 86224,
+     "stored": 122457,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 6.30, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 3.45,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020503 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area 1207020503 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 2,
+     "wall_s": 1.02,
+     "label": null,
+     "mesh": null,
+     "stderr_tail": "error: area \"1207020503\" meshing: derived conceptual mesh: ArcIntersection { arc_a: 256, arc_b: 452 }"
+    }
+   }
+  },
+  {
+   "label": "sg501_g01",
+   "family": "ebfe",
+   "area": "1207020501",
+   "real_cells": 217472,
+   "units": "US Customary",
+   "text_program_version": "6.30",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020501 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 1.69,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 402,
+      "4": 136823,
+      "5": 53833,
+      "6": 22411,
+      "7": 3604,
+      "8": 399
+     },
+     "facepoints": 274226,
+     "faces": 491697,
+     "ghost_cells": 2845,
+     "perimeter_faces": 2845,
+     "real_cells": 217472
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 13,
+     "of": 15,
+     "differing": {
+      "Faces Perimeter Info": "609 rows differ",
+      "Faces Perimeter Values": "56 rows differ"
+     }
+    },
+    "tables_vs_alt_reference": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    },
+    "reference_vs_alt_reference": {
+     "exact": 13,
+     "of": 15,
+     "differing": {
+      "Faces Perimeter Info": "609 rows differ",
+      "Faces Perimeter Values": "56 rows differ"
+     }
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 3.78,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020501 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated_unrepaired": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020501 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "exit": 2,
+    "stderr_tail": "error: validation failed, nothing written (pass --force to write anyway): \"1207020501\": too_many_sides x4",
+    "wall_s": 1.5
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020501 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 3.68,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 382,
+      "4": 117282,
+      "5": 47443,
+      "6": 19240,
+      "7": 3016,
+      "8": 314
+     },
+     "facepoints": 236862,
+     "faces": 424538,
+     "ghost_cells": 2523,
+     "perimeter_faces": 2523,
+     "real_cells": 187677
+    },
+    "repair": {
+     "fixes_applied": [
+      "MaxFaces:midpoints(+8pts)"
+     ],
+     "iterations": 2,
+     "seed_count_before": 187669,
+     "seed_count_after": 187677,
+     "final_state": "Complete"
+    },
+    "repair_used": true,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (190200, 2) vs (220317, 2)",
+      "Cells Face and Orientation Info": "shape (190200, 2) vs (220317, 2)",
+      "Cells Face and Orientation Values": "shape (849076, 2) vs (983394, 2)",
+      "Cells FacePoint Indexes": "shape (190200, 8) vs (220317, 8)",
+      "FacePoints Cell Index Values": "shape (851599,) vs (986239,)",
+      "FacePoints Cell Info": "shape (236862, 2) vs (274226, 2)",
+      "FacePoints Coordinate": "shape (236862, 2) vs (274226, 2)",
+      "FacePoints Face and Orientation Info": "shape (236862, 2) vs (274226, 2)",
+      "FacePoints Face and Orientation Values": "shape (849076, 2) vs (983394, 2)",
+      "FacePoints Is Perimeter": "shape (236862,) vs (274226,)",
+      "Faces Cell Indexes": "shape (424538, 2) vs (491697, 2)",
+      "Faces FacePoint Indexes": "shape (424538, 2) vs (491697, 2)",
+      "Faces NormalUnitVector and Length": "shape (424538, 3) vs (491697, 3)",
+      "Faces Perimeter Info": "shape (424538, 2) vs (491697, 2)",
+      "Faces Perimeter Values": "shape (52003, 2) vs (52159, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 187677,
+     "stored": 217472,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 6.30, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 7.02,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020501 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area 1207020501 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 2,
+     "wall_s": 3.94,
+     "label": null,
+     "mesh": null,
+     "stderr_tail": "error: area \"1207020501\" meshing: derived conceptual mesh: ArcIntersection { arc_a: 2341, arc_b: 3199 }"
+    }
+   }
+  },
+  {
+   "label": "sg505_g06",
+   "family": "ebfe",
+   "area": "1207020505",
+   "real_cells": 291423,
+   "units": "US Customary",
+   "text_program_version": "6.30",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020505 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 2.35,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 641,
+      "4": 175681,
+      "5": 78015,
+      "6": 31303,
+      "7": 5175,
+      "8": 608
+     },
+     "facepoints": 372356,
+     "faces": 663778,
+     "ghost_cells": 3927,
+     "perimeter_faces": 3927,
+     "real_cells": 291423
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    },
+    "tables_vs_alt_reference": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    },
+    "reference_vs_alt_reference": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 4.75,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020505 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated_unrepaired": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020505 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "exit": 2,
+    "stderr_tail": "error: validation failed, nothing written (pass --force to write anyway): \"1207020505\": face_crossing x2, too_many_sides x9",
+    "wall_s": 1.71
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020505 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 5.73,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 660,
+      "4": 143089,
+      "5": 62583,
+      "6": 25131,
+      "7": 3789,
+      "8": 422
+     },
+     "facepoints": 299998,
+     "faces": 535671,
+     "ghost_cells": 3406,
+     "perimeter_faces": 3406,
+     "real_cells": 235674
+    },
+    "repair": {
+     "fixes_applied": [
+      "MaxFaces:midpoints(+18pts)",
+      "CompiledPolygon:seed-removal(-1pts)"
+     ],
+     "iterations": 3,
+     "seed_count_before": 235657,
+     "seed_count_after": 235674,
+     "final_state": "Complete"
+    },
+    "repair_used": true,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (239080, 2) vs (295350, 2)",
+      "Cells Face and Orientation Info": "shape (239080, 2) vs (295350, 2)",
+      "Cells Face and Orientation Values": "shape (1071342, 2) vs (1327556, 2)",
+      "Cells FacePoint Indexes": "shape (239080, 8) vs (295350, 8)",
+      "FacePoints Cell Index Values": "shape (1074748,) vs (1331483,)",
+      "FacePoints Cell Info": "shape (299998, 2) vs (372356, 2)",
+      "FacePoints Coordinate": "shape (299998, 2) vs (372356, 2)",
+      "FacePoints Face and Orientation Info": "shape (299998, 2) vs (372356, 2)",
+      "FacePoints Face and Orientation Values": "shape (1071342, 2) vs (1327556, 2)",
+      "FacePoints Is Perimeter": "shape (299998,) vs (372356,)",
+      "Faces Cell Indexes": "shape (535671, 2) vs (663778, 2)",
+      "Faces FacePoint Indexes": "shape (535671, 2) vs (663778, 2)",
+      "Faces NormalUnitVector and Length": "shape (535671, 3) vs (663778, 3)",
+      "Faces Perimeter Info": "shape (535671, 2) vs (663778, 2)",
+      "Faces Perimeter Values": "shape (30410, 2) vs (31032, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 235674,
+     "stored": 291423,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 6.30, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 10.82,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020505 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area 1207020505 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 2,
+     "wall_s": 2.34,
+     "label": null,
+     "mesh": null,
+     "stderr_tail": "error: area \"1207020505\" meshing: derived conceptual mesh: ArcIntersection { arc_a: 5964, arc_b: 5971 }"
+    }
+   }
+  },
+  {
+   "label": "sg504_g05",
+   "family": "ebfe",
+   "area": "1207020504",
+   "real_cells": 403801,
+   "units": "US Customary",
+   "text_program_version": "6.10",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020504 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 3.54,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 1326,
+      "4": 224554,
+      "5": 119126,
+      "6": 48806,
+      "7": 8931,
+      "8": 1058
+     },
+     "facepoints": 529165,
+     "faces": 932965,
+     "ghost_cells": 4289,
+     "perimeter_faces": 4289,
+     "real_cells": 403801
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    },
+    "tables_vs_alt_reference": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    },
+    "reference_vs_alt_reference": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 6.68,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020504 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated_unrepaired": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020504 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "exit": 2,
+    "stderr_tail": "error: validation failed, nothing written (pass --force to write anyway): \"1207020504\": too_many_sides x21",
+    "wall_s": 2.79
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020504 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 7.15,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 1228,
+      "4": 198628,
+      "5": 102010,
+      "6": 41356,
+      "7": 7084,
+      "8": 771
+     },
+     "facepoints": 457132,
+     "faces": 808208,
+     "ghost_cells": 4278,
+     "perimeter_faces": 4278,
+     "real_cells": 351077
+    },
+    "repair": {
+     "fixes_applied": [
+      "MaxFaces:midpoints(+42pts)"
+     ],
+     "iterations": 2,
+     "seed_count_before": 351035,
+     "seed_count_after": 351077,
+     "final_state": "Complete"
+    },
+    "repair_used": true,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (355355, 2) vs (408090, 2)",
+      "Cells Face and Orientation Info": "shape (355355, 2) vs (408090, 2)",
+      "Cells Face and Orientation Values": "shape (1616416, 2) vs (1865930, 2)",
+      "Cells FacePoint Indexes": "shape (355355, 8) vs (408090, 8)",
+      "FacePoints Cell Index Values": "shape (1620694,) vs (1870219,)",
+      "FacePoints Cell Info": "shape (457132, 2) vs (529165, 2)",
+      "FacePoints Coordinate": "shape (457132, 2) vs (529165, 2)",
+      "FacePoints Face and Orientation Info": "shape (457132, 2) vs (529165, 2)",
+      "FacePoints Face and Orientation Values": "shape (1616416, 2) vs (1865930, 2)",
+      "FacePoints Is Perimeter": "shape (457132,) vs (529165,)",
+      "Faces Cell Indexes": "shape (808208, 2) vs (932965, 2)",
+      "Faces FacePoint Indexes": "shape (808208, 2) vs (932965, 2)",
+      "Faces NormalUnitVector and Length": "shape (808208, 3) vs (932965, 3)",
+      "Faces Perimeter Info": "shape (808208, 2) vs (932965, 2)",
+      "Faces Perimeter Values": "shape (36962, 2) vs (36792, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 351077,
+     "stored": 403801,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 6.10, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 13.28,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 1207020504 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area 1207020504 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 2,
+     "wall_s": 5.76,
+     "label": null,
+     "mesh": null,
+     "stderr_tail": "error: area \"1207020504\" meshing: derived conceptual mesh: ArcIntersection { arc_a: 5960, arc_b: 15419 }"
+    }
+   }
+  },
+  {
+   "label": "dmf2_g01",
+   "family": "ebfe",
+   "area": "DMF2_Mesh",
+   "real_cells": 460815,
+   "units": "US Customary",
+   "text_program_version": "6.31",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF2_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 5.08,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 1209,
+      "4": 385695,
+      "5": 42278,
+      "6": 24664,
+      "7": 5613,
+      "8": 1356
+     },
+     "facepoints": 519043,
+     "faces": 979857,
+     "ghost_cells": 3794,
+     "perimeter_faces": 3794,
+     "real_cells": 460815
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 8.22,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF2_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated_unrepaired": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF2_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "exit": 2,
+    "stderr_tail": "error: area \"DMF2_Mesh\" meshing: FacePerimeterConnection { cells: [151621] }",
+    "wall_s": 4.57
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF2_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 23.73,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 1231,
+      "4": 385983,
+      "5": 42275,
+      "6": 24813,
+      "7": 5743,
+      "8": 1360
+     },
+     "facepoints": 519965,
+     "faces": 981369,
+     "ghost_cells": 3779,
+     "perimeter_faces": 3779,
+     "real_cells": 461405
+    },
+    "repair": {
+     "fixes_applied": [
+      "FacePerimeterConnectionError:native-seed-removal(-1pts)",
+      "MaxFaces:midpoints(+714pts)",
+      "MaxFaces:midpoints(+50pts)",
+      "MaxFaces:midpoints(+6pts)"
+     ],
+     "iterations": 5,
+     "seed_count_before": 460636,
+     "seed_count_after": 461405,
+     "final_state": "Complete"
+    },
+    "repair_used": true,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (465184, 2) vs (464609, 2)",
+      "Cells Face and Orientation Info": "shape (465184, 2) vs (464609, 2)",
+      "Cells Face and Orientation Values": "shape (1962738, 2) vs (1959714, 2)",
+      "Cells FacePoint Indexes": "shape (465184, 8) vs (464609, 8)",
+      "FacePoints Cell Index Values": "shape (1966517,) vs (1963508,)",
+      "FacePoints Cell Info": "shape (519965, 2) vs (519043, 2)",
+      "FacePoints Coordinate": "shape (519965, 2) vs (519043, 2)",
+      "FacePoints Face and Orientation Info": "shape (519965, 2) vs (519043, 2)",
+      "FacePoints Face and Orientation Values": "shape (1962738, 2) vs (1959714, 2)",
+      "FacePoints Is Perimeter": "shape (519965,) vs (519043,)",
+      "Faces Cell Indexes": "shape (981369, 2) vs (979857, 2)",
+      "Faces FacePoint Indexes": "shape (981369, 2) vs (979857, 2)",
+      "Faces NormalUnitVector and Length": "shape (981369, 3) vs (979857, 3)",
+      "Faces Perimeter Info": "shape (981369, 2) vs (979857, 2)",
+      "Faces Perimeter Values": "shape (318492, 2) vs (317526, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 461405,
+     "stored": 460815,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 43.06,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF2_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area DMF2_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 2,
+     "wall_s": 190.71,
+     "label": null,
+     "mesh": null,
+     "stderr_tail": "error: area \"DMF2_Mesh\" meshing: DiscretizationCrossing { arc_a: 472, arc_b: 762 }"
+    }
+   }
+  },
+  {
+   "label": "dmf4_g01",
+   "family": "ebfe",
+   "area": "DMF4_Mesh",
+   "real_cells": 504323,
+   "units": "US Customary",
+   "text_program_version": "6.10",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF4_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 2,
+    "wall_s": 0.34,
+    "stderr_tail": "error: usage: --profile hec701-exact requires complete source geometry HDF features; skipped Geometry/2D Flow Area Break Lines/Polyline Points row 1204 (Road 162): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1205 (Road 163): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1206 (Road 164): fewer than 2 distinct feature vertices",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "stdout_tail": ""
+   },
+   "stored_threads": {
+    "identical": null,
+    "why": "exit 2 / 2",
+    "wall_s_t1": 0.44,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF4_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated_unrepaired": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF4_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "exit": 2,
+    "stderr_tail": "error: usage: --profile hec701-exact requires complete source geometry HDF features; skipped Geometry/2D Flow Area Break Lines/Polyline Points row 1204 (Road 162): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1205 (Road 163): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1206 (Road 164): fewer than 2 distinct feature vertices",
+    "wall_s": 0.32
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF4_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair",
+    "env": "default threads",
+    "exit": 2,
+    "wall_s": 0.33,
+    "stderr_tail": "error: usage: --profile hec701-exact requires complete source geometry HDF features; skipped Geometry/2D Flow Area Break Lines/Polyline Points row 1204 (Road 162): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1205 (Road 163): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1206 (Road 164): fewer than 2 distinct feature vertices",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "stdout_tail": "",
+    "repair_used": true,
+    "class": "refused"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area DMF4_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 2,
+     "wall_s": 0.33,
+     "label": null,
+     "mesh": null,
+     "stderr_tail": "error: usage: --profile ras2025-exact requires complete source geometry HDF features; skipped Geometry/2D Flow Area Break Lines/Polyline Points row 1204 (Road 162): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1205 (Road 163): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1206 (Road 164): fewer than 2 distinct feature vertices"
+    }
+   }
+  },
+  {
+   "label": "hec_muncie_g02",
+   "family": "existing",
+   "area": "2D Interior Area",
+   "real_cells": 5391,
+   "units": "US Customary",
+   "text_program_version": "5.04",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"2D Interior Area\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.17,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 5042,
+      "5": 312,
+      "6": 33,
+      "7": 4
+     },
+     "facepoints": 5774,
+     "faces": 11164,
+     "ghost_cells": 374,
+     "perimeter_faces": 374,
+     "real_cells": 5391
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.18,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"2D Interior Area\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"2D Interior Area\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.17,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 5018,
+      "5": 285,
+      "6": 42,
+      "7": 7
+     },
+     "facepoints": 5736,
+     "faces": 11087,
+     "ghost_cells": 376,
+     "perimeter_faces": 376,
+     "real_cells": 5352
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "repair_used": false,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (5728, 2) vs (5765, 2)",
+      "Cells Face and Orientation Info": "shape (5728, 2) vs (5765, 2)",
+      "Cells Face and Orientation Values": "shape (22174, 2) vs (22328, 2)",
+      "Cells FacePoint Indexes": "shape (5728, 7) vs (5765, 7)",
+      "FacePoints Cell Index Values": "shape (22550,) vs (22702,)",
+      "FacePoints Cell Info": "shape (5736, 2) vs (5774, 2)",
+      "FacePoints Coordinate": "shape (5736, 2) vs (5774, 2)",
+      "FacePoints Face and Orientation Info": "shape (5736, 2) vs (5774, 2)",
+      "FacePoints Face and Orientation Values": "shape (22174, 2) vs (22328, 2)",
+      "FacePoints Is Perimeter": "shape (5736,) vs (5774,)",
+      "Faces Cell Indexes": "shape (11087, 2) vs (11164, 2)",
+      "Faces FacePoint Indexes": "shape (11087, 2) vs (11164, 2)",
+      "Faces NormalUnitVector and Length": "shape (11087, 3) vs (11164, 3)",
+      "Faces Perimeter Info": "shape (11087, 2) vs (11164, 2)",
+      "Faces Perimeter Values": "shape (200, 2) vs (201, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 5352,
+     "stored": 5391,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 5.04, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.18,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"2D Interior Area\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area \"2D Interior Area\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.3,
+     "label": "Not official-equivalent: derived-7x-conceptual-input",
+     "mesh": {
+      "cell_sides": {
+       "3": 12717
+      },
+      "facepoints": 6564,
+      "faces": 19280,
+      "ghost_cells": 409,
+      "perimeter_faces": 409,
+      "real_cells": 12717
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 50.0,
+     "target_side": 76.63558336681423,
+     "ratio": 1.5327116673362846,
+     "regions": 1,
+     "arcs": 4
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area \"2D Interior Area\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual \"2D Interior Area=<local evidence folder>\"",
+    "exit": 0,
+    "wall_s": 0.16,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 5429
+     },
+     "facepoints": 2848,
+     "faces": 8276,
+     "ghost_cells": 265,
+     "perimeter_faces": 265,
+     "real_cells": 5429
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.007,
+    "breakline_coverage": {
+     "breaklines": 2,
+     "length_inside": 3163.6,
+     "coverage": 1.0,
+     "min_line_coverage": 1.0,
+     "median_line_coverage": 1.0,
+     "lines_below_0.95": 0,
+     "tol": 0.0766
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 2,
+     "length_inside": 3163.6,
+     "coverage": 0.9502,
+     "min_line_coverage": 0.9243,
+     "median_line_coverage": 0.9479,
+     "lines_below_0.95": 1,
+     "tol": 0.0766
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.17,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area \"2D Interior Area\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual \"2D Interior Area=<local evidence folder>\""
+    }
+   }
+  },
+  {
+   "label": "hec_chip_g01",
+   "family": "existing",
+   "area": "Perimeter 1",
+   "real_cells": 354,
+   "units": "US Customary",
+   "text_program_version": "6.40",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"Perimeter 1\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.12,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 249,
+      "5": 78,
+      "6": 26,
+      "7": 1
+     },
+     "facepoints": 461,
+     "faces": 814,
+     "ghost_cells": 79,
+     "perimeter_faces": 79,
+     "real_cells": 354
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.12,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"Perimeter 1\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"Perimeter 1\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.07,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 27,
+      "5": 6
+     },
+     "facepoints": 51,
+     "faces": 83,
+     "ghost_cells": 28,
+     "perimeter_faces": 28,
+     "real_cells": 33
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "repair_used": false,
+    "tables": {
+     "exact": 0,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (61, 2) vs (433, 2)",
+      "Cells Face and Orientation Info": "shape (61, 2) vs (433, 2)",
+      "Cells Face and Orientation Values": "shape (166, 2) vs (1628, 2)",
+      "Cells FacePoint Indexes": "shape (61, 5) vs (433, 7)",
+      "FacePoints Cell Index Values": "shape (194,) vs (1707,)",
+      "FacePoints Cell Info": "shape (51, 2) vs (461, 2)",
+      "FacePoints Coordinate": "shape (51, 2) vs (461, 2)",
+      "FacePoints Face and Orientation Info": "shape (51, 2) vs (461, 2)",
+      "FacePoints Face and Orientation Values": "shape (166, 2) vs (1628, 2)",
+      "FacePoints Is Perimeter": "shape (51,) vs (461,)",
+      "Faces Cell Indexes": "shape (83, 2) vs (814, 2)",
+      "Faces FacePoint Indexes": "shape (83, 2) vs (814, 2)",
+      "Faces NormalUnitVector and Length": "shape (83, 3) vs (814, 3)",
+      "Faces Perimeter Info": "shape (83, 2) vs (814, 2)",
+      "Faces Perimeter Values": "31 rows differ"
+     }
+    },
+    "seeds": {
+     "ours": 33,
+     "stored": 354,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 6.40, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.06,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"Perimeter 1\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area \"Perimeter 1\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.07,
+     "label": "Not official-equivalent: derived-7x-conceptual-input",
+     "mesh": {
+      "cell_sides": {
+       "3": 97
+      },
+      "facepoints": 65,
+      "faces": 161,
+      "ghost_cells": 31,
+      "perimeter_faces": 31,
+      "real_cells": 97
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 600.0,
+     "target_side": 315.1393914076798,
+     "ratio": 0.5252323190127997,
+     "regions": 1,
+     "arcs": 1
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area \"Perimeter 1\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual \"Perimeter 1=<local evidence folder>\"",
+    "exit": 0,
+    "wall_s": 0.07,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 356
+     },
+     "facepoints": 209,
+     "faces": 564,
+     "ghost_cells": 60,
+     "perimeter_faces": 60,
+     "real_cells": 356
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.006,
+    "breakline_coverage": {
+     "breaklines": 0
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 0
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.08,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area \"Perimeter 1\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual \"Perimeter 1=<local evidence folder>\""
+    }
+   }
+  },
+  {
+   "label": "hec_davis_g02",
+   "family": "existing",
+   "area": "area2",
+   "real_cells": 2705,
+   "units": "US Customary",
+   "text_program_version": "6.70",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area area2 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.11,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 2651,
+      "5": 54
+     },
+     "facepoints": 2851,
+     "faces": 5555,
+     "ghost_cells": 236,
+     "perimeter_faces": 236,
+     "real_cells": 2705
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.1,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area area2 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area area2 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.12,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 2651,
+      "5": 54
+     },
+     "facepoints": 2851,
+     "faces": 5555,
+     "ghost_cells": 236,
+     "perimeter_faces": 236,
+     "real_cells": 2705
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "repair_used": false,
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    },
+    "seeds": {
+     "ours": 2705,
+     "stored": 2705,
+     "values_equal": true,
+     "max_abs_diff": 0.0
+    },
+    "class": "reproduces stored"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.1,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area area2 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area area2 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.16,
+     "label": "Not official-equivalent: derived-7x-conceptual-input",
+     "mesh": {
+      "cell_sides": {
+       "3": 6394
+      },
+      "facepoints": 3320,
+      "faces": 9713,
+      "ghost_cells": 244,
+      "perimeter_faces": 244,
+      "real_cells": 6394
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 150.0,
+     "target_side": 230.09083595112364,
+     "ratio": 1.5339389063408242,
+     "regions": 1,
+     "arcs": 1
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area area2 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual area2=<local evidence folder>",
+    "exit": 0,
+    "wall_s": 0.11,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 2749
+     },
+     "facepoints": 1455,
+     "faces": 4203,
+     "ghost_cells": 159,
+     "perimeter_faces": 159,
+     "real_cells": 2749
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.016,
+    "breakline_coverage": {
+     "breaklines": 0
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 0
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.13,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area area2 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual area2=<local evidence folder>"
+    }
+   }
+  },
+  {
+   "label": "hec_davis_g02",
+   "family": "existing",
+   "area": "DS Channel",
+   "real_cells": 11,
+   "units": "US Customary",
+   "text_program_version": "6.70",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"DS Channel\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.11,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 10,
+      "5": 1
+     },
+     "facepoints": 25,
+     "faces": 35,
+     "ghost_cells": 25,
+     "perimeter_faces": 25,
+     "real_cells": 11
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.13,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"DS Channel\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"DS Channel\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.12,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 8,
+      "5": 1
+     },
+     "facepoints": 21,
+     "faces": 29,
+     "ghost_cells": 21,
+     "perimeter_faces": 21,
+     "real_cells": 9
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "repair_used": false,
+    "tables": {
+     "exact": 1,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (30, 2) vs (36, 2)",
+      "Cells Face and Orientation Info": "shape (30, 2) vs (36, 2)",
+      "Cells Face and Orientation Values": "shape (58, 2) vs (70, 2)",
+      "Cells FacePoint Indexes": "shape (30, 5) vs (36, 5)",
+      "FacePoints Cell Index Values": "shape (79,) vs (95,)",
+      "FacePoints Cell Info": "shape (21, 2) vs (25, 2)",
+      "FacePoints Coordinate": "shape (21, 2) vs (25, 2)",
+      "FacePoints Face and Orientation Info": "shape (21, 2) vs (25, 2)",
+      "FacePoints Face and Orientation Values": "shape (58, 2) vs (70, 2)",
+      "FacePoints Is Perimeter": "shape (21,) vs (25,)",
+      "Faces Cell Indexes": "shape (29, 2) vs (35, 2)",
+      "Faces FacePoint Indexes": "shape (29, 2) vs (35, 2)",
+      "Faces NormalUnitVector and Length": "shape (29, 3) vs (35, 3)",
+      "Faces Perimeter Info": "shape (29, 2) vs (35, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 9,
+     "stored": 11,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 6.70, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.12,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area \"DS Channel\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area \"DS Channel\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.09,
+     "label": "Not official-equivalent: derived-7x-conceptual-input",
+     "mesh": {
+      "cell_sides": {
+       "3": 37
+      },
+      "facepoints": 39,
+      "faces": 75,
+      "ghost_cells": 39,
+      "perimeter_faces": 39,
+      "real_cells": 37
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 200.0,
+     "target_side": 377.24438334750533,
+     "ratio": 1.8862219167375267,
+     "regions": 1,
+     "arcs": 1
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area \"DS Channel\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual \"DS Channel=<local evidence folder>\"",
+    "exit": 0,
+    "wall_s": 0.07,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 20
+     },
+     "facepoints": 22,
+     "faces": 41,
+     "ghost_cells": 22,
+     "perimeter_faces": 22,
+     "real_cells": 20
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.818,
+    "breakline_coverage": {
+     "breaklines": 0
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 0
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.08,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area \"DS Channel\" --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual \"DS Channel=<local evidence folder>\""
+    }
+   }
+  },
+  {
+   "label": "hec_weise_g08",
+   "family": "existing",
+   "area": "2DArea",
+   "real_cells": 2702,
+   "units": "SI Units",
+   "text_program_version": "6.31",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 2DArea --hdf replace --si --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.13,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 2683,
+      "5": 19
+     },
+     "facepoints": 2898,
+     "faces": 5599,
+     "ghost_cells": 371,
+     "perimeter_faces": 371,
+     "real_cells": 2702
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.14,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 2DArea --hdf replace --si --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 2DArea --hdf replace --si --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 0.13,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "4": 2680,
+      "5": 20
+     },
+     "facepoints": 2896,
+     "faces": 5595,
+     "ghost_cells": 370,
+     "perimeter_faces": 370,
+     "real_cells": 2700
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "repair_used": false,
+    "tables": {
+     "exact": 1,
+     "of": 15,
+     "differing": {
+      "Cells Center Coordinate": "shape (3070, 2) vs (3073, 2)",
+      "Cells Face and Orientation Info": "shape (3070, 2) vs (3073, 2)",
+      "Cells Face and Orientation Values": "shape (11190, 2) vs (11198, 2)",
+      "Cells FacePoint Indexes": "shape (3070, 5) vs (3073, 5)",
+      "FacePoints Cell Index Values": "shape (11560,) vs (11569,)",
+      "FacePoints Cell Info": "shape (2896, 2) vs (2898, 2)",
+      "FacePoints Coordinate": "shape (2896, 2) vs (2898, 2)",
+      "FacePoints Face and Orientation Info": "shape (2896, 2) vs (2898, 2)",
+      "FacePoints Face and Orientation Values": "shape (11190, 2) vs (11198, 2)",
+      "FacePoints Is Perimeter": "shape (2896,) vs (2898,)",
+      "Faces Cell Indexes": "shape (5595, 2) vs (5599, 2)",
+      "Faces FacePoint Indexes": "shape (5595, 2) vs (5599, 2)",
+      "Faces NormalUnitVector and Length": "shape (5595, 3) vs (5599, 3)",
+      "Faces Perimeter Info": "shape (5595, 2) vs (5599, 2)"
+     }
+    },
+    "seeds": {
+     "ours": 2700,
+     "stored": 2702,
+     "values_equal": false
+    },
+    "class": "expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 0.15,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area 2DArea --hdf replace --si --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area 2DArea --hdf replace --si --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 0,
+     "wall_s": 0.3,
+     "label": "Not official-equivalent: derived-7x-conceptual-input",
+     "mesh": {
+      "cell_sides": {
+       "3": 12579
+      },
+      "facepoints": 6643,
+      "faces": 19221,
+      "ghost_cells": 705,
+      "perimeter_faces": 705,
+      "real_cells": 12579
+     },
+     "stderr_tail": ""
+    },
+    "scaling": {
+     "derived_cell_size": 0.05,
+     "target_side": 0.10757623530505879,
+     "ratio": 2.1515247061011755,
+     "regions": 1,
+     "arcs": 1
+    },
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area 2DArea --hdf replace --si --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual 2DArea=<local evidence folder>",
+    "exit": 0,
+    "wall_s": 0.12,
+    "label": "Not official-equivalent: source-hdf-skipped, derived-7x-conceptual-input",
+    "official_equivalent": false,
+    "equivalence_reasons": [
+     "source-hdf-skipped",
+     "derived-7x-conceptual-input"
+    ],
+    "mesh": {
+     "cell_sides": {
+      "3": 2720
+     },
+     "facepoints": 1525,
+     "faces": 4244,
+     "ghost_cells": 328,
+     "perimeter_faces": 328,
+     "real_cells": 2720
+    },
+    "stderr_tail": "",
+    "cell_ratio_vs_hec": 1.007,
+    "breakline_coverage": {
+     "breaklines": 0
+    },
+    "breakline_coverage_hec701": {
+     "breaklines": 0
+    },
+    "threads": {
+     "identical": true,
+     "tables_exact": 15,
+     "text_identical": true,
+     "differing": {},
+     "wall_s_t1": 0.12,
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area 2DArea --hdf replace --si --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --conceptual 2DArea=<local evidence folder>"
+    }
+   }
+  },
+  {
+   "label": "cummins1m_text",
+   "family": "existing",
+   "area": "Cummins2D",
+   "real_cells": 1511766,
+   "units": "US Customary",
+   "text_program_version": "7.00",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area Cummins2D --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 8.66,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 582,
+      "4": 1399284,
+      "5": 75529,
+      "6": 31548,
+      "7": 4448,
+      "8": 375
+     },
+     "facepoints": 1591993,
+     "faces": 3103758,
+     "ghost_cells": 7565,
+     "perimeter_faces": 7565,
+     "real_cells": 1511766
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 18.23,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area Cummins2D --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated_unrepaired": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area Cummins2D --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "exit": 2,
+    "stderr_tail": "error: area \"Cummins2D\" meshing: FacePerimeterConnection { cells: [1396035] }",
+    "wall_s": 5.07
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area Cummins2D --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 21.93,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 582,
+      "4": 1399284,
+      "5": 75529,
+      "6": 31548,
+      "7": 4448,
+      "8": 375
+     },
+     "facepoints": 1591993,
+     "faces": 3103758,
+     "ghost_cells": 7565,
+     "perimeter_faces": 7565,
+     "real_cells": 1511766
+    },
+    "repair": {
+     "fixes_applied": [
+      "FacePerimeterConnectionError:native-seed-removal(-1pts)",
+      "MaxFaces:midpoints(+74pts)"
+     ],
+     "iterations": 3,
+     "seed_count_before": 1511693,
+     "seed_count_after": 1511766,
+     "final_state": "Complete"
+    },
+    "repair_used": true,
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    },
+    "seeds": {
+     "ours": 1511766,
+     "stored": 1511766,
+     "values_equal": true,
+     "max_abs_diff": 0.0
+    },
+    "class": "reproduces stored"
+   },
+   "generated_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 49.65,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area Cummins2D --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair"
+   },
+   "ras2025": {
+    "skipped": "real cells 1511766 > 600000"
+   }
+  },
+  {
+   "label": "dmf3_g01",
+   "family": "ebfe",
+   "area": "DMF_3",
+   "real_cells": 440086,
+   "units": "US Customary",
+   "text_program_version": "6.10",
+   "stored": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF_3 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored",
+    "env": "default threads",
+    "exit": 0,
+    "wall_s": 5.63,
+    "stderr_tail": "",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "label": "Official equivalent: HEC-RAS 7.0.1",
+    "official_equivalent": true,
+    "equivalence_reasons": [],
+    "mesh": {
+     "cell_sides": {
+      "3": 1689,
+      "4": 365028,
+      "5": 41458,
+      "6": 22096,
+      "7": 7721,
+      "8": 2094
+     },
+     "facepoints": 499215,
+     "faces": 939300,
+     "ghost_cells": 2756,
+     "perimeter_faces": 2756,
+     "real_cells": 440086
+    },
+    "repair": {
+     "fixes_applied": null,
+     "iterations": null,
+     "seed_count_before": null,
+     "seed_count_after": null,
+     "final_state": null
+    },
+    "tables": {
+     "exact": 15,
+     "of": 15,
+     "differing": {}
+    }
+   },
+   "stored_threads": {
+    "identical": true,
+    "tables_exact": 15,
+    "text_identical": true,
+    "differing": {},
+    "wall_s_t1": 9.58,
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF_3 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored"
+   },
+   "generated_unrepaired": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF_3 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated",
+    "exit": 2,
+    "stderr_tail": "error: area \"DMF_3\" meshing: FacePerimeterConnection { cells: [331906] }",
+    "wall_s": 17.5
+   },
+   "generated": {
+    "cmd": "<local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF_3 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair",
+    "env": "default threads",
+    "exit": 2,
+    "wall_s": 44.56,
+    "stderr_tail": "error: validation failed, nothing written (pass --force to write anyway): \"DMF_3\": face_crossing x16, non_positive_area x4, too_many_sides x1",
+    "out_geom": "<local evidence folder>",
+    "out_hdf": "<local evidence folder>",
+    "stdout_tail": "",
+    "repair_used": true,
+    "class": "refused"
+   },
+   "ras2025": {
+    "derive": {
+     "cmd": "<local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area DMF_3 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>",
+     "exit": 2,
+     "wall_s": 44.35,
+     "label": null,
+     "mesh": null,
+     "stderr_tail": "error: area \"DMF_3\" meshing: derived conceptual mesh: ArcIntersection { arc_a: 428, arc_b: 975 }"
+    }
+   }
+  }
+ ],
+ "exe": "<local evidence folder>",
+ "exe_version": "ras-commander-fast-mesh 0.1.0-rc.1 (36e8134e2a5ead3e2637bedb5569fbcf1bcd5dfc, hdf5)",
+ "netpow32": "<local evidence folder>",
+ "blocked": []
+}

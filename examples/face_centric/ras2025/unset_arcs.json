@@ -1,0 +1,15 @@
+{
+  "schema": "face-centric-input/v0",
+  "name": "RAS2025 reference: triangular region (size 50) with one 10 ft arc; the other arcs have no size (RAS2025 Unset, inherited)",
+  "units": "ft (synthetic, local coordinates)",
+  "options": {"growth": 0.2},
+  "nodes": [
+    {"id": 1, "x": 0, "y": 0}, {"id": 2, "x": 1000, "y": 0},
+    {"id": 3, "x": 1000, "y": 600}, {"id": 4, "x": 0, "y": 600}
+  ],
+  "arcs": [
+    {"id": 1, "from": 1, "to": 2, "spacing": 10}, {"id": 2, "from": 2, "to": 3},
+    {"id": 3, "from": 3, "to": 4}, {"id": 4, "from": 4, "to": 1}
+  ],
+  "regions": [{"name": "tri", "seed": [500, 300], "type": "triangular", "max_size": 50}]
+}

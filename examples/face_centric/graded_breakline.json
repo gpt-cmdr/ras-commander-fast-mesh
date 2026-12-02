@@ -1,0 +1,18 @@
+{
+  "schema": "face-centric-input/v0",
+  "name": "Synthetic triangular region with biased spacing, an internal breakline arc and triangle merging",
+  "units": "m (synthetic, local coordinates)",
+  "options": {"default_spacing": 25.0, "growth": 0.2, "merge_triangles": true, "merge_threshold": 0.6},
+  "nodes": [
+    {"id": 1, "x": 0, "y": 0}, {"id": 2, "x": 600, "y": 0},
+    {"id": 3, "x": 600, "y": 300}, {"id": 4, "x": 0, "y": 300},
+    {"id": 5, "x": 100, "y": 150}, {"id": 6, "x": 500, "y": 170}
+  ],
+  "arcs": [
+    {"id": 1, "from": 1, "to": 2, "count": 16, "bias": 3.0},
+    {"id": 2, "from": 2, "to": 3, "spacing": 40},
+    {"id": 3, "from": 3, "to": 4, "count": 16, "bias": 0.333333333333},
+    {"id": 4, "from": 4, "to": 1, "spacing": 12},
+    {"id": 5, "from": 5, "to": 6, "spacing": 10, "vertices": [[250, 140], [380, 175]]}
+  ]
+}

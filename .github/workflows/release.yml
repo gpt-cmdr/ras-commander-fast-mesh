@@ -1,0 +1,189 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: [self-hosted, Linux, X64, clb-ci-linux, slurm]
+    outputs:
+      wheel-version: ${{ steps.version.outputs.wheel-version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Validate the tag and derive the wheel version
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          PYTHONPATH: scripts
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import tomllib
+
+          from sanitize_wheel_sbom import wheel_version
+
+          cargo = tomllib.loads(Path('Cargo.toml').read_text(encoding='utf-8'))['package']['version']
+          if os.environ['REF_TYPE'] != 'tag' or os.environ['TAG'] != f'v{cargo}':
+              raise SystemExit(f'Release requires the tag v{cargo}')
+          with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as output:
+              print(f'wheel-version={wheel_version(cargo)}', file=output)
+              print(f'prerelease={str("-" in cargo).lower()}', file=output)
+          PY
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  wheels:
+    needs: version
+    uses: ./.github/workflows/wheels.yml
+
+  github-release:
+    needs: [version, ci, wheels]
+    # CLB self-hosted Linux lane only. Its image has no GitHub CLI, so
+    # .github/scripts/github_release.py creates the release through the REST API.
+    runs-on: [self-hosted, Linux, X64, clb-ci-linux, slurm]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Release script unit tests
+        run: python -I -m unittest discover -s .github/scripts -p test_github_release.py -v
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheel-*
+          path: wheel-artifacts
+      - name: Verify wheel filenames and prepare release assets
+        env:
+          TAG: ${{ github.ref_name }}
+          WHEEL_VERSION: ${{ needs.version.outputs.wheel-version }}
+        run: python -I .github/scripts/github_release.py prepare
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: python -I .github/scripts/github_release.py publish
+
+  crates-io:
+    if: github.event.repository.private == false
+    needs: github-release
+    runs-on: [self-hosted, Linux, X64, clb-ci-linux, slurm]
+    environment: crates-io
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify the crate package
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          cargo +1.100.0 publish --locked --dry-run
+      - name: Publish the crate
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo +1.100.0 publish --locked
+
+  pypi:
+    if: github.event.repository.private == false
+    needs: [version, github-release, crates-io]
+    runs-on: [self-hosted, Linux, X64, clb-ci-linux, slurm]
+    environment: pypi
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheel-*
+          path: wheel-artifacts
+      - name: Verify wheel filenames and metadata
+        env:
+          TAG: ${{ github.ref_name }}
+          WHEEL_VERSION: ${{ needs.version.outputs.wheel-version }}
+        run: |
+          python -I .github/scripts/github_release.py prepare
+          python -m venv "$RUNNER_TEMP/fast-mesh-twine-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          twine_python="$RUNNER_TEMP/fast-mesh-twine-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/bin/python"
+          python -m pip --python "$twine_python" install --disable-pip-version-check twine==7.0.0
+          "$twine_python" -m twine check --strict dist/*.whl
+      - name: Publish Windows and Linux wheels
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          twine_python="$RUNNER_TEMP/fast-mesh-twine-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/bin/python"
+          "$twine_python" -m twine upload --non-interactive dist/*.whl
+
+  pypi-smoke:
+    needs: [version, pypi]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows
+            runner: [self-hosted, Windows, X64, clb-ci-windows]
+          - platform: Linux
+            runner: [self-hosted, Linux, X64, clb-ci-linux, slurm]
+    name: PyPI install / ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install the published wheel and verify its commit
+        env:
+          WHEEL_VERSION: ${{ needs.version.outputs.wheel-version }}
+          FAST_MESH_GIT_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import subprocess
+          import time
+          import venv
+
+          env = Path(os.environ["RUNNER_TEMP"]) / (
+              f"fast-mesh-smoke-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+          )
+          venv.create(env, with_pip=True)
+          python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+          install = [
+              python, "-m", "pip", "--isolated", "install", "--disable-pip-version-check",
+              "--index-url", "https://pypi.org/simple", "--no-deps", "--only-binary=:all:",
+              f"ras-commander-fast-mesh=={os.environ['WHEEL_VERSION']}",
+          ]
+          for attempt in range(6):
+              if subprocess.run(install, check=False).returncode == 0:
+                  break
+              if attempt == 5:
+                  raise SystemExit("The published wheel could not be installed from PyPI.")
+              time.sleep(10)
+          subprocess.run([python, "-I", "tools/smoke_engine_wheel.py"], check=True)
+          PY

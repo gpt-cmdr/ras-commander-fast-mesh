@@ -1,0 +1,15 @@
+{
+  "schema": "face-centric-input/v0",
+  "name": "RAS2025 reference: one triangular region, 4 straight arcs at 50 ft",
+  "units": "ft (synthetic, local coordinates)",
+  "options": {"default_spacing": 50.0, "growth": 0.2},
+  "nodes": [
+    {"id": 1, "x": 0, "y": 0}, {"id": 2, "x": 1000, "y": 0},
+    {"id": 3, "x": 1000, "y": 1000}, {"id": 4, "x": 0, "y": 1000}
+  ],
+  "arcs": [
+    {"id": 1, "from": 1, "to": 2}, {"id": 2, "from": 2, "to": 3},
+    {"id": 3, "from": 3, "to": 4}, {"id": 4, "from": 4, "to": 1}
+  ],
+  "regions": [{"name": "tri", "seed": [500, 500], "type": "triangular", "max_size": 50}]
+}

@@ -1,0 +1,15 @@
+{
+  "schema": "face-centric-input/v0",
+  "name": "RAS2025 reference: Cartesian region 40 x 25 ft rotated 30 degrees CCW, arcs at 40 ft",
+  "units": "ft (synthetic, local coordinates)",
+  "options": {"default_spacing": 40.0, "growth": 0.2},
+  "nodes": [
+    {"id": 1, "x": 0, "y": 0}, {"id": 2, "x": 1000, "y": 0},
+    {"id": 3, "x": 1000, "y": 800}, {"id": 4, "x": 0, "y": 800}
+  ],
+  "arcs": [
+    {"id": 1, "from": 1, "to": 2}, {"id": 2, "from": 2, "to": 3},
+    {"id": 3, "from": 3, "to": 4}, {"id": 4, "from": 4, "to": 1}
+  ],
+  "regions": [{"name": "cart", "seed": [500, 400], "type": "cartesian", "dx": 40, "dy": 25, "rotation_deg": 30}]
+}

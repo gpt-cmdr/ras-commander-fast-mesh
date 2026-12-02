@@ -1,0 +1,110 @@
+# Changelog
+
+## 0.1.0
+
+Initial experimental public release. Fast-mesh is independent of HEC and has no
+HEC affiliation. It is not official HEC software and is not intended for
+regulatory or design use without independent review of every result.
+
+### Mesh profiles
+
+- `hec701-exact` (`legacy_701`) reproduces all 15 HEC-RAS 7.0.1 geometry HDF
+  mesh tables byte for byte on qualified cases. Compiled geometry and in-memory
+  numbering follow the HEC-RAS 7.0.1 and RAS Mapper 7.0.1 references,
+  respectively.
+- `hec701-exact` handles vertex-less breaklines as empty parts, enforces SA/2D
+  connection centerlines from geometry text (`Connection Line=`) while flagging
+  unrepresented structures with `text-only-structures-unrepresented`, accepts
+  HEC-RAS 6.3.1, 6.4.1, and 6.5 source geometry HDFs and 6.6 refinement-region
+  points with a declared Z column, preserves one face per TIN edge when a
+  Voronoi edge re-enters through a perimeter notch, and records HEC-RAS 7.0.1
+  face crossings as warnings under `validation.accepted`.
+- `ras2025-exact` (`face_centric`) reproduces RAS2025 build 0.1.0.5048 mesh
+  output byte for byte on qualified native controls and derives meshable
+  conceptual inputs for eBFE/BLE-scale 7.x geometries (splitting breaklines at
+  shared interior vertices, joining near-coincident lines, and refining
+  crossing chords, recorded under `derivation`).
+- Imported-seed areas without positive `Spacing dx` fail `--seeds generated`
+  with typed error `NoSeedSpacing`; `ras2025-exact` derivation sizes regions
+  from stored seeds and records the approximation.
+- `mesh --profile` selects the profile; run manifests record `profile`,
+  `label`, and `official_equivalent`.
+- `mesh --repair` (opt-in) ports RAS Commander's seed and perimeter repairs.
+
+### Performance
+
+- `hec701-exact` combines an exact filtered TIN builder, TIN reuse during
+  repair, shared layout validation, and parallel meshing, HDF compression, and
+  read-back.
+- Controlled benchmark (single host and session, interleaved runs, warm-up
+  discarded, n = 5, CPU-load gate): from stored seeds at 8 threads,
+  `hec701-exact` runs 22–25× faster than HEC-RAS 7.0.1 geometry preprocessing of
+  terrain-less copies launched through RAS Commander on areas of 87k to 1.5M
+  cells where both write identical mesh tables (Cummins 1.5M cells: 8.1 s vs
+  181 s; San Gabriel LBSG_504: 3.1 s vs 71 s). At 1 thread the ratios are
+  11–14×. Output is byte-identical at 1 and 8 threads. HEC-RAS also performs
+  geometry work that fast-mesh does not.
+- `ras2025-exact` parallelizes independent meshing steps and HDF compression
+  for a 1.5× speedup on benchmarked inputs of 1 s or longer with byte-identical
+  output.
+
+### Packaging and licensing
+
+- **License.** MIT (`LICENSE`, William M. Katzenmeyer). `Cargo.toml` declares
+  `license = "MIT"`, and Python wheels include `LICENSE`,
+  `THIRD_PARTY_NOTICES.md`, and `licenses/**/*` (PEP 639).
+- **Crate and wheels.** Published as `ras-commander-fast-mesh` on crates.io
+  (source, README, CHANGELOG, license/notices, and helper digest only) and as
+  Windows x86-64 (`win_amd64`) and Linux x86-64 (`manylinux_2_28_x86_64`)
+  wheels on PyPI bundling the executable with static HDF5 (`hdf5` feature) and
+  `ras-commander-fast-hdf` `0.5` (lockfile `0.5.1`).
+- **Reproducible `netpow32.exe` helper (Windows).** No binary is committed.
+  `tools/netpow/build_netpow32.py` builds `NetPow.cs` deterministically from
+  pinned, SHA-512-verified NuGet packages (`Microsoft.Net.Compilers.Toolset`
+  4.14.0 and `Microsoft.NETFramework.ReferenceAssemblies.net48` 1.0.3) and
+  verifies the output against the pinned SHA-256 (`83bf5107…14a3`). The Windows
+  wheel installs the helper beside the engine so default installs resolve the
+  x86 `Math.Pow` band without `FAST_MESH_NETPOW32`.
+- **Acceptance driver.** `tools/e2e_acceptance.py` preserves mapped drive
+  letters for run directories rather than resolving them to UNC paths (closes
+  known gap EXP-06).
+- **Release automation.** CI, wheel builds, SBOM sanitization, GitHub Release
+  creation, crates.io and PyPI publishing, and post-upload install smoke tests
+  run on CLB self-hosted Windows and Linux runners.
+
+### Qualification summary
+
+- **Tests and lints:** `cargo test --locked --features hdf5`,
+  `cargo test --locked`, `cargo fmt --check`, and
+  `cargo clippy --all-targets -D warnings` pass.
+- **Reference fixtures (`legacy-compare`):** 93 fixtures with mesher inputs
+  pass stored- and generated-seed checks (`legacy_matches_reference_topology`).
+- **RAS2025 controls:** 134 native RAS2025 projects read; facepoints match bit
+  for bit on 129, with documented exceptions unchanged.
+- **`mesh --repair`:** from generated seeds, the 1.5M-cell eBFE area and its
+  low-detail build reproduce all 15 HEC-RAS 7.0.1 tables and seeds; the nine
+  BaldEagle and San Gabriel `GeomMesh.generate` areas reproduce RAS Commander's
+  repair decisions and final seeds (San Gabriel 505 with
+  `--repair-polygon-budget 0`; default adds the documented post-compile
+  removal).
+- **Expanded corpus (34 areas):**
+  - Stored seeds (`hec701-exact`): 32/34 match all 15 native tables; the two
+    documented residuals are LBSG_503 (13/15) and the 1.05M-cell LWI area
+    (11/15, L701-21).
+  - Generated seeds: 4 reproduce HEC-RAS's stored mesh, 28 differ as expected
+    where stored seeds were not written by RAS Mapper 7.0.1, and 2 are refused
+    (imported seeds `NoSeedSpacing` and one eBFE/BLE case).
+  - `ras2025-exact`: meshes all 32/32 areas under the 600k-cell cap with no
+    `source-hdf-skipped`.
+  - Output is identical at 1 and default thread counts across all runs.
+
+### Known limitations
+
+- **FC-05:** short, strongly curved RAS2025 channel regions can fail to mesh on
+  both quad paths.
+- **EXP-05:** on non-Windows hosts, `mesh --out-dir` publishing is not
+  race-free against a directory created at the destination after the preflight
+  check.
+- `hec701-fast`, `ras2025-fast`, and `rascmdr-7x` are outside this release.
+- See [known gaps](docs/known-gaps.md) for qualification limits and remaining
+  work.

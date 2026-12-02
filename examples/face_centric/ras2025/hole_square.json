@@ -1,0 +1,103 @@
+{
+ "schema": "face-centric-input/v0",
+ "name": "RAS2025 reference: triangular region at 50 ft around a square hole (closed arc at 20 ft) tied to the perimeter by a breakline arc",
+ "units": "ft (synthetic, local coordinates)",
+ "options": {
+  "default_spacing": 50.0,
+  "growth": 0.2
+ },
+ "nodes": [
+  {
+   "id": 1,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "id": 2,
+   "x": 1000,
+   "y": 0
+  },
+  {
+   "id": 3,
+   "x": 1000,
+   "y": 1000
+  },
+  {
+   "id": 4,
+   "x": 0,
+   "y": 1000
+  },
+  {
+   "id": 5,
+   "x": 400,
+   "y": 400
+  }
+ ],
+ "arcs": [
+  {
+   "id": 1,
+   "from": 1,
+   "to": 2
+  },
+  {
+   "id": 2,
+   "from": 2,
+   "to": 3
+  },
+  {
+   "id": 3,
+   "from": 3,
+   "to": 4
+  },
+  {
+   "id": 4,
+   "from": 4,
+   "to": 1
+  },
+  {
+   "id": 5,
+   "from": 5,
+   "to": 5,
+   "spacing": 20,
+   "vertices": [
+    [
+     600,
+     400
+    ],
+    [
+     600,
+     600
+    ],
+    [
+     400,
+     600
+    ]
+   ]
+  },
+  {
+   "id": 6,
+   "from": 1,
+   "to": 5,
+   "spacing": 30
+  }
+ ],
+ "regions": [
+  {
+   "name": "tri",
+   "seed": [
+    100,
+    50
+   ],
+   "type": "triangular",
+   "max_size": 50
+  },
+  {
+   "name": "hole",
+   "seed": [
+    500,
+    500
+   ],
+   "type": "hole"
+  }
+ ]
+}

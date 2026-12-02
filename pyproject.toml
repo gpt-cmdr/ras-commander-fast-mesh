@@ -1,0 +1,41 @@
+# Python packaging for the fast-mesh engine: a maturin `bindings = "bin"` wheel that
+# installs the `ras-commander-fast-mesh` executable (built with the `hdf5` feature,
+# bundled static HDF5). RAS Commander drives it as a subprocess; see docs/integration.md.
+# The wheel is platform-tagged `py3-none-<platform>`; it has no Python module.
+
+[build-system]
+requires = ["maturin==1.16.0"]
+build-backend = "maturin"
+
+[project]
+name = "ras-commander-fast-mesh"
+# Maturin converts the Cargo.toml version from SemVer to PEP 440 for the wheel.
+dynamic = ["version"]
+description = "Standalone Rust mesh generation engine for HEC-RAS 7.x 2D flow areas (research stage)"
+requires-python = ">=3.10"
+readme = "README.md"
+# fast-mesh is MIT licensed. The executable statically links third-party code (HDF5, zlib and
+# Rust crates) under their own permissive licenses; THIRD_PARTY_NOTICES.md and licenses/ list
+# them. All license files install under the wheel's .dist-info/licenses/ (PEP 639).
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/**/*"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Programming Language :: Rust",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Scientific/Engineering :: Hydrology",
+]
+
+[project.urls]
+Repository = "https://github.com/gpt-cmdr/ras-commander-fast-mesh"
+Issues = "https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues"
+Changelog = "https://github.com/gpt-cmdr/ras-commander-fast-mesh/blob/main/CHANGELOG.md"
+
+[tool.maturin]
+bindings = "bin"
+strip = true
+features = ["hdf5"]
+locked = true
+# Extra wheel `.data` files, staged by `scripts/stage_wheel_data.py` (not tracked).
+data = "target/wheel-data"

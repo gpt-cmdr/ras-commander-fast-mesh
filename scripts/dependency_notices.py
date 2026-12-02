@@ -1,0 +1,189 @@
+"""Collect the license texts of every crate linked into the wheel's executable.
+
+The wheel ships `ras-commander-fast-mesh` built with the `hdf5` feature. That binary
+statically links its normal (non-build, non-dev) Rust dependencies and the bundled
+HDF5 and zlib C libraries. This script walks `cargo metadata` from the root package
+through normal dependencies only, copies each crate's license, notice and copying
+files into `licenses/dependencies/<crate>-<version>/`, adds the C library licenses
+(HDF5 from `hdf5-metno-src`, zlib from `libz-sys`), and writes the inventory
+`licenses/DEPENDENCIES.md`.
+
+    python -I scripts/dependency_notices.py            # regenerate
+    python -I scripts/dependency_notices.py --check    # fail if out of date (CI)
+
+Needs `cargo` on PATH and the crates fetched (`cargo fetch --locked`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import filecmp
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LICENSES = ROOT / "licenses"
+TARGETS = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+PREFIXES = ("license", "licence", "copying", "notice", "copyright", "authors")
+# Bundled C sources inside -src/-sys crates: (crate, relative files, label).
+# Crates published without license files: retained upstream texts (see SOURCE.md there).
+UPSTREAM = {
+    "hdf5-metno-sys": "upstream/hdf5-rust",
+    "hdf5-reader": "upstream/netcdf-rust",
+    "hdf5-core": "upstream/netcdf-rust",
+    "proj-core": "upstream/proj-rust",
+    "proj-epsg-format": "upstream/proj-rust",
+    "proj-wkt": "upstream/proj-rust",
+}
+C_LIBRARIES = {
+    "hdf5-metno-src": (["ext/hdf5/LICENSE", "ext/hdf5/COPYING"], "HDF5 C library"),
+    "libz-sys": (["src/zlib/LICENSE", "src/zlib/README"], "zlib C library"),
+}
+
+
+def metadata() -> dict:
+    cmd = ["cargo", "metadata", "--format-version", "1", "--locked", "--features", "hdf5"]
+    for t in TARGETS:
+        cmd += ["--filter-platform", t]
+    out = subprocess.run(cmd, cwd=ROOT, check=True, capture_output=True, text=True)
+    return json.loads(out.stdout)
+
+
+def is_proc_macro(pkg: dict) -> bool:
+    return any("proc-macro" in t["kind"] for t in pkg["targets"])
+
+
+def linked_packages(meta: dict) -> list[dict]:
+    """Packages reachable from the root through normal dependencies."""
+    packages = {p["id"]: p for p in meta["packages"]}
+    nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
+    root = meta["resolve"]["root"]
+    seen, stack = set(), [root]
+    while stack:
+        pid = stack.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        for dep in nodes[pid]["deps"]:
+            # Proc macros (serde_derive and its syn/quote tree) run at compile
+            # time and are not linked into the executable.
+            if is_proc_macro(packages[dep["pkg"]]):
+                continue
+            if any(k["kind"] is None for k in dep["dep_kinds"]):
+                stack.append(dep["pkg"])
+    seen.discard(root)
+    return sorted((packages[p] for p in seen), key=lambda p: (p["name"], p["version"]))
+
+
+def license_files(pkg: dict) -> list[Path]:
+    folder = Path(pkg["manifest_path"]).parent
+    files = [
+        f
+        for f in folder.iterdir()
+        if f.is_file() and f.name.lower().startswith(PREFIXES)
+    ]
+    if pkg.get("license_file"):
+        files.append(folder / pkg["license_file"])
+    if pkg["name"] in UPSTREAM:
+        files += sorted((LICENSES / UPSTREAM[pkg["name"]]).glob("LICENSE*"))
+    extra, _ = C_LIBRARIES.get(pkg["name"], ([], ""))
+    files += [folder / e for e in extra if (folder / e).is_file()]
+    return sorted(set(files))
+
+
+def generate(dest: Path) -> list[str]:
+    """Write the notices tree into `dest`; return problems (missing texts)."""
+    meta = metadata()
+    problems = []
+    rows = []
+    for pkg in linked_packages(meta):
+        key = f"{pkg['name']}-{pkg['version']}"
+        files = license_files(pkg)
+        if not files:
+            problems.append(f"{key}: no license file found")
+        folder = Path(pkg["manifest_path"]).parent
+        for f in files:
+            rel = f.relative_to(folder) if f.is_relative_to(folder) else Path(f.name)
+            target = dest / "dependencies" / key / rel.as_posix().replace("/", "__")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            # Normalize line endings so the tree is identical on every platform.
+            target.write_bytes(f.read_bytes().replace(b"\r\n", b"\n"))
+        _, label = C_LIBRARIES.get(pkg["name"], ([], ""))
+        note = f" (bundles the {label}, statically linked)" if label else ""
+        rows.append(
+            f"| `{pkg['name']}` | {pkg['version']} | {pkg.get('license') or 'license file `' + str(pkg.get('license_file')) + '`'} "
+            f"| `dependencies/{key}/`{note} |"
+        )
+    text = "\n".join(
+        [
+            "# Linked dependencies",
+            "",
+            "Generated by `scripts/dependency_notices.py` from `Cargo.lock`. These crates",
+            "(normal dependencies of the `hdf5` build) are linked into the",
+            "`ras-commander-fast-mesh` executable that the wheel installs.",
+            "",
+            "| Crate | Version | License | Notices |",
+            "|---|---|---|---|",
+            *rows,
+            "",
+        ]
+    )
+    (dest / "DEPENDENCIES.md").write_text(text, encoding="utf-8", newline="\n")
+    return problems
+
+
+def same_tree(a: Path, b: Path) -> bool:
+    cmp = filecmp.dircmp(a, b)
+    if cmp.left_only or cmp.right_only or cmp.funny_files:
+        return False
+    _, mismatch, errors = filecmp.cmpfiles(a, b, cmp.common_files, shallow=False)
+    if mismatch or errors:
+        return False
+    return all(same_tree(a / d, b / d) for d in cmp.common_dirs)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--check", action="store_true", help="fail if licenses/ is out of date")
+    args = ap.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        fresh = Path(tmp) / "licenses"
+        fresh.mkdir()
+        problems = generate(fresh)
+        for p in problems:
+            print(f"error: {p}", file=sys.stderr)
+        if problems:
+            return 1
+        managed = ["dependencies", "DEPENDENCIES.md"]
+        if args.check:
+            ok = (LICENSES / "DEPENDENCIES.md").is_file() and filecmp.cmp(
+                fresh / "DEPENDENCIES.md", LICENSES / "DEPENDENCIES.md", shallow=False
+            )
+            ok = ok and (LICENSES / "dependencies").is_dir()
+            ok = ok and same_tree(fresh / "dependencies", LICENSES / "dependencies")
+            if not ok:
+                print(
+                    "licenses/ is out of date: run python -I scripts/dependency_notices.py",
+                    file=sys.stderr,
+                )
+                return 1
+            print("licenses/ is up to date")
+            return 0
+        LICENSES.mkdir(exist_ok=True)
+        for name in managed:
+            old = LICENSES / name
+            if old.is_dir():
+                shutil.rmtree(old)
+            elif old.exists():
+                old.unlink()
+            shutil.move(str(fresh / name), str(old))
+        print(f"wrote {LICENSES / 'DEPENDENCIES.md'}")
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
