@@ -31,19 +31,53 @@ See the [RAS Commander Mesh Engine guide](https://rascommander.info/ras/native-e
 and [validation guide](https://rascommander.info/ras/user-guide/fast-mesh-validation/) for
 project-level qualification and approval.
 
-Two planned modes share one topology model and one 7.x export backend:
-- `legacy_701`: recreate the documented cell-centric HEC-RAS 7.0.1 meshing behavior.
-- `face_centric`: recreate the documented RAS2025 conceptual/face-centric meshing behavior, targeting **7.x output only**.
+## Profiles and 0.1.0 status
 
-Neither mode requires HEC-RAS, Python, GDAL, or RAS Commander to generate meshes. RAS2025 is an algorithm reference, not an output target. Exact mesh equivalence is a research objective, not an established capability. `legacy_701` v3 follows HEC-RAS 7.0.1's mesh construction and its triangulation order, enforcing breaklines and structure lines, and RAS Mapper 7.0.1's seed generation. From HEC-RAS's stored seeds it reproduces all 29 reference areas, 5 new HEC-RAS 7.0.1 test areas and two eBFE-derived areas (191,810 and 1,511,766 cells) exactly cell for cell. On every RAS Mapper 7.0.1-generated test area its seeds match RAS Mapper's in order. A 1.5M-cell area meshes in about 30 s. `legacy_701` v4 also numbers the mesh as HEC-RAS 7.0.1 does: faces, facepoints, ghosts, face directions and facepoint fans. It emulates the x87 arithmetic `Ras.exe` uses for areas of up to 5500 cells. On 35 reference areas every HDF connectivity and coordinate table is byte-identical to HEC-RAS's. Through HEC-RAS 7.0.1, locked `mesh` output on Muncie and BaldEagle g10 gives preprocessed geometry and plan results byte-identical to HEC-RAS's own mesh. See [legacy-mesher](docs/legacy-mesher.md) for the evidence and the open gaps. `mesh --repair` (opt-in) ports RAS Commander's seed and perimeter repairs; on the 1.5M-cell eBFE area and RAS Commander's repaired test areas it makes RAS Commander's decisions (see [mesh-repair](docs/mesh-repair.md)). A HEC-RAS 7.x geometry HDF writer (feature `hdf5`) exports 2D meshes; HEC-RAS 7.0.1 keeps an exported mesh when the area is locked (see [hdf-writer](docs/hdf-writer.md)).
+Two profiles share one topology model and one HEC-RAS 7.x export backend:
+- `hec701-exact`: reproduces the cell-centric HEC-RAS 7.0.1 mesher and geometry HDF table numbering.
+- `ras2025-exact`: reproduces the conceptual/face-centric RAS2025 (build 0.1.0.5048) mesher, targeting **7.x output only** (RAS2025 is an algorithm reference, not an output target).
 
-See [research](docs/research.md), [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and the [HDF schema inventory](docs/hdf-schema-inventory.md).
+Neither profile requires HEC-RAS, Python, GDAL, or RAS Commander to generate meshes. The
+HEC-RAS 7.x geometry HDF writer (feature `hdf5`) writes a meshed copy of the project with the
+2D area locked so HEC-RAS 7.0.1 keeps the exported mesh when preprocessing the copy (see
+[hdf-writer](docs/hdf-writer.md)).
 
-Every known gap (residuals, unmodelled and unqualified behaviour, limits, infrastructure and RAS Commander dependencies) is registered in [known gaps](docs/known-gaps.md), one GitHub issue per gap (label `known-gap`).
+Released **0.1.0** qualification baseline:
+- **Reference fixtures (`legacy-compare`):** 93 fixtures with mesher inputs pass stored- and
+  generated-seed checks.
+- **Expanded HEC-RAS 7.0.1 corpus (34 areas, 11 to 1,511,766 cells):** 32 of 34 areas match
+  all 15 native geometry HDF mesh tables byte for byte from stored seeds (`hec701-exact`),
+  including the 1,511,766-cell public FEMA eBFE area (`8.1 s` at 8 threads; 15/15 stored-seed
+  on Windows and Linux, and 15/15 generated-seed with `--repair` on Windows). Two areas remain
+  below 15/15 from stored seeds (one at 13/15 and one 1.05M-cell area at 11/15). All 32 areas
+  under the 600k-cell cap mesh with `ras2025-exact`.
+- **RAS2025 controls:** 134 native RAS2025 projects read (129 bit-exact facepoints, 5 with
+  pinned documented exceptions) and 142 face-centric parity controls (1,704 compared fields)
+  match.
 
-On the integrated `legacy-701-integration` branch (v5, line crossings, exact seed generation and repair), every HEC-RAS 7.0.1 corpus area except one is byte-identical from its stored seeds. From geometry text, `mesh --seeds generated --repair` reproduces RAS Commander's `GeomMesh.generate` seeds and repairs, and HEC-RAS 7.0.1's mesh byte for byte, on every corpus area whose seeds came from it, including the 1.5M-cell eBFE area. Corpus qualification against HEC-RAS 7.0.1 (HEC 7.0 examples and eBFE models, 11 to 1,511,766 cells) and timing: [corpus-results](docs/corpus-results.md) and [benchmarks](docs/benchmarks.md).
+Verify equivalence on your own project before relying on the engine. See
+[legacy-mesher](docs/legacy-mesher.md), [mesh-repair](docs/mesh-repair.md),
+[corpus-results](docs/corpus-results.md), [benchmarks](docs/benchmarks.md),
+[research](docs/research.md), [architecture](docs/architecture.md),
+[roadmap](docs/roadmap.md), and the [HDF schema inventory](docs/hdf-schema-inventory.md).
 
-Current capability: a shared topology model and an in-memory derivation of 7.x connectivity tables. It also provides an independent mesh validator and conformance checks against HEC-RAS-written reference meshes.
+Every known gap (residuals, unmodelled and unqualified behaviour, limits, infrastructure and
+RAS Commander dependencies) is registered in [known gaps](docs/known-gaps.md), one GitHub
+issue per gap (label `known-gap`).
+
+## Seed modes
+
+- **Generated seeds (`--seeds generated`):** generates cell-center seeds directly from the
+  geometry text following RAS Mapper 7.0.1's rules, with optional `--repair` (porting RAS
+  Commander's seed and perimeter repairs). Exact equivalence with HEC-RAS 7.0.1 requires the
+  bundled Windows x86 `netpow32.exe` helper; on Linux and other non-Windows hosts where
+  `netpow32.exe` cannot run, `fast-mesh` falls back to 64-bit IEEE `pow()` and withholds the
+  `official_equivalent` label whenever x86 helper calls are needed.
+- **Stored seeds (`--seeds stored`):** reuses the cell centers already stored in an existing
+  geometry HDF (or geometry text cell centers). On qualified inputs, stored-seed runs match all
+  15 native HEC-RAS 7.0.1 geometry HDF mesh tables byte for byte on both Windows and Linux.
+
+## CLI and conformance commands
 
 ```text
 cargo test --locked
