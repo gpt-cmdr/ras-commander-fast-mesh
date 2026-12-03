@@ -38,8 +38,10 @@ Two profiles share one topology model and one HEC-RAS 7.x export backend:
 - `ras2025-exact`: reproduces the conceptual/face-centric RAS2025 (build 0.1.0.5048) mesher, targeting **7.x output only** (RAS2025 is an algorithm reference, not an output target).
 
 Neither profile requires HEC-RAS, Python, GDAL, or RAS Commander to generate meshes. The
-HEC-RAS 7.x geometry HDF writer (feature `hdf5`) writes a meshed copy of the project with the
-2D area locked so HEC-RAS 7.0.1 keeps the exported mesh when preprocessing the copy (see
+`mesh` command writes a meshed project copy locked in both the geometry HDF and geometry text
+so HEC-RAS 7.0.1 keeps the mesh during preprocessing; when using the low-level `export`
+subcommand directly (feature `hdf5`), preserve the exported mesh by locking both places with
+`export --locked` (HDF `Attributes.Locked`) and `set-locked` (text `2D Locked=-1`; see
 [hdf-writer](docs/hdf-writer.md)).
 
 Released **0.1.0** qualification baseline:
