@@ -1,5 +1,7 @@
 # ras-commander-fast-mesh
 
+<p align="center"><img src="assets/ras-commander-fast-mesh_logo.svg" alt="RAS Commander Fast-Mesh: Native Rust Mesh Engine" width="450"></p>
+
 [![CI](https://github.com/gpt-cmdr/ras-commander-fast-mesh/actions/workflows/ci.yml/badge.svg)](https://github.com/gpt-cmdr/ras-commander-fast-mesh/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/ras-commander-fast-mesh.svg)](https://crates.io/crates/ras-commander-fast-mesh)
 [![PyPI](https://img.shields.io/pypi/v/ras-commander-fast-mesh.svg)](https://pypi.org/project/ras-commander-fast-mesh/)
