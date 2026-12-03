@@ -1,7 +1,35 @@
 # ras-commander-fast-mesh
 
+[![CI](https://github.com/gpt-cmdr/ras-commander-fast-mesh/actions/workflows/ci.yml/badge.svg)](https://github.com/gpt-cmdr/ras-commander-fast-mesh/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/ras-commander-fast-mesh.svg)](https://crates.io/crates/ras-commander-fast-mesh)
+[![PyPI](https://img.shields.io/pypi/v/ras-commander-fast-mesh.svg)](https://pypi.org/project/ras-commander-fast-mesh/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Standalone Rust mesh generation for HEC-RAS 7.x projects. Experimental, research-stage software: not for
 regulatory or design use without independent review of every result.
+
+## Install
+
+Wheels are published on [PyPI](https://pypi.org/project/ras-commander-fast-mesh/) for Windows x64
+(`win_amd64`, bundling the verified `netpow32.exe` helper) and Linux x86_64
+(`manylinux_2_28_x86_64`). The Rust crate is published on
+[crates.io](https://crates.io/crates/ras-commander-fast-mesh).
+
+```bash
+# Python wheel (standalone executable)
+pip install ras-commander-fast-mesh
+
+# With RAS Commander (opt-in experimental engine; HEC-RAS remains the default)
+pip install "ras-commander[fast-mesh]"
+
+# Rust CLI or library from crates.io
+cargo install ras-commander-fast-mesh --features hdf5
+cargo add ras-commander-fast-mesh
+```
+
+See the [RAS Commander Mesh Engine guide](https://rascommander.info/ras/native-engine/#mesh-engine)
+and [validation guide](https://rascommander.info/ras/user-guide/fast-mesh-validation/) for
+project-level qualification and approval.
 
 Two planned modes share one topology model and one 7.x export backend:
 - `legacy_701`: recreate the documented cell-centric HEC-RAS 7.0.1 meshing behavior.
@@ -33,9 +61,13 @@ cargo run --release --features hdf5 -- export <g##.hdf|fixture.json> --area <nam
 ```
 
 Python packaging: `pyproject.toml` builds a maturin `bindings = "bin"` wheel that installs the
-`ras-commander-fast-mesh` executable with the `hdf5` feature. RAS Commander would drive it as a
-subprocess (`--version`, `capabilities`, `--json-errors`, `mesh`). Nothing is published. See
-[integration](docs/integration.md).
+`ras-commander-fast-mesh` executable with the `hdf5` feature (plus the pinned `netpow32.exe`
+helper on Windows). RAS Commander drives it as a subprocess (`--version`, `capabilities`,
+`--json-errors`, `mesh`). Published wheels are on
+[PyPI](https://pypi.org/project/ras-commander-fast-mesh/) and in
+[GitHub Releases](https://github.com/gpt-cmdr/ras-commander-fast-mesh/releases). See
+[integration](docs/integration.md) for the subprocess contract. To build a wheel locally from
+source:
 
 ```text
 python -I tools/netpow/build_netpow32.py           # Windows: the pinned netpow32.exe, built reproducibly
@@ -49,15 +81,14 @@ Keep fixtures outside the repository.
 
 ## Known limitations
 
-- **Short, strongly curved RAS2025 channel regions can fail to mesh** (FC-05,
-  [#45](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/45)). In a stress run, 3 of
-  120 random single-region channels, 1.5 to 2.3 widths long with a meander amplitude of 1.3 to
-  1.5 widths, failed on both quad paths with a folded or non-convex cell. Whether RAS2025
+- **Short, strongly curved RAS2025 channel regions can fail to mesh** (`FC-05`). In a stress run,
+  3 of 120 random single-region channels, 1.5 to 2.3 widths long with a meander amplitude of 1.3
+  to 1.5 widths, failed on both quad paths with a folded or non-convex cell. Whether RAS2025
   meshes them is not known.
-- **On Linux and other non-Windows hosts, `mesh --out-dir` publishing is not race-free** (EXP-05,
-  [#62](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/62)). The project copy is
-  published with one directory rename. POSIX `rename` replaces an empty directory that another
-  process creates at the destination after the preflight check. Windows refuses it.
+- **On Linux and other non-Windows hosts, `mesh --out-dir` publishing is not race-free**
+  (`EXP-05`). The project copy is published with one directory rename. POSIX `rename` replaces an
+  empty directory that another process creates at the destination after the preflight check.
+  Windows refuses it.
 
 Every other gap (parity residuals, limits, infrastructure) is in [known gaps](docs/known-gaps.md).
 
