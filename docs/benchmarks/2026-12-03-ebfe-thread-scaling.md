@@ -34,7 +34,7 @@ triggered (every `(area, threads)` IQR/median was `<= 5%`).
 1. **Recommended typical thread count (`FAST_MESH_THREADS=4`):** **4 threads is typically the best balance of performance and efficiency** on hosts with 4 or more cores (use fewer threads on smaller hosts). This guidance is typical, not universal, and reflects measurements on this 8-core Windows host:
    - **4 threads deliver 84%–98% of 8-thread speed** across all six areas (`19.3×–33.0×` vs HEC-RAS 7.0.1, compared with `22.5×–36.1×` at 8 threads).
    - **Parallel efficiency is 36%–44% (`36.1%–44.3%`) at 4 threads** versus **19%–26% (`18.8%–26.3%`) at 8 threads**.
-   - **Triangulation and HDF writing run on one thread**, limiting further speedups beyond 4 threads (alongside geometry text I/O and source-HDF I/O where used).
+   - **Triangulation and HDF5 writes are serialized** (chunk precompression runs in parallel across worker threads, but triangulation and the HDF5 library writes run on one thread), limiting further speedups beyond 4 threads alongside geometry text I/O and source-HDF I/O where used.
    - **Outputs are byte-identical at any thread count** (`30/30` combinations verified `15/15` and cross-thread deterministic).
 2. **Speedup vs HEC-RAS 7.0.1:** `fast-mesh 0.1.0` is **11.1×–21.9×** faster on 1 thread, **19.3×–33.0×** faster on 4 threads, and **22.5×–36.1×** faster on 8 threads across `87k–1.51M` cells — all with **15/15 byte-identical** mesh tables.
 3. **Thread scaling by area:** `Cummins2D 1.51M` reaches `2.10×` at 8T vs 1T (`44.3%` efficiency at 4T, `26.3%` at 8T), text-only `291k–404k` eBFE areas reach `1.94×–1.98×`, `--source-hdf` `440k–461k` areas reach `1.58×–1.65×`, and `BaldEagle 87k` reaches `1.53×` at 6T (`1.51×` at 8T).

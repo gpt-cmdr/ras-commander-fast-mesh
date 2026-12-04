@@ -11,8 +11,9 @@
 > **4 threads (`FAST_MESH_THREADS=4`) is typically the best balance of performance and efficiency**
 > (typical, not universal; measured on an 8-core Windows host): 4 threads deliver **84%–98%** of
 > 8-thread speed at **36%–44%** parallel efficiency (vs **19%–26%** at 8 threads), because
-> triangulation and HDF writing run on one thread and limit further gains. Results are
-> byte-identical at any thread count.
+> triangulation and HDF5 writes are serialized (HDF5 chunk precompression runs in parallel, while
+> HDF5 library writes run on one thread) and limit further gains. Results are byte-identical at any
+> thread count.
 >
 > **Controlled comparison (2026-11-25):** [benchmarks/2026-11-25-trusted.md](benchmarks/2026-11-25-trusted.md)
 > times rc1, the pre-#103 baseline and HEC-RAS 7.0.1 in one session, interleaved and load-gated,

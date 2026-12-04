@@ -96,8 +96,9 @@ measured on a quiet 8-core Windows host (`87k–1.51M` cells, 15/15 byte-identic
   preprocessing, compared with `22.5×–36.1×` at 8 threads).
 - **Parallel efficiency is 36%–44% at 4 threads** (`36.1%–44.3%`) versus **19%–26% at 8 threads**
   (`18.8%–26.3%`).
-- **Triangulation and HDF writing run on one thread**, limiting further speedups beyond 4 threads
-  while peak memory remains flat from 2 to 8 threads.
+- **Triangulation and HDF5 writes are serialized** (while HDF5 chunk precompression runs in
+  parallel, triangulation and the HDF5 library writes run on one thread), limiting further
+  speedups beyond 4 threads while peak memory remains flat from 2 to 8 threads.
 
 ```powershell
 # PowerShell (recommended typical setting on hosts with 4+ cores)
