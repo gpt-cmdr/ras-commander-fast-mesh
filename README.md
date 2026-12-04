@@ -85,7 +85,9 @@ issue per gap (label `known-gap`).
 
 `FAST_MESH_THREADS` controls the worker thread count (`0` or `1` runs single-threaded; when
 unset, the CLI uses all logical CPUs reported by `std::thread::available_parallelism()`).
-Mesh outputs are **byte-identical at any thread count**.
+Parallel stages preserve deterministic sequential reduction order (`src/par.rs`), and the 15
+geometry HDF mesh tables were verified **byte-identical across `1, 2, 4, 6, 8` threads** on all
+six benchmarked areas (HDF5 container timestamps such as `Data Date` still vary per run).
 
 **4 threads (`FAST_MESH_THREADS=4`) is typically the best balance of performance and efficiency**
 on hosts with 4 or more cores (use fewer threads on smaller hosts). This is typical rather than
