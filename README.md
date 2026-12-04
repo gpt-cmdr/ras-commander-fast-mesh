@@ -81,6 +81,35 @@ issue per gap (label `known-gap`).
   geometry HDF (or geometry text cell centers). On qualified inputs, stored-seed runs match all
   15 native HEC-RAS 7.0.1 geometry HDF mesh tables byte for byte on both Windows and Linux.
 
+## Threading and performance
+
+`FAST_MESH_THREADS` controls the worker thread count (`0` or `1` runs single-threaded; when
+unset, the CLI uses all logical CPUs reported by `std::thread::available_parallelism()`).
+Mesh outputs are **byte-identical at any thread count**.
+
+**4 threads (`FAST_MESH_THREADS=4`) is typically the best balance of performance and efficiency**
+on hosts with 4 or more cores (use fewer threads on smaller hosts). This is typical rather than
+universal, based on the [2026-12-03 eBFE benchmark](docs/benchmarks/2026-12-03-ebfe-thread-scaling.md)
+measured on a quiet 8-core Windows host (`87k–1.51M` cells, 15/15 byte-identical):
+
+- **4 threads deliver 84%–98% of 8-thread speed** (`19.3×–33.0×` vs HEC-RAS 7.0.1 terrain-less
+  preprocessing, compared with `22.5×–36.1×` at 8 threads).
+- **Parallel efficiency is 36%–44% at 4 threads** (`36.1%–44.3%`) versus **19%–26% at 8 threads**
+  (`18.8%–26.3%`).
+- **Triangulation and HDF writing run on one thread**, limiting further speedups beyond 4 threads
+  while peak memory remains flat from 2 to 8 threads.
+
+```powershell
+# PowerShell (recommended typical setting on hosts with 4+ cores)
+$env:FAST_MESH_THREADS = "4"
+ras-commander-fast-mesh mesh model.g01 --profile hec701-exact --seeds stored --out-dir out_dir
+```
+
+```bash
+# Bash / Linux (recommended typical setting on hosts with 4+ cores)
+FAST_MESH_THREADS=4 ras-commander-fast-mesh mesh model.g01 --profile hec701-exact --seeds stored --out-dir out_dir
+```
+
 ## CLI and conformance commands
 
 ```text
