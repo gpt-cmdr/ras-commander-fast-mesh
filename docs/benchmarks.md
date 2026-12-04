@@ -1,5 +1,14 @@
 # Benchmarks: fast-mesh and HEC-RAS 7.0.1 meshing time
 
+> **eBFE thread-scaling & peak-memory benchmark (2026-12-03):**
+> [benchmarks/2026-12-03-ebfe-thread-scaling.md](benchmarks/2026-12-03-ebfe-thread-scaling.md)
+> measures published `ras-commander-fast-mesh 0.1.0` (`a46d6774`) across `1, 2, 4, 6, 8` threads
+> against HEC-RAS 7.0.1 terrain-less preprocessing on all five qualifying public Texas eBFE areas
+> (`291k–1.51M` cells) plus `BaldEagle g01` (`87k` cells) in a single quiet-host session (`n = 5`
+> interleaved medians, 15/15 byte-identical and cross-thread deterministic on all 30 pairs).
+> `fast-mesh 0.1.0` reaches **11.1×–21.9×** (1T), **19.3×–33.0×** (4T), and **22.5×–36.1×** (8T)
+> with lower peak working set than HEC-RAS 7.0.1 on 5 of 6 areas (`1.37` vs `1.98 GiB` at `1.51M` cells).
+>
 > **Controlled comparison (2026-11-25):** [benchmarks/2026-11-25-trusted.md](benchmarks/2026-11-25-trusted.md)
 > times rc1, the pre-#103 baseline and HEC-RAS 7.0.1 in one session, interleaved and load-gated,
 > with an output identity check. It supersedes the cross-day ratios derived from the sections below.
