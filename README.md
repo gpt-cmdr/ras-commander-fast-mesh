@@ -83,16 +83,19 @@ issue per gap (label `known-gap`).
 
 ## Threading and performance
 
-`FAST_MESH_THREADS` controls the worker thread count (`0` or `1` runs single-threaded; when
-unset, the CLI uses all logical CPUs reported by `std::thread::available_parallelism()`).
-Parallel stages preserve deterministic sequential reduction order (`src/par.rs`), and the 15
-geometry HDF mesh tables were verified **byte-identical across `1, 2, 4, 6, 8` threads** on all
-six benchmarked areas (HDF5 container timestamps such as `Data Date` still vary per run).
+From `0.1.1`, when `FAST_MESH_THREADS` is unset, `fast-mesh` defaults to **`min(4, logical CPUs)`**
+(4 threads on hosts with 4 or more cores, fewer on smaller hosts; in `0.1.0`, unset defaulted to all
+logical CPUs). Setting `FAST_MESH_THREADS` to a non-negative integer overrides the default (`0` or
+`1` runs single-threaded; values above 4 use the requested count); blank, negative, or non-numeric
+values fall back to the capped default. Parallel stages preserve deterministic sequential reduction
+order (`src/par.rs`), and the 15 geometry HDF mesh tables were verified **byte-identical across
+`1, 2, 4, 6, 8` threads** on all six benchmarked areas (HDF5 container timestamps such as `Data Date`
+still vary per run).
 
-**4 threads (`FAST_MESH_THREADS=4`) is typically the best balance of performance and efficiency**
-on hosts with 4 or more cores (use fewer threads on smaller hosts). This is typical rather than
-universal, based on the [2026-12-03 eBFE benchmark](docs/benchmarks/2026-12-03-ebfe-thread-scaling.md)
-measured on a quiet 8-core Windows host (`87k–1.51M` cells, 15/15 byte-identical):
+**4 threads is typically the best balance of performance and efficiency** on hosts with 4 or more
+cores (fewer on smaller hosts). This is typical rather than universal, based on the
+[2026-12-03 eBFE benchmark](docs/benchmarks/2026-12-03-ebfe-thread-scaling.md) measured on a quiet
+8-core Windows host (`87k–1.51M` cells, 15/15 byte-identical):
 
 - **4 threads deliver 84%–98% of 8-thread speed** (`19.3×–33.0×` vs HEC-RAS 7.0.1 terrain-less
   preprocessing, compared with `22.5×–36.1×` at 8 threads).
@@ -103,14 +106,20 @@ measured on a quiet 8-core Windows host (`87k–1.51M` cells, 15/15 byte-identic
   speedups beyond 4 threads while peak memory remains flat from 2 to 8 threads.
 
 ```powershell
-# PowerShell (recommended typical setting on hosts with 4+ cores)
-$env:FAST_MESH_THREADS = "4"
+# PowerShell: defaults to min(4, logical CPUs) when FAST_MESH_THREADS is unset
 ras-commander-fast-mesh mesh model.g01 --profile hec701-exact --seeds stored --out-dir out_dir
+
+# Override explicitly (e.g., 8 threads)
+$env:FAST_MESH_THREADS = "8"
+ras-commander-fast-mesh mesh model.g01 --profile hec701-exact --seeds stored --out-dir out_dir_8t
 ```
 
 ```bash
-# Bash / Linux (recommended typical setting on hosts with 4+ cores)
-FAST_MESH_THREADS=4 ras-commander-fast-mesh mesh model.g01 --profile hec701-exact --seeds stored --out-dir out_dir
+# Bash / Linux: defaults to min(4, logical CPUs) when FAST_MESH_THREADS is unset
+ras-commander-fast-mesh mesh model.g01 --profile hec701-exact --seeds stored --out-dir out_dir
+
+# Override explicitly (e.g., 8 threads)
+FAST_MESH_THREADS=8 ras-commander-fast-mesh mesh model.g01 --profile hec701-exact --seeds stored --out-dir out_dir_8t
 ```
 
 ## CLI and conformance commands

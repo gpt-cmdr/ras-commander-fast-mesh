@@ -8,11 +8,13 @@
 > interleaved medians, 15/15 byte-identical and cross-thread deterministic on all 30 pairs).
 > `fast-mesh 0.1.0` reaches **11.1×–21.9×** (1T), **19.3×–33.0×** (4T), and **22.5×–36.1×** (8T)
 > with lower peak working set than HEC-RAS 7.0.1 on 5 of 6 areas (`1.37` vs `1.98 GiB` at `1.51M` cells).
-> **4 threads (`FAST_MESH_THREADS=4`) is typically the best balance of performance and efficiency**
+> **4 threads is typically the best balance of performance and efficiency**
 > (typical, not universal; measured on an 8-core Windows host): 4 threads deliver **84%–98%** of
 > 8-thread speed at **36%–44%** parallel efficiency (vs **19%–26%** at 8 threads), because
 > triangulation and HDF5 writes are serialized (HDF5 chunk precompression runs in parallel, while
-> HDF5 library writes run on one thread) and limit further gains. The 15 geometry HDF mesh tables
+> HDF5 library writes run on one thread) and limit further gains. From `0.1.1`, `fast-mesh`
+> defaults to `min(4, logical CPUs)` when `FAST_MESH_THREADS` is unset (an explicit
+> `FAST_MESH_THREADS` overrides the default). The 15 geometry HDF mesh tables
 > are deterministic across thread counts (verified byte-identical across `1, 2, 4, 6, 8` threads
 > on all six benchmarked areas; HDF5 timestamps such as `Data Date` still vary per run).
 >
