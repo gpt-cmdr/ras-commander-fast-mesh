@@ -39,8 +39,10 @@ independent items, then reduce or merge them in the original sequential order.
 `par::map`, `par::map_ranges` and `par::join` run on `std::thread::scope` and return
 results in input order. `par::with_threads` caps the count for one call, and the workers it
 starts inherit the cap.
-`FAST_MESH_THREADS` sets the thread count; `1` runs everything on the calling thread. Without
-it, the count is `available_parallelism()`. The parallel steps are:
+`FAST_MESH_THREADS` sets the thread count; `0` or `1` runs everything on the calling thread.
+Without it, the count defaults to `min(4, available_parallelism())` (capped at 4 threads from
+`0.1.1`; earlier commits, including the `b16d8e1` benchmark below, defaulted to all logical CPUs).
+The parallel steps are:
 
 - **Per-cell and per-face work.**
   - The validator's cell checks, face lengths and coincidence scan. Findings are added in
