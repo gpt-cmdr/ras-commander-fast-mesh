@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.1
+
+### Threading
+
+- **Default thread count capped at 4 (`min(4, logical CPUs)`).** When
+  `FAST_MESH_THREADS` is unset, blank, negative, or non-numeric, `fast-mesh`
+  now defaults to `min(4, logical CPUs)` (`par::DEFAULT_MAX_THREADS = 4`)
+  instead of all logical CPUs (`src/par.rs`). Setting `FAST_MESH_THREADS` to a
+  non-negative integer still overrides the default (`0` or `1` runs
+  single-threaded; values above `4` use the requested count).
+- Added unit tests (`src/par.rs`) and subprocess integration tests
+  (`tests/par_threads.rs`) covering unset, invalid, and explicit
+  `FAST_MESH_THREADS` initialization.
+
+### Benchmarks and documentation
+
+- Added the quiet-host
+  [2026-12-03 eBFE thread-scaling and peak-memory benchmark](docs/benchmarks/2026-12-03-ebfe-thread-scaling.md)
+  comparing `fast-mesh` across `1, 2, 4, 6, 8` threads against HEC-RAS 7.0.1
+  terrain-less preprocessing on five qualifying public Texas eBFE areas
+  (`291k–1.51M` cells) plus `BaldEagle g01` (`87k` cells) — 15/15
+  byte-identical to HEC-RAS 7.0.1 and cross-thread deterministic across all 30
+  `(area, thread)` pairs.
+- Updated `README.md`, `docs/benchmarks.md`, and `docs/face-centric-speedups.md`
+  with the `min(4, logical CPUs)` default, 4-thread efficiency guidance, seed
+  mode documentation, install badges, and real-mesh logo.
+
 ## 0.1.0
 
 Initial experimental public release. Fast-mesh is independent of HEC and has no
