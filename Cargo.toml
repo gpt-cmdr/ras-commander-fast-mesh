@@ -1,6 +1,6 @@
 [package]
 name = "ras-commander-fast-mesh"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 publish = ["crates-io"]
 description = "Research-stage standalone Rust meshing for HEC-RAS 7.x"
