@@ -7,27 +7,35 @@
 //! the output is identical to a single-threaded run.
 //!
 //! The thread count is `FAST_MESH_THREADS` when set (`0` or `1` runs
-//! everything on the calling thread), else `std::thread::available_parallelism()`.
-//! [`with_threads`] overrides it for one call tree (tests compare runs at
-//! different counts in one process); worker threads inherit the count of
-//! the thread that spawned them.
+//! everything on the calling thread), else `min(4, logical CPUs)` via
+//! `std::thread::available_parallelism()`. [`with_threads`] overrides it for
+//! one call tree (tests compare runs at different counts in one process);
+//! worker threads inherit the count of the thread that spawned them.
 
 use std::cell::Cell;
 use std::ops::Range;
 use std::sync::OnceLock;
 
+/// Maximum worker threads used by default when `FAST_MESH_THREADS` is unset.
+pub const DEFAULT_MAX_THREADS: usize = 4;
+
 thread_local! {
     static LOCAL: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+fn resolve_threads(env_val: Option<&str>, available_cpus: usize) -> usize {
+    env_val
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .map(|n| n.max(1))
+        .unwrap_or_else(|| available_cpus.clamp(1, DEFAULT_MAX_THREADS))
 }
 
 fn global() -> usize {
     static N: OnceLock<usize> = OnceLock::new();
     *N.get_or_init(|| {
-        std::env::var("FAST_MESH_THREADS")
-            .ok()
-            .and_then(|v| v.trim().parse::<usize>().ok())
-            .map(|n| n.max(1))
-            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
+        let env_val = std::env::var("FAST_MESH_THREADS").ok();
+        let avail = std::thread::available_parallelism().map_or(1, |n| n.get());
+        resolve_threads(env_val.as_deref(), avail)
     })
 }
 
@@ -177,5 +185,37 @@ mod tests {
                 assert!(seen.iter().all(|&t| t == n));
             });
         }
+    }
+
+    #[test]
+    fn default_caps_at_four_and_env_overrides() {
+        // Unset env: min(4, logical CPUs), clamped to at least 1.
+        assert_eq!(resolve_threads(None, 0), 1);
+        assert_eq!(resolve_threads(None, 1), 1);
+        assert_eq!(resolve_threads(None, 2), 2);
+        assert_eq!(resolve_threads(None, 3), 3);
+        assert_eq!(resolve_threads(None, 4), 4);
+        assert_eq!(resolve_threads(None, 6), 4);
+        assert_eq!(resolve_threads(None, 8), 4);
+        assert_eq!(resolve_threads(None, 64), 4);
+
+        // Explicit FAST_MESH_THREADS always wins (with 0 clamped to 1).
+        assert_eq!(resolve_threads(Some("0"), 8), 1);
+        assert_eq!(resolve_threads(Some("1"), 8), 1);
+        assert_eq!(resolve_threads(Some("2"), 8), 2);
+        assert_eq!(resolve_threads(Some("4"), 8), 4);
+        assert_eq!(resolve_threads(Some("8"), 8), 8);
+        assert_eq!(resolve_threads(Some(" 16 "), 4), 16);
+
+        // Blank or invalid values fall back to the capped default.
+        assert_eq!(resolve_threads(Some(""), 8), 4);
+        assert_eq!(resolve_threads(Some("   "), 2), 2);
+        assert_eq!(resolve_threads(Some("abc"), 8), 4);
+        assert_eq!(resolve_threads(Some("-2"), 8), 4);
+
+        // Process-level threads() matches resolve_threads for the active env.
+        let env_val = std::env::var("FAST_MESH_THREADS").ok();
+        let avail = std::thread::available_parallelism().map_or(1, |n| n.get());
+        assert_eq!(threads(), resolve_threads(env_val.as_deref(), avail));
     }
 }

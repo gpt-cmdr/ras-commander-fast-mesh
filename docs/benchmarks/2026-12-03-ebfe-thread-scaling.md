@@ -31,7 +31,7 @@ triggered (every `(area, threads)` IQR/median was `<= 5%`).
 
 ### Key Takeaways
 
-1. **Recommended typical thread count (`FAST_MESH_THREADS=4`):** **4 threads is typically the best balance of performance and efficiency** on hosts with 4 or more cores (use fewer threads on smaller hosts). This guidance is typical, not universal, and reflects measurements on this 8-core Windows host:
+1. **Default and recommended thread count (`min(4, logical CPUs)`):** **4 threads is typically the best balance of performance and efficiency** on hosts with 4 or more cores (use fewer threads on smaller hosts). From `0.1.1`, `fast-mesh` defaults to `min(4, logical CPUs)` when `FAST_MESH_THREADS` is unset (in `0.1.0`, unset defaulted to all logical CPUs; an explicit `FAST_MESH_THREADS` always overrides the default). This guidance is typical, not universal, and reflects measurements on this 8-core Windows host:
    - **4 threads deliver 84%–98% of 8-thread speed** across all six areas (`19.3×–33.0×` vs HEC-RAS 7.0.1, compared with `22.5×–36.1×` at 8 threads).
    - **Parallel efficiency is 36%–44% (`36.1%–44.3%`) at 4 threads** versus **19%–26% (`18.8%–26.3%`) at 8 threads**.
    - **Triangulation and HDF5 writes are serialized** (chunk precompression runs in parallel across worker threads, but triangulation and the HDF5 library writes run on one thread), limiting further speedups beyond 4 threads alongside geometry text I/O and source-HDF I/O where used.
