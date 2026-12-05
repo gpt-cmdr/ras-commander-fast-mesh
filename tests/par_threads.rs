@@ -36,7 +36,7 @@ fn run_child(env_val: Option<&str>) -> usize {
     let stdout = String::from_utf8_lossy(&output.stdout);
     stdout
         .lines()
-        .find_map(|line| line.strip_prefix("THREADS="))
+        .find_map(|line| line.split_once("THREADS=").map(|(_, value)| value))
         .and_then(|v| v.trim().parse::<usize>().ok())
         .unwrap_or_else(|| panic!("missing THREADS=<n> in child stdout: {stdout:?}"))
 }

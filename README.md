@@ -83,12 +83,14 @@ issue per gap (label `known-gap`).
 
 ## Threading and performance
 
-When `FAST_MESH_THREADS` is unset, `fast-mesh` defaults to **`min(4, logical CPUs)`** (4 threads
-on hosts with 4 or more cores, fewer on smaller hosts). Setting `FAST_MESH_THREADS` explicitly
-overrides the default (`0` or `1` runs single-threaded; values above 4 use the requested count).
-Parallel stages preserve deterministic sequential reduction order (`src/par.rs`), and the 15
-geometry HDF mesh tables were verified **byte-identical across `1, 2, 4, 6, 8` threads** on all
-six benchmarked areas (HDF5 container timestamps such as `Data Date` still vary per run).
+From `0.1.1`, when `FAST_MESH_THREADS` is unset, `fast-mesh` defaults to **`min(4, logical CPUs)`**
+(4 threads on hosts with 4 or more cores, fewer on smaller hosts; in `0.1.0`, unset defaulted to all
+logical CPUs). Setting `FAST_MESH_THREADS` to a non-negative integer overrides the default (`0` or
+`1` runs single-threaded; values above 4 use the requested count); blank, negative, or non-numeric
+values fall back to the capped default. Parallel stages preserve deterministic sequential reduction
+order (`src/par.rs`), and the 15 geometry HDF mesh tables were verified **byte-identical across
+`1, 2, 4, 6, 8` threads** on all six benchmarked areas (HDF5 container timestamps such as `Data Date`
+still vary per run).
 
 **4 threads is typically the best balance of performance and efficiency** on hosts with 4 or more
 cores (fewer on smaller hosts). This is typical rather than universal, based on the
