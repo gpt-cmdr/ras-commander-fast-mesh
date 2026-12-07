@@ -71,13 +71,19 @@ apply to `main` and are not re-claimed here.
 
 What this PR adds on top of `main`, both in the validator only:
 
-- `geom::is_convex_ccw`: one `sqrt` of the squared edge lengths instead of
-  two `hypot` calls per vertex. May differ from the hypot product by a few
-  ulp; the only caller is the validator's convexity **warning** (documented
-  at the site).
 - `validate::scan_bucket`: an axis-aligned bounding-box reject before the
   orientation tests. Comparisons only, touching boxes still fall through,
-  so the reported crossing-pair set is provably unchanged.
+  so no true crossing is dropped. It can drop false positives the f64
+  orientation test itself reports for pairs whose boxes are disjoint
+  (near-degenerate rounding cases), so "reported pairs unchanged vs the
+  old binary" is *not* claimed.
+- Evaluated and rejected: replacing the two `hypot` calls in
+  `geom::is_convex_ccw`'s tolerance scale with `sqrt(ab2 * bc2)`. The
+  squared product overflows to infinity for edges above ~1e77 (accepting
+  every turn) and underflows to zero below ~1e-81, so the "few ulp"
+  equivalence only holds at ordinary mesh scales. The hypot product
+  stays; `geom::tests::convexity_holds_at_extreme_scales` pins both
+  verdicts at 1e80 and 1e-90.
 
 No speedup ratio is claimed for these two: on the shared CLB01 VM the same
 `bench_mesh` 500k binary measured `validate` between 756 ms and 2,069 ms on

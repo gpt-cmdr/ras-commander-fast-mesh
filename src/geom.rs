@@ -45,13 +45,12 @@ pub fn is_convex_ccw(ring: &[Point], tol: f64) -> bool {
         let a = ring[i];
         let b = ring[(i + 1) % n];
         let c = ring[(i + 2) % n];
-        // |ab| * |bc| via one sqrt of the squared lengths instead of two
-        // `hypot` calls per vertex (edge vectors of a valid mesh are far
-        // from f64 overflow). This can differ from the hypot product by a
-        // few ulp; the only caller is the validator's convexity warning.
-        let ab2 = (b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2);
-        let bc2 = (c[0] - b[0]).powi(2) + (c[1] - b[1]).powi(2);
-        let scale = (ab2 * bc2).sqrt();
+        // The hypot product (not `sqrt(ab2 * bc2)`): the squared product
+        // overflows to infinity for edges above ~1e77 and underflows to
+        // zero for edges below ~1e-81, either of which silently corrupts
+        // the tolerance test. `hypot` scales internally across the range.
+
+        let scale = distance(a, b) * distance(b, c);
         orient2d(a, b, c) >= -tol * scale.max(f64::MIN_POSITIVE)
     })
 }
@@ -111,6 +110,22 @@ mod tests {
         assert!(is_convex_ccw(&sq, 1e-12));
         assert!(point_in_polygon([0.5, 0.5], &sq));
         assert!(!point_in_polygon([1.5, 0.5], &sq));
+    }
+
+    #[test]
+    fn convexity_holds_at_extreme_scales() {
+        // Regression: a `sqrt(ab2 * bc2)` tolerance scale overflows to
+        // infinity above ~1e77 (accepting every turn) and underflows to
+        // zero below ~1e-81. The hypot product must keep both verdicts.
+        let concave = [[0.0, 0.0], [2.0, 0.0], [1.0, 0.5], [2.0, 2.0], [0.0, 2.0]];
+        let square = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        for s in [1e80, 1e-90] {
+            let scaled = |ring: &[[f64; 2]]| -> Vec<Point> {
+                ring.iter().map(|p| [p[0] * s, p[1] * s]).collect()
+            };
+            assert!(!is_convex_ccw(&scaled(&concave), 1e-9), "scale {s}");
+            assert!(is_convex_ccw(&scaled(&square), 1e-9), "scale {s}");
+        }
     }
 
     #[test]

@@ -81,11 +81,16 @@ fn main() {
         let n_cells = cells.len();
         let reps = if n_cells > 200_000 { 3 } else { 5 };
 
-        let t_build = best_of(reps, || {
-            black_box(
-                MeshTopology::from_cells(fps.clone(), cells.clone(), centers.clone()).unwrap(),
-            );
-        });
+        // Fixture clones are prepared outside the timed interval: at 707
+        // the `cells` clone alone copies ~500k inner Vecs, which would
+        // otherwise dominate the reported `from_cells` time.
+        let mut t_build = Duration::MAX;
+        for _ in 0..reps {
+            let (f, c, ce) = (fps.clone(), cells.clone(), centers.clone());
+            let t = Instant::now();
+            black_box(MeshTopology::from_cells(f, c, ce).unwrap());
+            t_build = t_build.min(t.elapsed());
+        }
         let mesh = MeshTopology::from_cells(fps, cells, centers).unwrap();
         let t_derive = best_of(reps, || {
             black_box(table_layout::derive(&mesh).unwrap());

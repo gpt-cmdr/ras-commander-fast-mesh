@@ -702,7 +702,9 @@ fn scan_bucket(
             }
             // Cheap axis-aligned reject before the orientation tests.
             // Comparisons only (no arithmetic), and touching boxes still
-            // fall through, so the reported pair set is unchanged.
+            // fall through, so no true crossing is dropped. It can drop
+            // false positives the f64 orientation test reports for pairs
+            // whose boxes are disjoint (near-degenerate rounding cases).
             let disjoint = a0[0].max(a1[0]) < b0[0].min(b1[0])
                 || b0[0].max(b1[0]) < a0[0].min(a1[0])
                 || a0[1].max(a1[1]) < b0[1].min(b1[1])
