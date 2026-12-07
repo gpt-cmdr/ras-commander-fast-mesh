@@ -41,16 +41,6 @@ fn grid(n: usize) -> GridParts {
     (fps, cells, centers)
 }
 
-fn best_of(reps: usize, mut f: impl FnMut()) -> Duration {
-    let mut best = Duration::MAX;
-    for _ in 0..reps {
-        let t = Instant::now();
-        f();
-        best = best.min(t.elapsed());
-    }
-    best
-}
-
 fn main() {
     let sizes: Vec<usize> = {
         let args: Vec<usize> = std::env::args()
@@ -88,17 +78,28 @@ fn main() {
         for _ in 0..reps {
             let (f, c, ce) = (fps.clone(), cells.clone(), centers.clone());
             let t = Instant::now();
-            black_box(MeshTopology::from_cells(f, c, ce).unwrap());
+            let built = MeshTopology::from_cells(f, c, ce).unwrap();
             t_build = t_build.min(t.elapsed());
+            black_box(built);
         }
         let mesh = MeshTopology::from_cells(fps, cells, centers).unwrap();
-        let t_derive = best_of(reps, || {
-            black_box(table_layout::derive(&mesh).unwrap());
-        });
+        // Results stay alive until after `elapsed()` so dropping them is
+        // not counted in the timed interval either.
+        let mut t_derive = Duration::MAX;
+        for _ in 0..reps {
+            let t = Instant::now();
+            let tables = table_layout::derive(&mesh).unwrap();
+            t_derive = t_derive.min(t.elapsed());
+            black_box(tables);
+        }
         let opts = ValidationOptions::default();
-        let t_valid = best_of(reps, || {
-            black_box(validate::validate(&mesh, &opts));
-        });
+        let mut t_valid = Duration::MAX;
+        for _ in 0..reps {
+            let t = Instant::now();
+            let report = validate::validate(&mesh, &opts);
+            t_valid = t_valid.min(t.elapsed());
+            black_box(report);
+        }
         let rate = |d: Duration| n_cells as f64 / d.as_secs_f64() / 1e3;
         println!(
             "{:>6} {:>10} {:>10} {:>10} | {:>9.1} {:>9.1} {:>9.1} | {:>10.0} {:>10.0} {:>10.0}",

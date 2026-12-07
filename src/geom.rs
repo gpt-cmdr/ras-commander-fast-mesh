@@ -126,6 +126,21 @@ mod tests {
             assert!(!is_convex_ccw(&scaled(&concave), 1e-9), "scale {s}");
             assert!(is_convex_ccw(&scaled(&square), 1e-9), "scale {s}");
         }
+        // Distinguishes the formulas at the underflow end: the squared
+        // product scales to zero here, so this within-tolerance turn is
+        // only accepted with the hypot product.
+        let near_collinear = [
+            [0.0, 0.0],
+            [1.0, 0.0],
+            [2.0, -1e-10],
+            [2.0, 1.0],
+            [0.0, 1.0],
+        ];
+        let tiny: Vec<Point> = near_collinear
+            .iter()
+            .map(|p| [p[0] * 1e-90, p[1] * 1e-90])
+            .collect();
+        assert!(is_convex_ccw(&tiny, 1e-9));
     }
 
     #[test]
