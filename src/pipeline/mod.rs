@@ -883,6 +883,9 @@ fn legacy_area_inner(
             ..LegacyOptions::default()
         },
     };
+    if opts.short_face_rel <= 0.0 {
+        opts.short_face_rel = crate::settings::MIN_FACE_LENGTH_RATIO_MIN;
+    }
     opts.enforce_breaklines = req.enforce_breaklines;
     opts.hec_host = req.numbering;
     // Resolved once by the caller (`resolve_units`), so unit errors are not

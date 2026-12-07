@@ -947,7 +947,7 @@ fn generate_with_parts_inner(
     };
     let filter_tol = (if opts.si_units { 0.03 } else { 0.1_f64 }).min(per_diag * 1e-4);
     let hec_ratio = if opts.hec_pipeline && opts.short_face_rel > 0.0 {
-        opts.short_face_rel.clamp(0.05, 0.25)
+        crate::settings::effective_min_face_length_ratio(opts.short_face_rel)
     } else {
         0.0
     };
@@ -3196,6 +3196,71 @@ mod tests {
             ),
             Err(LegacyError::PerimeterSelfIntersection { .. })
         ));
+    }
+
+    #[test]
+    fn collapse_passes_uses_f32_widened_ratio_at_boundary() {
+        // Construct a single interior face where len == 5.0 and sd == 100.0
+        // (both exact in f32 and f64):
+        //   5.0 >= 100.0 * 0.05_f64 (not collapsed under exact f64 0.05),
+        //   5.0 <  100.0 * (0.05_f32 as f64) = 5.000000074505806 (collapsed
+        //   under HEC-RAS's f32-widened Min Face Length Ratio).
+        let f64_ratio = 0.05_f64;
+        let widened = crate::settings::effective_min_face_length_ratio(0.05);
+        assert!(5.0_f64 >= 100.0_f64 * f64_ratio);
+        assert!(5.0_f64 < 100.0_f64 * widened);
+
+        // Two 4-sided cells sharing interior face (0, 1) of exact length 5.0,
+        // with seed distance exact 100.0.
+        let make_stage = || {
+            let nodes = vec![
+                [0.0, 0.0],
+                [0.0, 5.0],
+                [-100.0, 5.0],
+                [-100.0, 0.0],
+                [100.0, 0.0],
+                [100.0, 5.0],
+            ];
+            let seeds = vec![[-50.0, 2.5], [50.0, 2.5]];
+            let rings = vec![vec![0, 1, 2, 3], vec![1, 0, 4, 5]];
+            let is_perim = vec![false, false, true, true, true, true];
+            (nodes, seeds, rings, is_perim)
+        };
+
+        // Under exact 0.05_f64, len == sd * 0.05 -> NOT collapsed.
+        let (mut n1, s1, mut r1, p1) = make_stage();
+        let mut st1 = BuildStats::default();
+        collapse_short_faces(
+            &[(0, 1, 0, 1)],
+            &s1,
+            &mut n1,
+            &p1,
+            &mut r1,
+            &mut [],
+            f64_ratio,
+            8,
+            InteriorMerge::Mean,
+            &mut st1,
+        );
+        assert_eq!(st1.short_faces_collapsed, 0);
+
+        // Under effective_min_face_length_ratio(0.05) = (0.05_f32 as f64),
+        // 5.0 < 100.0 * 0.05000000074505806 -> collapsed.
+        let (mut n2, s2, mut r2, p2) = make_stage();
+        let mut st2 = BuildStats::default();
+        collapse_short_faces(
+            &[(0, 1, 0, 1)],
+            &s2,
+            &mut n2,
+            &p2,
+            &mut r2,
+            &mut [],
+            widened,
+            8,
+            InteriorMerge::Mean,
+            &mut st2,
+        );
+        assert_eq!(st2.short_faces_collapsed, 1);
     }
 
     #[test]

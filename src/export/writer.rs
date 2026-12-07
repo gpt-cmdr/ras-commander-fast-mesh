@@ -137,7 +137,9 @@ fn write_area_group(file: &File, p: &Prepared) -> Result<(), ExportError> {
     g.attr_num_array("Extents", &p.stats.extents)?;
     g.attr_num(
         "Min Face Length Ratio",
-        p.area.settings.min_face_length_ratio as f64,
+        crate::settings::effective_min_face_length_ratio(
+            p.area.settings.min_face_length_ratio as f64,
+        ),
     )?;
     g.attr_num("Cell Maximum Index", p.stats.cell_maximum_index)?;
     g.attr_num("Cell Maximum Size", p.stats.cell_maximum_size)?;
