@@ -700,7 +700,14 @@ fn scan_bucket(
                     continue;
                 }
             }
-            if geom::segments_intersect(a0, a1, b0, b1) {
+            // Cheap axis-aligned reject before the orientation tests.
+            // Comparisons only (no arithmetic), and touching boxes still
+            // fall through, so the reported pair set is unchanged.
+            let disjoint = a0[0].max(a1[0]) < b0[0].min(b1[0])
+                || b0[0].max(b1[0]) < a0[0].min(a1[0])
+                || a0[1].max(a1[1]) < b0[1].min(b1[1])
+                || b0[1].max(b1[1]) < a0[1].min(a1[1]);
+            if !disjoint && geom::segments_intersect(a0, a1, b0, b1) {
                 pairs.insert((fa.min(fb), fa.max(fb)));
             }
         }

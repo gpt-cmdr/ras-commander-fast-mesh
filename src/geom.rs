@@ -45,7 +45,13 @@ pub fn is_convex_ccw(ring: &[Point], tol: f64) -> bool {
         let a = ring[i];
         let b = ring[(i + 1) % n];
         let c = ring[(i + 2) % n];
-        let scale = distance(a, b) * distance(b, c);
+        // |ab| * |bc| via one sqrt of the squared lengths instead of two
+        // `hypot` calls per vertex (edge vectors of a valid mesh are far
+        // from f64 overflow). This can differ from the hypot product by a
+        // few ulp; the only caller is the validator's convexity warning.
+        let ab2 = (b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2);
+        let bc2 = (c[0] - b[0]).powi(2) + (c[1] - b[1]).powi(2);
+        let scale = (ab2 * bc2).sqrt();
         orient2d(a, b, c) >= -tol * scale.max(f64::MIN_POSITIVE)
     })
 }

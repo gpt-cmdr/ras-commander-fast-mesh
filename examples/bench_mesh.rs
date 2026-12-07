@@ -1,0 +1,115 @@
+//! Stage-timing bench for topology build, table derivation, and validation.
+//!
+//! Generates synthetic N×N quad grids at HEC-RAS-relevant scales and times
+//! `MeshTopology::from_cells`, `table_layout::derive`, and
+//! `validate::validate`. Unlike `bench_legacy` (which times the full
+//! `legacy_701` pipeline on a reference fixture), this isolates the shared
+//! topology/validator stages so CPU work on them has a baseline to beat.
+//! Deliberately dependency-free (std::time only).
+//!
+//! Usage: cargo run --release --example bench_mesh [grid_n ...]
+//! Default grid sizes: 100 (10k cells), 316 (~100k), 707 (~500k).
+
+use ras_commander_fast_mesh::table_layout;
+use ras_commander_fast_mesh::topology::MeshTopology;
+use ras_commander_fast_mesh::validate::{self, ValidationOptions};
+use std::hint::black_box;
+use std::time::{Duration, Instant};
+
+type GridParts = (Vec<[f64; 2]>, Vec<Vec<u32>>, Vec<[f64; 2]>);
+
+/// N×N grid of unit quads on an (N+1)×(N+1) lattice at state-plane-like
+/// coordinate magnitudes (so f64 cancellation behaves realistically).
+fn grid(n: usize) -> GridParts {
+    let (ox, oy) = (2_400_000.0, 650_000.0);
+    let w = n + 1;
+    let mut fps = Vec::with_capacity(w * w);
+    for j in 0..w {
+        for i in 0..w {
+            fps.push([ox + i as f64 * 50.0, oy + j as f64 * 50.0]);
+        }
+    }
+    let mut cells = Vec::with_capacity(n * n);
+    let mut centers = Vec::with_capacity(n * n);
+    for j in 0..n {
+        for i in 0..n {
+            let p = (j * w + i) as u32;
+            cells.push(vec![p, p + 1, p + w as u32 + 1, p + w as u32]);
+            centers.push([ox + (i as f64 + 0.5) * 50.0, oy + (j as f64 + 0.5) * 50.0]);
+        }
+    }
+    (fps, cells, centers)
+}
+
+fn best_of(reps: usize, mut f: impl FnMut()) -> Duration {
+    let mut best = Duration::MAX;
+    for _ in 0..reps {
+        let t = Instant::now();
+        f();
+        best = best.min(t.elapsed());
+    }
+    best
+}
+
+fn main() {
+    let sizes: Vec<usize> = {
+        let args: Vec<usize> = std::env::args()
+            .skip(1)
+            .filter_map(|a| a.parse().ok())
+            .collect();
+        if args.is_empty() {
+            vec![100, 316, 707]
+        } else {
+            args
+        }
+    };
+    println!(
+        "{:>6} {:>10} {:>10} {:>10} | {:>9} {:>9} {:>9} | {:>10} {:>10} {:>10}",
+        "n",
+        "cells",
+        "faces",
+        "facepts",
+        "build ms",
+        "derive ms",
+        "valid ms",
+        "build k/s",
+        "derive k/s",
+        "valid k/s"
+    );
+    for &n in &sizes {
+        let (fps, cells, centers) = grid(n);
+        let n_cells = cells.len();
+        let reps = if n_cells > 200_000 { 3 } else { 5 };
+
+        let t_build = best_of(reps, || {
+            black_box(
+                MeshTopology::from_cells(fps.clone(), cells.clone(), centers.clone()).unwrap(),
+            );
+        });
+        let mesh = MeshTopology::from_cells(fps, cells, centers).unwrap();
+        let t_derive = best_of(reps, || {
+            black_box(table_layout::derive(&mesh).unwrap());
+        });
+        let opts = ValidationOptions::default();
+        let t_valid = best_of(reps, || {
+            black_box(validate::validate(&mesh, &opts));
+        });
+        let rate = |d: Duration| n_cells as f64 / d.as_secs_f64() / 1e3;
+        println!(
+            "{:>6} {:>10} {:>10} {:>10} | {:>9.1} {:>9.1} {:>9.1} | {:>10.0} {:>10.0} {:>10.0}",
+            n,
+            n_cells,
+            mesh.faces.len(),
+            mesh.facepoints.len(),
+            t_build.as_secs_f64() * 1e3,
+            t_derive.as_secs_f64() * 1e3,
+            t_valid.as_secs_f64() * 1e3,
+            rate(t_build),
+            rate(t_derive),
+            rate(t_valid),
+        );
+        // Sanity: synthetic grid must validate clean or timings are meaningless.
+        let r = validate::validate(&mesh, &opts);
+        assert_eq!(r.error_count(), 0, "grid {n} errors: {:?}", r.findings);
+    }
+}
