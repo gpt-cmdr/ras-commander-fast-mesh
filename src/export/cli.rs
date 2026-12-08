@@ -85,6 +85,7 @@ pub fn area_from_fixture(fx: &ReferenceFixture, mesh_kind: &str) -> Result<AreaE
         perimeter,
         seeds: None,
         settings,
+        effective_min_face_length_ratio: None,
         locked: false,
         data_date: dss_now(),
         layout: None,

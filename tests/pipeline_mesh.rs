@@ -4,6 +4,8 @@
 
 #![cfg(feature = "hdf5")]
 
+use ras_commander_fast_hdf::hdf::ReadOnlyHdfSession;
+use ras_commander_fast_hdf::hdf::metadata::MetadataValue;
 use ras_commander_fast_mesh::export::reader;
 use ras_commander_fast_mesh::gtext;
 use ras_commander_fast_mesh::pipeline::{
@@ -613,4 +615,49 @@ fn check_real_project(geom: &Path, dir: &Path, expect_exact: bool) -> (Option<St
     }
     assert_eq!(fsx::sha256_file(geom).unwrap(), before);
     (generated_error, stored_areas)
+}
+
+#[test]
+fn authored_zero_ratio_writes_exact_clamp_floor() {
+    // Native HEC-RAS 7.0.2 (VM154 diagnostic, BE g09): an authored
+    // `2D Face Min Length Ratio=0` clamps to exact 0.05_f64, while the
+    // default 0.05 (unclamped) keeps the widened f32 bits. One effective
+    // value, computed once in the pipeline, must reach the written
+    // per-area `Min Face Length Ratio` attribute on both areas.
+    let dir = tmp("ratio0");
+    let g = project(&dir);
+    let text = G.replace(
+        "2D Cell Volume Filter Tolerance=0.01",
+        "2D Cell Volume Filter Tolerance=0.01\r\n2D Face Min Length Ratio=0",
+    );
+    assert!(text.contains("2D Face Min Length Ratio=0"));
+    std::fs::write(&g, text).unwrap();
+    let out = dir.join("meshed");
+    let req = MeshRequest::new(&g, Output::ProjectCopy(out.clone()));
+    pipeline::run(&req).unwrap();
+    let f = ReadOnlyHdfSession::open(out.join("Syn.g01.hdf")).unwrap();
+    let ratio = |area: &str| {
+        let attrs = f
+            .typed_group_attributes(&format!("Geometry/2D Flow Areas/{area}"))
+            .unwrap();
+        match attrs
+            .into_iter()
+            .find(|a| a.name == "Min Face Length Ratio")
+            .map(|a| a.value)
+        {
+            Some(MetadataValue::Float(v)) => v[0],
+            other => panic!("{area}: Min Face Length Ratio = {other:?}"),
+        }
+    };
+    assert_eq!(
+        ratio("Box").to_bits(),
+        0.05_f64.to_bits(),
+        "authored 0 clamps to exact floor"
+    );
+    assert_eq!(
+        ratio("Box2").to_bits(),
+        (0.05_f32 as f64).to_bits(),
+        "default keeps widened f32 bits"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -398,6 +398,7 @@ fn run_face_centric_export(input: &str, rest: &[String]) -> Result<bool, String>
             perimeter: p.perimeter,
             seeds: None,
             settings,
+            effective_min_face_length_ratio: None,
             locked,
             data_date: data_date.clone(),
             layout: None,

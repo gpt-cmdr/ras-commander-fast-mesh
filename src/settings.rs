@@ -54,6 +54,34 @@ impl<T> Setting<T> {
 /// HEC-RAS's documented and observed default for the short-face ratio.
 pub const DEFAULT_MIN_FACE_LENGTH_RATIO: f64 = 0.05;
 
+/// Lower clamp of HEC-RAS's `Min Face Length Ratio` (HEC-RAS 7.0.1 / 7.0.2).
+pub const MIN_FACE_LENGTH_RATIO_MIN: f64 = 0.05;
+
+/// Upper clamp of HEC-RAS's `Min Face Length Ratio` (HEC-RAS 7.0.1 / 7.0.2).
+pub const MIN_FACE_LENGTH_RATIO_MAX: f64 = 0.25;
+
+/// Effective `Min Face Length Ratio` after single-precision transport and
+/// HEC-RAS's `[0.05, 0.25]` clamp.
+///
+/// The 2D flow-area `Attributes` row and mesh COM boundary carry the authored
+/// ratio as IEEE-754 `f32`, which is widened to `f64` before clamping to
+/// `[0.05, 0.25]` (non-finite values, `-1.0`, and values `< 0.05` map to
+/// `0.05_f64`; values `> 0.25` map to `0.25_f64`). For the default `0.05`,
+/// `(0.05_f32) as f64 = 0.05000000074505806` lies inside `[0.05, 0.25]` and is
+/// preserved verbatim, matching both the short-face collapse threshold and the
+/// per-area `Min Face Length Ratio` HDF attribute written by HEC-RAS 7.0.1 and
+/// 7.0.2. The clamp bounds are double literals applied after the widening: a VM154 native diagnostic (2026-12-08, BE g09 with authored `2D Face Min Length Ratio=0`, 7.0.2 rebuild) wrote exact `0.05_f64` (bits `0x3fa999999999999a`), not the widened `0.05000000074505806`.
+pub fn effective_min_face_length_ratio(ratio: f64) -> f64 {
+    let widened = (ratio as f32) as f64;
+    if !widened.is_finite() || widened < MIN_FACE_LENGTH_RATIO_MIN {
+        MIN_FACE_LENGTH_RATIO_MIN
+    } else if widened > MIN_FACE_LENGTH_RATIO_MAX {
+        MIN_FACE_LENGTH_RATIO_MAX
+    } else {
+        widened
+    }
+}
+
 /// One documented default with its evidence.
 #[derive(Debug, Clone, Copy)]
 pub struct DefaultInfo {
@@ -748,5 +776,50 @@ BreakLine Polyline= 2
         );
         let g = gtext::parse(&t).unwrap();
         assert!(LegacyMeshSettings::from_text(&g.areas[0], &[], None).is_err());
+    }
+
+    #[test]
+    fn effective_min_face_length_ratio_widens_f32_and_clamps() {
+        // Default 0.05 widens through f32 to 0.05000000074505806 (> 0.05_f64).
+        let d = effective_min_face_length_ratio(DEFAULT_MIN_FACE_LENGTH_RATIO);
+        assert_eq!(d.to_bits(), (0.05_f32 as f64).to_bits());
+        assert!(d > 0.05_f64);
+
+        // Interior values widen through f32.
+        assert_eq!(
+            effective_min_face_length_ratio(0.10).to_bits(),
+            (0.10_f32 as f64).to_bits()
+        );
+        assert_eq!(
+            effective_min_face_length_ratio(0.15).to_bits(),
+            (0.15_f32 as f64).to_bits()
+        );
+        // 0.25 is exact in both f32 and f64.
+        assert_eq!(
+            effective_min_face_length_ratio(0.25).to_bits(),
+            0.25_f64.to_bits()
+        );
+
+        // Below 0.05 (including 0.0, sentinel -1.0, and NaN) clamps to 0.05_f64.
+        for low in [-1.0, 0.0, 0.0025, 0.049, f64::NAN, f64::NEG_INFINITY] {
+            assert_eq!(
+                effective_min_face_length_ratio(low).to_bits(),
+                0.05_f64.to_bits(),
+                "low={low}"
+            );
+        }
+        // Above 0.25 clamps to 0.25_f64.
+        for high in [0.2501, 0.5, 1.0] {
+            assert_eq!(
+                effective_min_face_length_ratio(high).to_bits(),
+                0.25_f64.to_bits(),
+                "high={high}"
+            );
+        }
+        // +Inf is non-finite and falls back to the lower bound.
+        assert_eq!(
+            effective_min_face_length_ratio(f64::INFINITY).to_bits(),
+            0.05_f64.to_bits()
+        );
     }
 }

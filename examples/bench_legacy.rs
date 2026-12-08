@@ -188,6 +188,7 @@ fn run(args: &[String]) -> Result<serde_json::Value, String> {
                 perimeter: inputs.perimeter.clone(),
                 seeds: Some(seed_points.clone()),
                 settings: AreaSettings::from_fixture(&inputs.attributes),
+                effective_min_face_length_ratio: None,
                 locked: true,
                 data_date: "21Nov2026 00:00:00".into(),
                 layout: mesh.layout.clone(),
