@@ -788,10 +788,10 @@ pub fn read_shared_tables(source: &Path) -> Result<SharedTables, ExportError> {
             face_conv_ratio: g("Face Conv Ratio", d.face_conv_ratio),
             laminar_depth: g("Laminar Depth", d.laminar_depth),
             min_face_length_ratio: g("Min Face Length Ratio", d.min_face_length_ratio),
-            spacing_dx: g("Spacing dx", f32::NAN),
-            spacing_dy: g("Spacing dy", f32::NAN),
-            shift_dx: g("Shift dx", f32::NAN),
-            shift_dy: g("Shift dy", f32::NAN),
+            spacing_dx: g("Spacing dx", super::HEC_F32_NAN),
+            spacing_dy: g("Spacing dy", super::HEC_F32_NAN),
+            shift_dx: g("Shift dx", super::HEC_F32_NAN),
+            shift_dy: g("Shift dy", super::HEC_F32_NAN),
         };
         rows.push(AttributesRow {
             locked: g("Locked", 0.0) != 0.0,
@@ -991,6 +991,7 @@ const QUALIFIED_SOURCE_FILE_VERSIONS: &[&str] = &[
     "HEC-RAS 6.6 September 2024",
     "HEC-RAS 6.7 Beta 5 Development",
     super::TARGET_FILE_VERSION,
+    super::TARGET_FILE_VERSION_702,
 ];
 
 #[cfg(feature = "hdf5")]

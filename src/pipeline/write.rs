@@ -23,11 +23,22 @@ material associations are carried (HEC-RAS 7.0.1 re-associated only the terrain 
 preprocessing); re-associate those layers before computing, or mesh with a source .g##.hdf \
 (replace mode)";
 
-/// Where the outputs are assembled before they are moved into place.
+/// Geometry text produced by the text half of the staging join.
+struct GeometryTextOutput {
+    bytes: Vec<u8>,
+    sha256: String,
+}
+
+/// Results produced by the text half of the staging join.
+struct TextStage {
+    geom_out: Option<GeometryTextOutput>,
+    src_checks: Option<Value>,
+}
+
 struct Staging {
     /// Project-copy staging directory (renamed to the destination at the end).
     dir: Option<(PathBuf, PathBuf)>,
-    geom: PathBuf,
+    geom: Option<PathBuf>,
     hdf: PathBuf,
     manifest: PathBuf,
     /// Final paths for `Output::Paths`: (staged, final).
@@ -160,7 +171,7 @@ fn prepare_staging(req: &MeshRequest, source_hdf: Option<&Path>) -> Result<Stagi
             })?;
             let manifest_name = format!("{gname}.fast-mesh.json");
             Ok(Staging {
-                geom: stage.join(&gname),
+                geom: Some(stage.join(&gname)),
                 hdf: stage.join(format!("{gname}.hdf")),
                 manifest: stage.join(manifest_name),
                 dir: Some((stage, dest.clone())),
@@ -193,7 +204,30 @@ fn prepare_staging(req: &MeshRequest, source_hdf: Option<&Path>) -> Result<Stagi
                     (sg.clone(), geom.clone()),
                     (sm.clone(), manifest),
                 ],
-                geom: sg,
+                geom: Some(sg),
+                hdf: sh,
+                manifest: sm,
+                copied: None,
+            })
+        }
+        Output::HdfOnly { hdf } => {
+            let manifest = req.manifest.clone().unwrap_or_else(|| {
+                let mut s = hdf.as_os_str().to_owned();
+                s.push(".fast-mesh.json");
+                PathBuf::from(s)
+            });
+            for p in [hdf, &manifest] {
+                check_new_file(p, req.overwrite, &inputs)?;
+            }
+            if fsx::same_path(hdf, &manifest)? {
+                return Err(PipelineError::Usage("output paths must differ".into()));
+            }
+            let sh = fsx::sibling(hdf, "stage")?;
+            let sm = fsx::sibling(&manifest, "stage")?;
+            Ok(Staging {
+                dir: None,
+                moves: vec![(sh.clone(), hdf.clone()), (sm.clone(), manifest)],
+                geom: None,
                 hdf: sh,
                 manifest: sm,
                 copied: None,
@@ -209,6 +243,7 @@ fn write_hdf(
     replace: bool,
     units: Option<Units>,
     projection: Option<&Projection>,
+    file_version: &str,
     dest: &Path,
 ) -> Result<Value, PipelineError> {
     let tmp_out = fsx::sibling(dest, "new")?;
@@ -261,6 +296,7 @@ fn write_hdf(
                 si_units: units == Units::Si,
                 projection: projection.map(|p| p.wkt.clone()),
                 overwrite: true,
+                file_version: Some(file_version.to_string()),
             };
             let exports: Vec<&crate::export::AreaExport> =
                 areas.iter().map(|a| &a.export).collect();
@@ -428,6 +464,7 @@ pub fn run(req: &MeshRequest) -> Result<Value, PipelineError> {
         return Err(io_err(&req.geometry, "geometry text not found"));
     }
     let source_hdf: Option<PathBuf> = resolve_source_hdf(req)?;
+    let hdf_only = matches!(req.output, Output::HdfOnly { .. });
     let replace = match req.hdf_mode {
         HdfMode::Replace if source_hdf.is_none() => {
             return Err(PipelineError::Input(
@@ -436,7 +473,7 @@ pub fn run(req: &MeshRequest) -> Result<Value, PipelineError> {
         }
         HdfMode::Replace => true,
         HdfMode::Standalone => false,
-        HdfMode::Auto => source_hdf.is_some(),
+        HdfMode::Auto => !hdf_only && source_hdf.is_some(),
     };
 
     // 1-3: read, mesh, validate. Nothing is written before the gate.
@@ -489,19 +526,30 @@ pub fn run(req: &MeshRequest) -> Result<Value, PipelineError> {
     };
     let hdf_threads = (nt - text_threads).max(1);
     let (text_res, hdf_stage_res) = crate::par::join(
-        || -> Result<(Vec<u8>, String, Option<Value>), PipelineError> {
+        || -> Result<TextStage, PipelineError> {
             crate::par::with_threads(text_threads, || {
-                let _tt = super::prof::Timer::new("text apply+verify");
-                let new_text = text::apply(&old_text, &edits)?;
-                // `g` is the parse of `old_text`: verify against it instead of parsing again.
-                text::verify_parsed(&g, &new_text, &edits)?;
-                drop(_tt);
-                let new_bytes = text::encode(&new_text);
-                let out_geom_sha = fsx::sha256_bytes(&new_bytes);
+                let geom_out = if hdf_only {
+                    None
+                } else {
+                    let _tt = super::prof::Timer::new("text apply+verify");
+                    let new_text = text::apply(&old_text, &edits)?;
+                    // `g` is the parse of `old_text`: verify against it instead of parsing again.
+                    text::verify_parsed(&g, &new_text, &edits)?;
+                    drop(_tt);
+                    let new_bytes = text::encode(&new_text);
+                    let out_geom_sha = fsx::sha256_bytes(&new_bytes);
+                    Some(GeometryTextOutput {
+                        bytes: new_bytes,
+                        sha256: out_geom_sha,
+                    })
+                };
                 let src_checks = source_hdf
                     .as_deref()
                     .map(|src| source_hdf_checks(src, &areas));
-                Ok((new_bytes, out_geom_sha, src_checks))
+                Ok(TextStage {
+                    geom_out,
+                    src_checks,
+                })
             })
         },
         || -> Result<(Staging, super::ProjectionInput, Value), PipelineError> {
@@ -543,6 +591,7 @@ pub fn run(req: &MeshRequest) -> Result<Value, PipelineError> {
                     replace,
                     units.effective,
                     projection.output.projection.as_ref(),
+                    req.resolved_profile().target_file_version(),
                     &st.hdf,
                 ) {
                     Ok(info) => info,
@@ -556,7 +605,10 @@ pub fn run(req: &MeshRequest) -> Result<Value, PipelineError> {
             })
         },
     );
-    let (new_bytes, out_geom_sha, src_checks) = match text_res {
+    let TextStage {
+        geom_out,
+        src_checks,
+    } = match text_res {
         Ok(v) => v,
         Err(e) => {
             if let Ok((st, _, _)) = hdf_stage_res {
@@ -567,11 +619,15 @@ pub fn run(req: &MeshRequest) -> Result<Value, PipelineError> {
     };
     let (mut st, projection, hdf_info) = hdf_stage_res?;
     let result = (|| -> Result<Value, PipelineError> {
-        fsx::write_atomic(&st.geom, &new_bytes)?;
-        if std::fs::read(&st.geom).map_err(|e| io_err(&st.geom, e))? != new_bytes {
-            return Err(PipelineError::Verify(
-                "geometry text read-back differs".into(),
-            ));
+        if let (Some(geom_path), Some(GeometryTextOutput { bytes: new_bytes, .. })) =
+            (&st.geom, &geom_out)
+        {
+            fsx::write_atomic(geom_path, new_bytes)?;
+            if std::fs::read(geom_path).map_err(|e| io_err(geom_path, e))? != *new_bytes {
+                return Err(PipelineError::Verify(
+                    "geometry text read-back differs".into(),
+                ));
+            }
         }
         // Inputs must be unchanged: the text, the source HDF and every
         // conceptual-mesh JSON, against the bytes that were used. Overlap the
@@ -678,8 +734,22 @@ pub fn run(req: &MeshRequest) -> Result<Value, PipelineError> {
             }
         }
         m["warnings"] = json!(warnings);
+        let geom_output_json = match (&st.geom, &geom_out) {
+            (
+                Some(geom_path),
+                Some(GeometryTextOutput {
+                    bytes: new_bytes,
+                    sha256: out_geom_sha,
+                }),
+            ) => json!({
+                "path": final_of(geom_path).display().to_string(),
+                "sha256": out_geom_sha,
+                "bytes": new_bytes.len(),
+            }),
+            _ => Value::Null,
+        };
         m["outputs"] = json!({
-            "geometry_text": {"path": final_of(&st.geom).display().to_string(), "sha256": out_geom_sha, "bytes": new_bytes.len()},
+            "geometry_text": geom_output_json,
             "geometry_hdf": {"path": final_of(&st.hdf).display().to_string(), "sha256": out_hdf_sha_res?, "bytes": std::fs::metadata(&st.hdf).map_err(|e| io_err(&st.hdf, e))?.len()},
             "manifest": final_of(&st.manifest).display().to_string(),
             "project_copy": st.dir.as_ref().map(|(_, d)| json!({

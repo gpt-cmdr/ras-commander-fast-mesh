@@ -201,6 +201,7 @@ fn run(args: &[String]) -> Result<serde_json::Value, String> {
                     si_units: opts.si_units,
                     projection: None,
                     overwrite: true,
+                    file_version: None,
                 },
             )
             .map_err(|e| format!("write: {e}"))?;

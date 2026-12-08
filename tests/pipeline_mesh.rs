@@ -618,6 +618,7 @@ fn check_real_project(geom: &Path, dir: &Path, expect_exact: bool) -> (Option<St
 }
 
 #[test]
+
 fn authored_zero_ratio_writes_exact_clamp_floor() {
     // Native HEC-RAS 7.0.2 (VM154 diagnostic, BE g09): an authored
     // `2D Face Min Length Ratio=0` clamps to exact 0.05_f64, while the
@@ -660,4 +661,109 @@ fn authored_zero_ratio_writes_exact_clamp_floor() {
         "default keeps widened f32 bits"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn hec702_standalone_hdf_only_and_data_date_alignment() {
+    use ras_commander_fast_mesh::export::{TARGET_FILE_VERSION, TARGET_FILE_VERSION_702};
+    use ras_commander_fast_mesh::pipeline::Profile;
+
+    let dir = tmp("hec702-coldchain");
+    // Single-area geometry with stored seeds + PointsPerimeterTime
+    let g_dir = dir.join("proj");
+    std::fs::create_dir_all(&g_dir).unwrap();
+    std::fs::write(
+        g_dir.join("Syn.prj"),
+        "Proj Title=Syn\r\nGeom File=g01\r\nEnglish Units\r\n",
+    )
+    .unwrap();
+    let g_text = "Geom Title=synthetic\r\nProgram Version=6.30\r\nStorage Area=Box,50,30\r\nStorage Area Surface Line= 5 \r\n              0.              0.\r\n              0.             60.\r\n            100.             60.\r\n            100.              0.\r\n              0.              0.\r\nStorage Area Type= 0 \r\nStorage Area Is2D=-1\r\nStorage Area Point Generation Data=,,10,10\r\nStorage Area 2D Points= 4 \r\n             25.             15.             75.             15.\r\n             25.             45.             75.             45.\r\nStorage Area 2D PointsPerimeterTime=26Dec2019 14:42:44\r\nStorage Area Mannings=0.05\r\n2D Cell Volume Filter Tolerance=0.01\r\n2D Composite LC=0\r\n\r\n";
+    let g = g_dir.join("Syn.g01");
+    std::fs::write(&g, g_text).unwrap();
+
+    // 1. Standalone mesh-only (--out-hdf without --out-geom) with hec702-exact + stored seeds:
+    //    - File Version = HEC-RAS 7.0.2 October 2026
+    //    - Data Date defaults to .g## PointsPerimeterTime ("26Dec2019 14:42:44")
+    //    - No .g## output written; manifest outputs.geometry_text is null
+    //    - Attributes.Shift dx/dy uses negative quiet NaN (0xFFC0_0000)
+    let out_hdf = dir.join("Box.mesh.hdf");
+    let out_manifest = dir.join("Box.mesh.json");
+    let mut req = MeshRequest::new(
+        &g,
+        Output::HdfOnly {
+            hdf: out_hdf.clone(),
+        },
+    );
+    req.profile = Some(Profile::Hec702Exact);
+    req.seeds = SeedSource::Stored;
+    req.lock = false;
+    req.manifest = Some(out_manifest.clone());
+    let m = pipeline::run(&req).unwrap();
+    assert_eq!(m["profile"], "hec702-exact");
+    assert_eq!(m["official_equivalent"], true);
+    assert!(m["outputs"]["geometry_text"].is_null());
+    assert!(out_hdf.is_file());
+    assert!(out_manifest.is_file());
+    let area = reader::read_area(&out_hdf, "Box").unwrap();
+    assert_eq!(area.file_version, TARGET_FILE_VERSION_702);
+    assert_eq!(area.data_date, "26Dec2019 14:42:44");
+    assert!(!area.locked);
+    // The reader surfaces the stored NaN sentinel as unset; the exact
+    // 0xFFC0_0000 bits are pinned by export::tests::hec_f32_nan_matches_dotnet_negative_qnan.
+    assert_eq!(area.attributes.shift_dx, None);
+    assert_eq!(area.attributes.shift_dy, None);
+
+    // 2. Reading back the 7.0.2 HDF as --source-hdf under an exact profile succeeds.
+    let out_hdf2 = dir.join("Box2.mesh.hdf");
+    let mut req_src = MeshRequest::new(
+        &g,
+        Output::HdfOnly {
+            hdf: out_hdf2.clone(),
+        },
+    );
+    req_src.profile = Some(Profile::Hec702Exact);
+    req_src.seeds = SeedSource::Stored;
+    req_src.source_hdf = Some(out_hdf.clone());
+    let m_src = pipeline::run(&req_src).unwrap();
+    assert_eq!(m_src["official_equivalent"], true);
+
+    // 3. Generated seeds + explicit --data-date updates both .g## PointsPerimeterTime and HDF Data Date.
+    let gen_geom = dir.join("Gen.g01");
+    let gen_hdf = dir.join("Gen.g01.hdf");
+    let mut req_gen = MeshRequest::new(
+        &g,
+        Output::Paths {
+            geom: gen_geom.clone(),
+            hdf: gen_hdf.clone(),
+        },
+    );
+    req_gen.profile = Some(Profile::Hec702Exact);
+    req_gen.seeds = SeedSource::Generated;
+    req_gen.data_date = Some("07Dec2026 15:00:00".into());
+    let _ = pipeline::run(&req_gen).unwrap();
+    let gen_area = reader::read_area(&gen_hdf, "Box").unwrap();
+    assert_eq!(gen_area.file_version, TARGET_FILE_VERSION_702);
+    assert_eq!(gen_area.data_date, "07Dec2026 15:00:00");
+    let gen_parsed = gtext::parse(&std::fs::read_to_string(&gen_geom).unwrap()).unwrap();
+    assert_eq!(
+        gen_parsed.areas[0]
+            .keys
+            .get("Storage Area 2D PointsPerimeterTime")
+            .map(|s| s.trim()),
+        Some("07Dec2026 15:00:00")
+    );
+
+    // 4. hec701-exact remains intact and writes HEC-RAS 7.0.1 June 2026.
+    let out_701 = dir.join("Box701.mesh.hdf");
+    let mut req_701 = MeshRequest::new(
+        &g,
+        Output::HdfOnly {
+            hdf: out_701.clone(),
+        },
+    );
+    req_701.profile = Some(Profile::Hec701Exact);
+    req_701.seeds = SeedSource::Stored;
+    let _ = pipeline::run(&req_701).unwrap();
+    let area_701 = reader::read_area(&out_701, "Box").unwrap();
+    assert_eq!(area_701.file_version, TARGET_FILE_VERSION);
 }

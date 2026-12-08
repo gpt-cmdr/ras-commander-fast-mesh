@@ -128,6 +128,7 @@ impl Mode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Profile {
     Hec701Exact,
+    Hec702Exact,
     Ras2025Exact,
     Hec701Fast,
     Ras2025Fast,
@@ -135,8 +136,9 @@ pub enum Profile {
 }
 
 impl Profile {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Hec701Exact,
+        Self::Hec702Exact,
         Self::Ras2025Exact,
         Self::Hec701Fast,
         Self::Ras2025Fast,
@@ -146,6 +148,7 @@ impl Profile {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Hec701Exact => "hec701-exact",
+            Self::Hec702Exact => "hec702-exact",
             Self::Ras2025Exact => "ras2025-exact",
             Self::Hec701Fast => "hec701-fast",
             Self::Ras2025Fast => "ras2025-fast",
@@ -156,6 +159,7 @@ impl Profile {
     pub fn label(self) -> &'static str {
         match self {
             Self::Hec701Exact => "Official equivalent: HEC-RAS 7.0.1",
+            Self::Hec702Exact => "Official equivalent: HEC-RAS 7.0.2",
             Self::Ras2025Exact => "Official equivalent: RAS2025 (build 0.1.0.5048)",
             Self::Hec701Fast => "Fast, 7.0.1 type (not official-equivalent)",
             Self::Ras2025Fast => "Fast, RAS2025 type (not official-equivalent)",
@@ -165,13 +169,29 @@ impl Profile {
 
     pub fn mode(self) -> Mode {
         match self {
-            Self::Hec701Exact | Self::Hec701Fast | Self::Rascmdr7x => Mode::Legacy701,
+            Self::Hec701Exact | Self::Hec702Exact | Self::Hec701Fast | Self::Rascmdr7x => {
+                Mode::Legacy701
+            }
             Self::Ras2025Exact | Self::Ras2025Fast => Mode::FaceCentric,
         }
     }
 
+    pub fn is_hec_legacy_exact(self) -> bool {
+        matches!(self, Self::Hec701Exact | Self::Hec702Exact)
+    }
+
+    pub fn target_file_version(self) -> &'static str {
+        match self {
+            Self::Hec702Exact => crate::export::TARGET_FILE_VERSION_702,
+            _ => crate::export::TARGET_FILE_VERSION,
+        }
+    }
+
     pub fn official_equivalent(self) -> bool {
-        matches!(self, Self::Hec701Exact | Self::Ras2025Exact)
+        matches!(
+            self,
+            Self::Hec701Exact | Self::Hec702Exact | Self::Ras2025Exact
+        )
     }
 
     pub fn available(self) -> bool {
@@ -207,6 +227,9 @@ pub enum Output {
     ProjectCopy(PathBuf),
     /// Write the geometry text and HDF to these new paths.
     Paths { geom: PathBuf, hdf: PathBuf },
+    /// Write only the standalone mesh HDF (no `.g##` text copy) for downstream
+    /// cold-chain geometry compilation.
+    HdfOnly { hdf: PathBuf },
     /// Mesh and validate only; write nothing.
     DryRun,
 }
@@ -265,9 +288,16 @@ pub struct MeshRequest {
     /// itself treats `None` as US Customary.
     pub units: Option<Units>,
     pub output: Output,
-    /// Replace existing output files (`Output::Paths` only).
+    /// Replace existing output files (`Output::Paths` and `Output::HdfOnly`).
     pub overwrite: bool,
     pub manifest: Option<PathBuf>,
+    /// Optional explicit DSS timestamp (`ddMmmyyyy HH:MM:SS`) written to each
+    /// area's HDF `Data Date` (and `.g##` `PointsPerimeterTime` when writing
+    /// geometry text). When `None`, stored seeds default to the area's
+    /// `Storage Area 2D PointsPerimeterTime` (preserving `ExistsAndIsCurrent`),
+    /// and generated/repaired meshes stamp a fresh UTC DSS timestamp into both
+    /// the `.g##` text and HDF.
+    pub data_date: Option<String>,
     /// The command line, recorded in the manifest.
     pub command: Vec<String>,
 }
@@ -295,6 +325,7 @@ impl MeshRequest {
             output,
             overwrite: false,
             manifest: None,
+            data_date: None,
             command: Vec::new(),
         }
     }
@@ -308,7 +339,7 @@ impl MeshRequest {
     fn incompatible_controls(&self) -> Vec<(&'static str, &'static str)> {
         let mut controls = Vec::new();
         match self.resolved_profile() {
-            Profile::Hec701Exact => {
+            Profile::Hec701Exact | Profile::Hec702Exact => {
                 if self.seed_rules == seeds::SeedRules::V6Fit {
                     controls.push(("--seed-rules v6fit", "non-hec-seed-rules"));
                 }
@@ -627,7 +658,7 @@ pub const HEC701_ACCEPTS_FACE_CROSSINGS: &str = concat!(
 /// Validator findings a profile's reference accepts (kept as warnings, listed
 /// under the manifest's `validation.accepted`).
 pub(crate) fn apply_profile_rules(v: &mut validate::Report, profile: Profile) {
-    if profile == Profile::Hec701Exact {
+    if profile.is_hec_legacy_exact() {
         v.accept("face_crossing", HEC701_ACCEPTS_FACE_CROSSINGS);
     }
 }
@@ -688,7 +719,10 @@ fn text_flag(a: &TextArea, key: &str) -> bool {
 pub fn area_settings_from_text(a: &TextArea) -> AreaSettings {
     let d = AreaSettings::default();
     let pg = a.point_generation.clone().unwrap_or_default();
-    let opt = |v: Option<f64>| v.filter(|x| x.is_finite()).map_or(f32::NAN, |x| x as f32);
+    let opt = |v: Option<f64>| {
+        v.filter(|x| x.is_finite())
+            .map_or(crate::export::HEC_F32_NAN, |x| x as f32)
+    };
     let dx = opt(pg.spacing_dx.filter(|x| *x > 0.0));
     let dy = pg
         .spacing_dy
@@ -819,7 +853,7 @@ fn legacy_area(
     req: &MeshRequest,
     src: &lines::SourceFeatures,
 ) -> Result<MeshedArea, PipelineError> {
-    if req.resolved_profile() != Profile::Hec701Exact {
+    if !req.resolved_profile().is_hec_legacy_exact() {
         return legacy_area_inner(g, a, req, src);
     }
     let (result, arithmetic) = legacy::netpow::capture_run(|| legacy_area_inner(g, a, req, src));
@@ -1027,11 +1061,34 @@ fn legacy_area_inner(
     // cell centres are those seeds through HEC's TIN translation and back,
     // which can differ in the last bits.
     let export_perimeter = perimeter.clone();
+
     // Repair escalation is the only post-computation ratio change; its final
     // authored value goes through the same single effective-ratio function.
     let final_effective_ratio = new_ratio.map_or(effective_ratio, |r| {
         crate::settings::effective_min_face_length_ratio(r)
     });
+
+    let stored_ppt = a
+        .keys
+        .get("Storage Area 2D PointsPerimeterTime")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let (data_date, points_perimeter_time) = match &req.data_date {
+        Some(explicit) => (explicit.clone(), Some(explicit.clone())),
+        None if req.seeds == SeedSource::Stored && !perimeter_changed => match stored_ppt {
+            Some(ppt) => (ppt, None),
+            None => {
+                let now = dss_now();
+                (now.clone(), Some(now))
+            }
+        },
+        None => {
+            let now = dss_now();
+            (now.clone(), Some(now))
+        }
+    };
+
     let export = AreaExport {
         name: name.clone(),
         mesh: topology,
@@ -1040,7 +1097,7 @@ fn legacy_area_inner(
         settings: attr,
         effective_min_face_length_ratio: Some(final_effective_ratio),
         locked: req.lock,
-        data_date: dss_now(),
+        data_date,
         layout: mesh.layout,
     };
     export.validate()?;
@@ -1060,13 +1117,14 @@ fn legacy_area_inner(
             }),
             locked: req.lock,
             min_face_length_ratio: new_ratio,
+            points_perimeter_time,
         },
         validation,
         tables: tables.map(Arc::new),
         info,
         equivalence_reasons: {
             let mut r = Vec::new();
-            if req.resolved_profile() == Profile::Hec701Exact {
+            if req.resolved_profile().is_hec_legacy_exact() {
                 if !mesh.stats.hec.hec_numbering {
                     r.push("hec-numbering-fallback");
                 }
@@ -1278,6 +1336,7 @@ fn face_centric_area(
             });
         }
         let export_perimeter = perimeter.clone();
+        let fc_date = req.data_date.clone().unwrap_or_else(dss_now);
         let export = AreaExport {
             name: pname.clone(),
             mesh: part.topology,
@@ -1286,7 +1345,7 @@ fn face_centric_area(
             settings: attr,
             effective_min_face_length_ratio: None,
             locked: req.lock,
-            data_date: dss_now(),
+            data_date: fc_date.clone(),
             layout: None,
         };
         export.validate()?;
@@ -1306,6 +1365,7 @@ fn face_centric_area(
                 perimeter: Some(text_perimeter),
                 locked: req.lock,
                 min_face_length_ratio: None,
+                points_perimeter_time: Some(fc_date),
             },
             validation,
             tables: tables.map(Arc::new),
@@ -1992,14 +2052,14 @@ pub(crate) fn manifest_for_areas(
             area.equivalence_reasons
                 .contains(&"derived-7x-conceptual-input")
         });
-        if req.resolved_profile() == Profile::Hec701Exact || derived {
+        if req.resolved_profile().is_hec_legacy_exact() || derived {
             if src.source_skipped(source_hdf) {
                 reasons.push("source-hdf-skipped");
-            } else if source_hdf.is_none() && req.resolved_profile() == Profile::Hec701Exact {
+            } else if source_hdf.is_none() && req.resolved_profile().is_hec_legacy_exact() {
                 manifest["equivalence_input_scope"] = json!("geometry-text-only");
             }
         }
-        if req.resolved_profile() == Profile::Hec701Exact
+        if req.resolved_profile().is_hec_legacy_exact()
             && areas
                 .iter()
                 .any(|area| area.info["repair"]["complete"] == false)
@@ -2067,9 +2127,16 @@ pub fn manifest_base(req: &MeshRequest) -> Value {
         },
         "target": "HEC-RAS 7.x geometry (7.0.1 layout)",
     });
-    if req.resolved_profile() == Profile::Hec701Exact && req.repair.is_some() {
+    if req.resolved_profile().is_hec_legacy_exact() && req.repair.is_some() {
         manifest["input_modified_by"] = json!("ras-commander-repair");
-        manifest["label"] = json!("HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs");
+        let ver = if req.resolved_profile() == Profile::Hec702Exact {
+            "7.0.2"
+        } else {
+            "7.0.1"
+        };
+        manifest["label"] = json!(format!(
+            "HEC-RAS {ver} equivalent from RAS Commander-repaired inputs"
+        ));
     }
     apply_equivalence_reasons(&mut manifest, &req.equivalence_reasons());
     manifest

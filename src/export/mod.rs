@@ -49,8 +49,16 @@ impl std::fmt::Display for SkippedFeature {
 
 /// Root `File Type` that HEC-RAS 7.0.1 writes, also in geometry `.g##.hdf` files.
 pub const FILE_TYPE: &str = "HEC-RAS Results";
-/// Root `File Version` of the targeted HEC-RAS release (format target, not provenance).
+/// Root `File Version` of the targeted HEC-RAS 7.0.1 release (format target, not provenance).
 pub const TARGET_FILE_VERSION: &str = "HEC-RAS 7.0.1 June 2026";
+
+/// Root `File Version` of the targeted HEC-RAS 7.0.2 release (format target, not provenance).
+pub const TARGET_FILE_VERSION_702: &str = "HEC-RAS 7.0.2 October 2026";
+
+/// Quiet NaN bit pattern written by .NET (`Single.NaN`, `0xFFC0_0000`) for unset
+/// `f32` fields (`Shift dx`, `Shift dy`, `Spacing dx`, `Spacing dy`) in the
+/// packed 71-byte `Geometry/2D Flow Areas/Attributes` row.
+pub const HEC_F32_NAN: f32 = f32::from_bits(0xFFC0_0000);
 /// Root attribute naming this writer, so files are never mistaken for HEC-RAS output.
 pub const WRITER_ATTR: &str = "ras-commander-fast-mesh Writer";
 pub const WRITER_ID: &str = concat!("ras-commander-fast-mesh ", env!("CARGO_PKG_VERSION"));
@@ -357,10 +365,10 @@ impl Default for AreaSettings {
             face_conv_ratio: 0.02,
             laminar_depth: 0.2,
             min_face_length_ratio: 0.05,
-            spacing_dx: f32::NAN,
-            spacing_dy: f32::NAN,
-            shift_dx: f32::NAN,
-            shift_dy: f32::NAN,
+            spacing_dx: HEC_F32_NAN,
+            spacing_dy: HEC_F32_NAN,
+            shift_dx: HEC_F32_NAN,
+            shift_dy: HEC_F32_NAN,
         }
     }
 }
@@ -370,7 +378,7 @@ impl AreaSettings {
     pub fn from_fixture(a: &crate::fixture::AreaAttributes) -> Self {
         let d = Self::default();
         let f = |v: Option<f64>, dflt: f32| v.map_or(dflt, |x| x as f32);
-        let nan = |v: Option<f64>| v.map_or(f32::NAN, |x| x as f32);
+        let nan = |v: Option<f64>| v.map_or(HEC_F32_NAN, |x| x as f32);
         Self {
             mann: f(a.mann, d.mann),
             cell_vol_tol: f(a.cell_vol_tol, d.cell_vol_tol),
@@ -882,5 +890,17 @@ mod tests {
                 .unwrap()
                 .contains("2D Locked=-1\r\n")
         );
+    }
+
+    #[test]
+    fn hec_f32_nan_matches_dotnet_negative_qnan() {
+        assert_eq!(HEC_F32_NAN.to_bits(), 0xFFC0_0000);
+        let d = AreaSettings::default();
+        assert_eq!(d.shift_dx.to_bits(), 0xFFC0_0000);
+        assert_eq!(d.shift_dy.to_bits(), 0xFFC0_0000);
+        assert_eq!(d.spacing_dx.to_bits(), 0xFFC0_0000);
+        assert_eq!(d.spacing_dy.to_bits(), 0xFFC0_0000);
+        assert_eq!(TARGET_FILE_VERSION, "HEC-RAS 7.0.1 June 2026");
+        assert_eq!(TARGET_FILE_VERSION_702, "HEC-RAS 7.0.2 October 2026");
     }
 }
