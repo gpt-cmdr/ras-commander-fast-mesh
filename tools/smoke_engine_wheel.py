@@ -35,6 +35,7 @@ HEC_EXACT = ("hec701-exact", "Official equivalent: HEC-RAS 7.0.1", True)
 HEC702_EXACT = ("hec702-exact", "Official equivalent: HEC-RAS 7.0.2", True)
 RAS2025_EXACT = ("ras2025-exact", "Official equivalent: RAS2025 (build 0.1.0.5048)", True)
 REPAIR_LABEL = "HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs"
+RASCMDR_7X_LABEL = "RAS2025-type mesh for HEC-RAS 7.x, not an official equivalent"
 REPAIR_OPTIONS = (
     ("--repair",),
     ("--repair-max-iterations", "8"),
@@ -324,7 +325,14 @@ def check_profile_options(
                             "--profile", HEC702_EXACT[0]).stdout)
     assert profile_tuple(dry702) == HEC702_EXACT, dry702
     assert profiles["ras2025-fast"]["available"] is False, profiles
-    assert profiles["rascmdr-7x"]["available"] is False, profiles
+    rascmdr = profiles["rascmdr-7x"]
+    assert rascmdr["available"] is True and rascmdr["default_for_mode"] is False, rascmdr
+    assert rascmdr["mode"] == "face_centric", rascmdr
+    assert rascmdr["label"] == RASCMDR_7X_LABEL and rascmdr["official_equivalent"] is False, rascmdr
+    # rascmdr-7x reads mesh tags from a 7.x geometry, so face-centric refuses it.
+    dump = root / "standalone-rascmdr-7x.json"
+    check_usage_error(exe, dump, "face-centric", str(conceptual_path), "--profile", "rascmdr-7x",
+                      "--dump", str(dump), expected="use mesh <geometry.g##> --profile rascmdr-7x")
     for name, profile in profiles.items():
         if profile["available"]:
             continue
