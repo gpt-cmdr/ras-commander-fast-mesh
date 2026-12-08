@@ -49,8 +49,16 @@ impl std::fmt::Display for SkippedFeature {
 
 /// Root `File Type` that HEC-RAS 7.0.1 writes, also in geometry `.g##.hdf` files.
 pub const FILE_TYPE: &str = "HEC-RAS Results";
-/// Root `File Version` of the targeted HEC-RAS release (format target, not provenance).
+/// Root `File Version` of the targeted HEC-RAS 7.0.1 release (format target, not provenance).
 pub const TARGET_FILE_VERSION: &str = "HEC-RAS 7.0.1 June 2026";
+
+/// Root `File Version` of the targeted HEC-RAS 7.0.2 release (format target, not provenance).
+pub const TARGET_FILE_VERSION_702: &str = "HEC-RAS 7.0.2 October 2026";
+
+/// Quiet NaN bit pattern written by .NET (`Single.NaN`, `0xFFC0_0000`) for unset
+/// `f32` fields (`Shift dx`, `Shift dy`, `Spacing dx`, `Spacing dy`) in the
+/// packed 71-byte `Geometry/2D Flow Areas/Attributes` row.
+pub const HEC_F32_NAN: f32 = f32::from_bits(0xFFC0_0000);
 /// Root attribute naming this writer, so files are never mistaken for HEC-RAS output.
 pub const WRITER_ATTR: &str = "ras-commander-fast-mesh Writer";
 pub const WRITER_ID: &str = concat!("ras-commander-fast-mesh ", env!("CARGO_PKG_VERSION"));
@@ -357,10 +365,10 @@ impl Default for AreaSettings {
             face_conv_ratio: 0.02,
             laminar_depth: 0.2,
             min_face_length_ratio: 0.05,
-            spacing_dx: f32::NAN,
-            spacing_dy: f32::NAN,
-            shift_dx: f32::NAN,
-            shift_dy: f32::NAN,
+            spacing_dx: HEC_F32_NAN,
+            spacing_dy: HEC_F32_NAN,
+            shift_dx: HEC_F32_NAN,
+            shift_dy: HEC_F32_NAN,
         }
     }
 }
@@ -370,7 +378,7 @@ impl AreaSettings {
     pub fn from_fixture(a: &crate::fixture::AreaAttributes) -> Self {
         let d = Self::default();
         let f = |v: Option<f64>, dflt: f32| v.map_or(dflt, |x| x as f32);
-        let nan = |v: Option<f64>| v.map_or(f32::NAN, |x| x as f32);
+        let nan = |v: Option<f64>| v.map_or(HEC_F32_NAN, |x| x as f32);
         Self {
             mann: f(a.mann, d.mann),
             cell_vol_tol: f(a.cell_vol_tol, d.cell_vol_tol),
@@ -705,6 +713,45 @@ pub fn dss_datetime(unix_seconds: i64) -> String {
     )
 }
 
+/// Whether an area `Data Date` holds a complete DSS date-time stamp
+/// (`ddMmmyyyy HH:MM:SS` with a case-insensitive English month abbreviation,
+/// a day of the month, and each clock component in range).
+///
+/// HEC-RAS's `DSSDate.ParseExact("ddMMMyyyy HH:mm:ss", InvariantCulture)`:
+/// exactly 18 characters with a space at index 9. Older files use an
+/// all-caps month (`27MAR2025`), and a day past the month's last day throws.
+pub fn valid_data_date(value: Option<&str>) -> bool {
+    let Some(v) = value else { return false };
+    if v.len() != 18 || !v.is_ascii() {
+        return false;
+    }
+    let b = v.as_bytes();
+    if b[9] != b' ' || b[12] != b':' || b[15] != b':' {
+        return false;
+    }
+    let num = |range: std::ops::Range<usize>| -> Option<u32> {
+        b[range.clone()].iter().all(u8::is_ascii_digit).then(|| {
+            b[range]
+                .iter()
+                .fold(0u32, |a, c| a * 10 + u32::from(c - b'0'))
+        })
+    };
+    let (Some(day), Some(year), Some(hh), Some(mm), Some(ss)) =
+        (num(0..2), num(5..9), num(10..12), num(13..15), num(16..18))
+    else {
+        return false;
+    };
+    let mon = v[2..5].to_ascii_lowercase();
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let last = match mon.as_str() {
+        "jan" | "mar" | "may" | "jul" | "aug" | "oct" | "dec" => 31,
+        "apr" | "jun" | "sep" | "nov" => 30,
+        "feb" => 28 + u32::from(leap),
+        _ => return false,
+    };
+    year > 0 && (1..=last).contains(&day) && hh <= 23 && mm <= 59 && ss <= 59
+}
+
 /// Current UTC time as a DSS date-time.
 pub fn dss_now() -> String {
     let s = std::time::SystemTime::now()
@@ -882,5 +929,17 @@ mod tests {
                 .unwrap()
                 .contains("2D Locked=-1\r\n")
         );
+    }
+
+    #[test]
+    fn hec_f32_nan_matches_dotnet_negative_qnan() {
+        assert_eq!(HEC_F32_NAN.to_bits(), 0xFFC0_0000);
+        let d = AreaSettings::default();
+        assert_eq!(d.shift_dx.to_bits(), 0xFFC0_0000);
+        assert_eq!(d.shift_dy.to_bits(), 0xFFC0_0000);
+        assert_eq!(d.spacing_dx.to_bits(), 0xFFC0_0000);
+        assert_eq!(d.spacing_dy.to_bits(), 0xFFC0_0000);
+        assert_eq!(TARGET_FILE_VERSION, "HEC-RAS 7.0.1 June 2026");
+        assert_eq!(TARGET_FILE_VERSION_702, "HEC-RAS 7.0.2 October 2026");
     }
 }

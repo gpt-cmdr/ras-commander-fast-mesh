@@ -180,6 +180,10 @@ pub struct AreaTextEdit {
     /// New `2D Face Min Length Ratio=` (repair ratio escalation), or `None`
     /// to keep the key as it is.
     pub min_face_length_ratio: Option<f64>,
+    /// New `Storage Area 2D PointsPerimeterTime=` so HEC-RAS's
+    /// `ExistsAndIsCurrent` check matches the HDF `Data Date`, or `None` to
+    /// keep the key as it is.
+    pub points_perimeter_time: Option<String>,
     /// A new area (a further part of a split mesh): its block is a copy of
     /// this area's block, renamed, inserted after the block of `insert_after`.
     pub clone_of: Option<String>,
@@ -683,6 +687,9 @@ pub fn apply(text: &str, edits: &[AreaTextEdit]) -> Result<String, PipelineError
         if let Some(r) = e.min_face_length_ratio {
             set_key(&mut body, "2D Face Min Length Ratio", &format!("{r}"), nl);
         }
+        if let Some(ts) = &e.points_perimeter_time {
+            set_key(&mut body, "Storage Area 2D PointsPerimeterTime", ts, nl);
+        }
         // `set_locked_in_geometry_text` uses the same area-block end except it
         // does not stop at `BC Line Name=` / `LCMann Region Time=`. In the
         // universal case where the next line is not one of those two, apply
@@ -772,6 +779,7 @@ pub fn verify_parsed(
         "Storage Area 2D Points",
         "Storage Area Surface Line",
         "2D Face Min Length Ratio",
+        "Storage Area 2D PointsPerimeterTime",
     ];
     for y in &b.areas {
         let edit = edits.iter().find(|e| e.area == y.name);
@@ -836,6 +844,22 @@ pub fn verify_parsed(
             None if ratio(x) != ratio(y) => {
                 return fail(format!(
                     "area {:?}: 2D Face Min Length Ratio changed",
+                    x.name
+                ));
+            }
+            _ => {}
+        }
+        let ppt = |t: &gtext::TextArea| t.keys.get("Storage Area 2D PointsPerimeterTime").cloned();
+        match &e.points_perimeter_time {
+            Some(ts) if ppt(y).as_deref().map(str::trim) != Some(ts.trim()) => {
+                return fail(format!(
+                    "area {:?}: Storage Area 2D PointsPerimeterTime not {ts:?}",
+                    x.name
+                ));
+            }
+            None if ppt(x) != ppt(y) => {
+                return fail(format!(
+                    "area {:?}: Storage Area 2D PointsPerimeterTime changed",
                     x.name
                 ));
             }
@@ -928,6 +952,7 @@ mod tests {
             ]),
             locked: true,
             min_face_length_ratio: None,
+            points_perimeter_time: None,
             clone_of: None,
             insert_after: None,
             create: Some(NewArea {
@@ -961,6 +986,7 @@ mod tests {
             perimeter: None,
             locked: true,
             min_face_length_ratio: Some(0.1),
+            points_perimeter_time: None,
         };
         let out = apply(G, std::slice::from_ref(&e)).unwrap();
         assert!(out.contains("2D Face Min Length Ratio=0.1\r\n"), "{out}");
@@ -970,6 +996,7 @@ mod tests {
             &out,
             &[AreaTextEdit {
                 min_face_length_ratio: Some(0.15),
+                points_perimeter_time: None,
                 ..e.clone()
             }],
         )
@@ -979,6 +1006,7 @@ mod tests {
         // Without a new ratio, a changed key fails verification.
         let keep = AreaTextEdit {
             min_face_length_ratio: None,
+            points_perimeter_time: None,
             ..e
         };
         assert!(verify(G, &out, &[keep]).is_err());
@@ -1018,6 +1046,7 @@ mod tests {
             perimeter: None,
             locked: true,
             min_face_length_ratio: None,
+            points_perimeter_time: None,
         };
         let out = apply(G, std::slice::from_ref(&e)).unwrap();
         verify(G, &out, std::slice::from_ref(&e)).unwrap();
@@ -1049,6 +1078,7 @@ mod tests {
             perimeter: Some(per.clone()),
             locked: true,
             min_face_length_ratio: None,
+            points_perimeter_time: None,
         };
         let second = AreaTextEdit {
             clone_of: Some("A1".into()),
@@ -1059,6 +1089,7 @@ mod tests {
             perimeter: Some(per.iter().map(|p| [p[0] + 6.0, p[1]]).collect()),
             locked: true,
             min_face_length_ratio: None,
+            points_perimeter_time: None,
         };
         let edits = [first, second];
         let out = apply(G, &edits).unwrap();
@@ -1097,6 +1128,7 @@ mod tests {
             perimeter: Some(per.clone()),
             locked: true,
             min_face_length_ratio: None,
+            points_perimeter_time: None,
         };
         let out = apply(&text, std::slice::from_ref(&e)).unwrap();
         verify(&text, &out, std::slice::from_ref(&e)).unwrap();
@@ -1120,6 +1152,7 @@ mod tests {
             perimeter: None,
             locked: true,
             min_face_length_ratio: None,
+            points_perimeter_time: None,
         };
         let out = apply(G, std::slice::from_ref(&e)).unwrap();
         let bad = out.replace(
@@ -1168,10 +1201,44 @@ mod tests {
             perimeter: None,
             locked: true,
             min_face_length_ratio: None,
+            points_perimeter_time: None,
         };
         let out1 = crate::par::with_threads(1, || apply(G, std::slice::from_ref(&edit))).unwrap();
         let out8 = crate::par::with_threads(8, || apply(G, std::slice::from_ref(&edit))).unwrap();
         assert_eq!(out1, out8);
         crate::par::with_threads(8, || verify(G, &out8, std::slice::from_ref(&edit))).unwrap();
+    }
+
+    #[test]
+    fn points_perimeter_time_is_set_and_verified() {
+        let e = AreaTextEdit {
+            clone_of: None,
+            insert_after: None,
+            create: None,
+            area: "A1".into(),
+            seeds: vec![[1.0, 1.0]],
+            perimeter: None,
+            locked: false,
+            min_face_length_ratio: None,
+            points_perimeter_time: Some("07Dec2026 15:00:00".into()),
+        };
+        let out = apply(G, std::slice::from_ref(&e)).unwrap();
+        assert!(out.contains("Storage Area 2D PointsPerimeterTime=07Dec2026 15:00:00"));
+        verify(G, &out, &[e]).unwrap();
+
+        // Area B has no PointsPerimeterTime in G; setting it inserts the key cleanly.
+        let eb = AreaTextEdit {
+            clone_of: None,
+            insert_after: None,
+            create: None,
+            area: "B".into(),
+            seeds: vec![[0.5, 0.5]],
+            perimeter: None,
+            locked: false,
+            min_face_length_ratio: None,
+            points_perimeter_time: Some("07Dec2026 15:00:01".into()),
+        };
+        let out_b = apply(G, std::slice::from_ref(&eb)).unwrap();
+        verify(G, &out_b, &[eb]).unwrap();
     }
 }

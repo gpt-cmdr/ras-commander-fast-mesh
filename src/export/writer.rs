@@ -32,6 +32,8 @@ pub struct StandaloneOptions {
     pub projection: Option<String>,
     /// Replace an existing destination (otherwise it is an error).
     pub overwrite: bool,
+    /// Optional root `File Version` override (defaults to [`TARGET_FILE_VERSION`]).
+    pub file_version: Option<String>,
 }
 
 /// What was written, for reports.
@@ -467,7 +469,10 @@ pub(crate) fn write_standalone_with_tables(
         |tmp| {
             let f = File::create_new(tmp)?;
             f.attr_str("File Type", FILE_TYPE)?;
-            f.attr_str("File Version", TARGET_FILE_VERSION)?;
+            f.attr_str(
+                "File Version",
+                opts.file_version.as_deref().unwrap_or(TARGET_FILE_VERSION),
+            )?;
             if let Some(wkt) = &opts.projection {
                 f.attr_str("Projection", wkt)?;
             }

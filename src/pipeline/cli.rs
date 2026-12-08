@@ -7,16 +7,18 @@ use std::path::PathBuf;
 
 pub const USAGE: &str =
     "  ras-commander-fast-mesh mesh <geometry.g##> (--out-dir <new project dir> |
-      --out-geom <file.g##> [--out-hdf <file.g##.hdf>] [--manifest <file.json>] | --dry-run)
-      [--profile hec701-exact|ras2025-exact|hec701-fast|ras2025-fast|rascmdr-7x]
-      [--area <name>]... [--mode legacy_701|face_centric] [--conceptual [<area>=]<input.json>]...
+      --out-geom <file.g##> [--out-hdf <file.g##.hdf>] [--manifest <file.json>] |
+      --out-hdf <file.mesh.hdf> [--manifest <file.json>] | --dry-run)
+      [--profile hec701-exact|hec702-exact|ras2025-exact|hec701-fast|ras2025-fast|rascmdr-7x]
+      [--area <name>]... [--mode legacy_701|legacy_702|face_centric] [--conceptual [<area>=]<input.json>]...
       [--region-type triangle_paver] [--create-area]
       [--seeds generated|stored] [--seed-rules ras701|v6fit] [--no-enforce-breaklines]
       [--numbering rasexe|rasmapper] [--source-hdf <g##.hdf>]
-      [--hdf auto|replace|standalone] [--si | --us] [--no-lock] [--force] [--overwrite]
+      [--hdf auto|replace|standalone] [--data-date <ddMmmyyyy HH:MM:SS>] [--si | --us]
+      [--no-lock] [--force] [--overwrite]
       [--repair [--repair-max-iterations <n>] [--repair-seed-budget <n>]
        [--repair-midpoint-rounds <n>] [--repair-polygon-budget <n>]]
-      available: hec701-exact (default with legacy_701), ras2025-exact (default with face_centric).
+      available: hec701-exact (default with legacy_701), hec702-exact (default with legacy_702), ras2025-exact (default with face_centric).
       planned: hec701-fast, ras2025-fast, rascmdr-7x. See docs/profiles.md for equivalence controls.
       mesh 2D flow areas of a HEC-RAS geometry (default: every 2D area) and write a NEW
       project copy (--out-dir) or new geometry text + HDF files; inputs are never modified.
@@ -75,6 +77,7 @@ fn parse(path: &str, rest: &[String], command: Vec<String>) -> Result<MeshReques
         (None, None, None, false, false);
     let mut seed_rules_given = false;
     let mut mode_given = false;
+    let mut mode_is_702_alias = false;
     let mut numbering_given = false;
     let mut it = rest.iter();
     while let Some(flag) = it.next() {
@@ -95,12 +98,17 @@ fn parse(path: &str, rest: &[String], command: Vec<String>) -> Result<MeshReques
             }
             "--mode" => {
                 mode_given = true;
+                mode_is_702_alias = false;
                 req.mode = match val()?.as_str() {
                     "legacy_701" | "legacy" => Mode::Legacy701,
+                    "legacy_702" => {
+                        mode_is_702_alias = true;
+                        Mode::Legacy701
+                    }
                     "face_centric" => Mode::FaceCentric,
                     other => {
                         return Err(format!(
-                            "--mode must be legacy_701 or face_centric, not {other:?}"
+                            "--mode must be legacy_701, legacy_702, or face_centric, not {other:?}"
                         ));
                     }
                 }
@@ -207,6 +215,14 @@ fn parse(path: &str, rest: &[String], command: Vec<String>) -> Result<MeshReques
                     _ => r.max_midpoint_rounds = n,
                 }
             }
+            "--data-date" => {
+                let d = val()?;
+                let d = d.trim();
+                if d.is_empty() {
+                    return Err("--data-date must not be empty".into());
+                }
+                req.data_date = Some(d.to_string());
+            }
             "--overwrite" => req.overwrite = true,
             other => return Err(format!("unknown option {other:?}\n{USAGE}")),
         }
@@ -219,7 +235,15 @@ fn parse(path: &str, rest: &[String], command: Vec<String>) -> Result<MeshReques
                 profile.mode().as_str()
             ));
         }
+        if mode_is_702_alias && profile != Profile::Hec702Exact {
+            return Err(format!(
+                "--mode legacy_702 conflicts with --profile {}",
+                profile.as_str()
+            ));
+        }
         req.mode = profile.mode();
+    } else if mode_is_702_alias {
+        req.profile = Some(Profile::Hec702Exact);
     }
     if req.mode == Mode::FaceCentric && seeds_given {
         return Err("--seeds applies to --mode legacy_701".into());
@@ -232,11 +256,11 @@ fn parse(path: &str, rest: &[String], command: Vec<String>) -> Result<MeshReques
     }
     // A conceptual input whose "area" part is really a path (for example `C:` drive
     // prefixes never contain '=', but other names might) is resolved in the pipeline.
-    req.output = match (dry, out_dir, out_geom) {
-        (true, None, None) => Output::DryRun,
-        (false, Some(d), None) => {
-            if out_hdf.is_some() || req.manifest.is_some() {
-                return Err("--out-hdf and --manifest go with --out-geom, not --out-dir".into());
+    req.output = match (dry, out_dir, out_geom, out_hdf) {
+        (true, None, None, None) => Output::DryRun,
+        (false, Some(d), None, None) => {
+            if req.manifest.is_some() {
+                return Err("--manifest goes with --out-geom or --out-hdf, not --out-dir".into());
             }
             if req.overwrite {
                 return Err(
@@ -245,17 +269,21 @@ fn parse(path: &str, rest: &[String], command: Vec<String>) -> Result<MeshReques
             }
             Output::ProjectCopy(d)
         }
-        (false, None, Some(g)) => {
-            let hdf = out_hdf.unwrap_or_else(|| {
+        (false, Some(_), None, Some(_)) => {
+            return Err("--out-hdf goes with --out-geom or standalone, not --out-dir".into());
+        }
+        (false, None, Some(g), hdf_opt) => {
+            let hdf = hdf_opt.unwrap_or_else(|| {
                 let mut s = g.as_os_str().to_owned();
                 s.push(".hdf");
                 PathBuf::from(s)
             });
             Output::Paths { geom: g, hdf }
         }
+        (false, None, None, Some(hdf)) => Output::HdfOnly { hdf },
         _ => {
             return Err(format!(
-                "give exactly one of --out-dir, --out-geom or --dry-run\n{USAGE}"
+                "give exactly one of --out-dir, --out-geom, standalone --out-hdf, or --dry-run\n{USAGE}"
             ));
         }
     };
@@ -529,5 +557,84 @@ mod tests {
         ] {
             assert!(parse("a.g01", &args(bad), vec![]).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn hec702_profile_legacy_702_alias_hdf_only_and_data_date() {
+        let r = parse(
+            "a.g01",
+            &[
+                "--out-hdf".to_string(),
+                "mesh.hdf".to_string(),
+                "--profile".to_string(),
+                "hec702-exact".to_string(),
+                "--seeds".to_string(),
+                "stored".to_string(),
+                "--data-date".to_string(),
+                "01Dec2026 12:00:00".to_string(),
+            ],
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(
+            r.output,
+            Output::HdfOnly {
+                hdf: "mesh.hdf".into()
+            }
+        );
+        assert_eq!(r.resolved_profile(), Profile::Hec702Exact);
+        assert_eq!(r.mode, Mode::Legacy701);
+        assert_eq!(r.seeds, SeedSource::Stored);
+        assert_eq!(r.data_date.as_deref(), Some("01Dec2026 12:00:00"));
+        // Malformed DSS timestamps are rejected at the shared pipeline boundary.
+        for bad_date in [
+            "01Dec2026_12:00:00",
+            "30Feb2026 12:00:00",
+            "01Dec2026 24:00:00",
+            "1Dec2026 12:00:00",
+            "01Foo2026 12:00:00",
+        ] {
+            let err = parse(
+                "a.g01",
+                &[
+                    "--dry-run".to_string(),
+                    "--data-date".to_string(),
+                    bad_date.to_string(),
+                ],
+                vec![],
+            )
+            .unwrap_err();
+            assert!(err.contains("--data-date"), "{bad_date}: {err}");
+        }
+
+        // --mode legacy_702 selects Profile::Hec702Exact on Mode::Legacy701.
+        let r2 = parse("a.g01", &args("--dry-run --mode legacy_702"), vec![]).unwrap();
+        assert_eq!(r2.resolved_profile(), Profile::Hec702Exact);
+        assert_eq!(r2.mode, Mode::Legacy701);
+
+        // Conflicting --mode legacy_702 with --profile hec701-exact is rejected.
+        assert!(
+            parse(
+                "a.g01",
+                &args("--dry-run --mode legacy_702 --profile hec701-exact"),
+                vec![],
+            )
+            .is_err()
+        );
+        // --dry-run cannot combine with --out-hdf.
+        assert!(parse("a.g01", &args("--dry-run --out-hdf m.hdf"), vec![]).is_err());
+        // Empty --data-date is rejected.
+        assert!(
+            parse(
+                "a.g01",
+                &[
+                    "--dry-run".to_string(),
+                    "--data-date".to_string(),
+                    "   ".to_string(),
+                ],
+                vec![],
+            )
+            .is_err()
+        );
     }
 }

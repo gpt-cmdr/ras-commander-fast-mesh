@@ -788,10 +788,10 @@ pub fn read_shared_tables(source: &Path) -> Result<SharedTables, ExportError> {
             face_conv_ratio: g("Face Conv Ratio", d.face_conv_ratio),
             laminar_depth: g("Laminar Depth", d.laminar_depth),
             min_face_length_ratio: g("Min Face Length Ratio", d.min_face_length_ratio),
-            spacing_dx: g("Spacing dx", f32::NAN),
-            spacing_dy: g("Spacing dy", f32::NAN),
-            shift_dx: g("Shift dx", f32::NAN),
-            shift_dy: g("Shift dy", f32::NAN),
+            spacing_dx: g("Spacing dx", super::HEC_F32_NAN),
+            spacing_dy: g("Spacing dy", super::HEC_F32_NAN),
+            shift_dx: g("Shift dx", super::HEC_F32_NAN),
+            shift_dy: g("Shift dy", super::HEC_F32_NAN),
         };
         rows.push(AttributesRow {
             locked: g("Locked", 0.0) != 0.0,
@@ -991,6 +991,7 @@ const QUALIFIED_SOURCE_FILE_VERSIONS: &[&str] = &[
     "HEC-RAS 6.6 September 2024",
     "HEC-RAS 6.7 Beta 5 Development",
     super::TARGET_FILE_VERSION,
+    super::TARGET_FILE_VERSION_702,
 ];
 
 #[cfg(feature = "hdf5")]
@@ -1018,51 +1019,7 @@ fn check_source_string(
 /// Validate the calendar and clock in a HEC/DSS timestamp.
 #[cfg(feature = "hdf5")]
 fn valid_data_date(value: &str) -> bool {
-    if value.len() != 18 || !value.is_ascii() {
-        return false;
-    }
-    let bytes = value.as_bytes();
-    if bytes[9] != b' ' || bytes[12] != b':' || bytes[15] != b':' {
-        return false;
-    }
-    let Some(month) = super::MONTHS
-        .iter()
-        .position(|month| month.eq_ignore_ascii_case(&value[2..5]))
-    else {
-        return false;
-    };
-    let parse = |start, end| {
-        let part: &str = &value[start..end];
-        part.bytes()
-            .all(|byte| byte.is_ascii_digit())
-            .then(|| part.parse::<u32>().ok())
-            .flatten()
-    };
-    let (Some(day), Some(year), Some(hour), Some(minute), Some(second)) = (
-        parse(0, 2),
-        parse(5, 9),
-        parse(10, 12),
-        parse(13, 15),
-        parse(16, 18),
-    ) else {
-        return false;
-    };
-    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let days = [
-        31,
-        28 + u32::from(leap),
-        31,
-        30,
-        31,
-        30,
-        31,
-        31,
-        30,
-        31,
-        30,
-        31,
-    ];
-    year > 0 && (1..=days[month]).contains(&day) && hour < 24 && minute < 60 && second < 60
+    super::valid_data_date(Some(value))
 }
 
 // Source geometry metadata policy (also in docs/profiles.md).
