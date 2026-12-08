@@ -2332,7 +2332,10 @@ fn generate_with_parts_inner(
             return Err(LegacyError::ZeroLengthFace { face });
         }
         lap(&mut stats, &mut clock, "topology");
-        let layout = fan_start.map(|fan_start| LayoutHints { fan_start });
+        let layout = fan_start.map(|fan_start| LayoutHints {
+            fan_start,
+            ..Default::default()
+        });
         Ok(LegacyMesh {
             topology,
             stats,

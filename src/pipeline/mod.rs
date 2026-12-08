@@ -662,6 +662,25 @@ pub const HEC701_ACCEPTS_FACE_CROSSINGS: &str = concat!(
     "whose faces cross (LWI Lower Red); reported, not refused"
 );
 
+/// The layout hints a `legacy` mesh is written with. `hec702-exact` evaluates
+/// ghost-cell centers with x87 extended-precision intermediates when HEC's
+/// TIN arithmetic for the area is x87 (32-bit `Ras.exe` meshing in process);
+/// every other case keeps the mesher's hints unchanged (binary64 ghost
+/// centers).
+pub(crate) fn profile_layout(
+    profile: Profile,
+    arithmetic: legacy::mesh_tin::TinArithmetic,
+    layout: Option<crate::table_layout::LayoutHints>,
+) -> Option<crate::table_layout::LayoutHints> {
+    if profile != Profile::Hec702Exact || arithmetic != legacy::mesh_tin::TinArithmetic::X87Extended
+    {
+        return layout;
+    }
+    let mut hints = layout.unwrap_or_default();
+    hints.ghost_center = crate::table_layout::GhostCenterRule::X87Ext64;
+    Some(hints)
+}
+
 /// Validator findings a profile's reference accepts (kept as warnings, listed
 /// under the manifest's `validation.accepted`).
 pub(crate) fn apply_profile_rules(v: &mut validate::Report, profile: Profile) {
@@ -1051,12 +1070,13 @@ fn legacy_area_inner(
         },
     })?;
     let topology = mesh.topology;
+    let layout = profile_layout(
+        req.resolved_profile(),
+        opts.hec_host.tin_arithmetic(seed_points.len()),
+        mesh.layout,
+    );
     let (mut validation, tables) = prof::time("validate", || {
-        validate::validate_with_layout(
-            &topology,
-            mesh.layout.as_ref(),
-            &ValidationOptions::default(),
-        )
+        validate::validate_with_layout(&topology, layout.as_ref(), &ValidationOptions::default())
     });
     apply_profile_rules(&mut validation, req.resolved_profile());
     let mut attr = area_settings_from_text(a);
@@ -1129,7 +1149,7 @@ fn legacy_area_inner(
         effective_min_face_length_ratio: Some(final_effective_ratio),
         locked: req.lock,
         data_date,
-        layout: mesh.layout,
+        layout,
     };
     export.validate()?;
     let hdf_data_date = export.data_date.clone();
@@ -2212,6 +2232,44 @@ mod tests {
     /// DMF4 (Brazos BLE) stores three breaklines with no vertices; the reader
     /// skips them as degenerate. Only those breakline skips are accepted, and
     /// only by `ras2025-exact` (see `source_features`).
+    /// Only `hec702-exact` with an in-process `Ras.exe` mesh (x87 TIN
+    /// arithmetic) evaluates ghost centers with x87; every other case keeps
+    /// the mesher's hints byte for byte.
+    #[test]
+    fn x87_ghost_centers_only_for_hec702_exact_in_process() {
+        use crate::legacy::mesh_tin::TinArithmetic;
+        use crate::table_layout::{GhostCenterRule, LayoutHints};
+        let fans = LayoutHints {
+            fan_start: vec![3, u32::MAX],
+            ..Default::default()
+        };
+        for p in Profile::ALL {
+            for arith in [TinArithmetic::Double, TinArithmetic::X87Extended] {
+                for hints in [None, Some(fans.clone())] {
+                    let got = profile_layout(p, arith, hints.clone());
+                    if p == Profile::Hec702Exact && arith == TinArithmetic::X87Extended {
+                        let got = got.expect("hec702-exact hints");
+                        assert_eq!(got.ghost_center, GhostCenterRule::X87Ext64);
+                        assert_eq!(
+                            got.fan_start,
+                            hints.map(|h| h.fan_start).unwrap_or_default()
+                        );
+                    } else {
+                        assert_eq!(got, hints, "{p:?} {arith:?} keeps the mesher's hints");
+                    }
+                }
+            }
+        }
+        // The host threshold the TIN uses decides the arithmetic.
+        let host = crate::legacy::TargetHost::RasExe;
+        assert_eq!(host.tin_arithmetic(5500), TinArithmetic::X87Extended);
+        assert_eq!(host.tin_arithmetic(5501), TinArithmetic::Double);
+        assert_eq!(
+            crate::legacy::TargetHost::RasMapper.tin_arithmetic(10),
+            TinArithmetic::Double
+        );
+    }
+
     #[test]
     fn only_degenerate_breakline_skips_are_tolerated() {
         let skip = |group: &str, reason: &str| crate::export::SkippedFeature {

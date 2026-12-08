@@ -767,7 +767,10 @@ mod tests {
             .to_vec();
         let mut fan_start = vec![u32::MAX; m.facepoints.len()];
         fan_start[4] = default_row[2][0] as u32;
-        let hints = LayoutHints { fan_start };
+        let hints = LayoutHints {
+            fan_start,
+            ..Default::default()
+        };
         let opts = ValidationOptions::default();
         let (r_plain, t_plain) = validate_with_layout(&m, None, &opts);
         let (r_hint, t_hint) = validate_with_layout(&m, Some(&hints), &opts);
@@ -814,7 +817,10 @@ mod tests {
         }
         let mut bh = vec![u32::MAX; broken.facepoints.len()];
         bh[9] = f_head as u32;
-        let b_hints = LayoutHints { fan_start: bh };
+        let b_hints = LayoutHints {
+            fan_start: bh,
+            ..Default::default()
+        };
         assert!(table_layout::derive_with(&broken, Some(&b_hints)).is_ok());
         assert!(table_layout::derive(&broken).is_err());
         let r_ref = validate(&broken, &opts);

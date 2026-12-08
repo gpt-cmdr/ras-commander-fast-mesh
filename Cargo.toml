@@ -58,6 +58,10 @@ required-features = ["hdf"]
 name = "hdf_fixture_check"
 required-features = ["hdf"]
 
+[[example]]
+name = "ghost_center_diff"
+required-features = ["hdf"]
+
 [profile.release]
 overflow-checks = true
 
