@@ -883,9 +883,11 @@ fn legacy_area_inner(
             ..LegacyOptions::default()
         },
     };
-    if opts.short_face_rel <= 0.0 {
-        opts.short_face_rel = crate::settings::MIN_FACE_LENGTH_RATIO_MIN;
-    }
+    // Single source for the collapse threshold and the written attribute:
+    // compute the effective ratio once from the authored value. An authored
+    // `0.0` is HEC's clamp-to-floor case (exact `0.05_f64`), not an opt-out.
+    let effective_ratio = crate::settings::effective_min_face_length_ratio(opts.short_face_rel);
+    opts.effective_short_face_rel = Some(effective_ratio);
     opts.enforce_breaklines = req.enforce_breaklines;
     opts.hec_host = req.numbering;
     // Resolved once by the caller (`resolve_units`), so unit errors are not
@@ -1025,12 +1027,18 @@ fn legacy_area_inner(
     // cell centres are those seeds through HEC's TIN translation and back,
     // which can differ in the last bits.
     let export_perimeter = perimeter.clone();
+    // Repair escalation is the only post-computation ratio change; its final
+    // authored value goes through the same single effective-ratio function.
+    let final_effective_ratio = new_ratio.map_or(effective_ratio, |r| {
+        crate::settings::effective_min_face_length_ratio(r)
+    });
     let export = AreaExport {
         name: name.clone(),
         mesh: topology,
         perimeter,
         seeds: Some(seed_points.clone()),
         settings: attr,
+        effective_min_face_length_ratio: Some(final_effective_ratio),
         locked: req.lock,
         data_date: dss_now(),
         layout: mesh.layout,
@@ -1276,6 +1284,7 @@ fn face_centric_area(
             perimeter,
             seeds: None,
             settings: attr,
+            effective_min_face_length_ratio: None,
             locked: req.lock,
             data_date: dss_now(),
             layout: None,

@@ -573,6 +573,13 @@ pub struct AreaExport {
     /// Seed points (`Cell Points`); defaults to the real cell centers.
     pub seeds: Option<Vec<Point>>,
     pub settings: AreaSettings,
+    /// The effective `Min Face Length Ratio` the mesh was actually built with
+    /// (`settings::effective_min_face_length_ratio` applied once to the authored
+    /// ratio by the pipeline). Written verbatim as the per-area group attribute;
+    /// `None` derives it from `settings.min_face_length_ratio`. Carried as `f64`
+    /// because the clamped floor (exact `0.05_f64`) is not representable through
+    /// the `f32` settings field.
+    pub effective_min_face_length_ratio: Option<f64>,
     /// Set `Attributes.Locked` so HEC-RAS 7.0.1 keeps this mesh instead of rebuilding it.
     pub locked: bool,
     /// Area group `Data Date` (DSS style, e.g. `20Nov2026 21:41:45`).
@@ -643,6 +650,16 @@ impl AreaExport {
             return Err(ExportError::Input(format!("{n}: non-finite coordinate")));
         }
         Ok(())
+    }
+
+    /// The `Min Face Length Ratio` group attribute value: the carried effective
+    /// ratio verbatim when present, else derived from the authored settings.
+    pub fn effective_ratio(&self) -> f64 {
+        self.effective_min_face_length_ratio.unwrap_or_else(|| {
+            crate::settings::effective_min_face_length_ratio(
+                self.settings.min_face_length_ratio as f64,
+            )
+        })
     }
 
     pub fn seed_points(&self) -> &[Point] {

@@ -1803,6 +1803,7 @@ mod tests {
                 spacing_dy: 10.0,
                 ..AreaSettings::default()
             },
+            effective_min_face_length_ratio: None,
             locked: true,
             data_date: "23Nov2026 00:00:00".into(),
             layout: None,
@@ -1987,6 +1988,7 @@ mod tests {
             perimeter: per,
             seeds: None,
             settings: AreaSettings::default(),
+            effective_min_face_length_ratio: None,
             locked: true,
             data_date: "23Nov2026 00:00:00".into(),
             layout: None,

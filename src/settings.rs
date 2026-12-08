@@ -70,7 +70,7 @@ pub const MIN_FACE_LENGTH_RATIO_MAX: f64 = 0.25;
 /// `(0.05_f32) as f64 = 0.05000000074505806` lies inside `[0.05, 0.25]` and is
 /// preserved verbatim, matching both the short-face collapse threshold and the
 /// per-area `Min Face Length Ratio` HDF attribute written by HEC-RAS 7.0.1 and
-/// 7.0.2.
+/// 7.0.2. The clamp bounds are double literals applied after the widening: a VM154 native diagnostic (2026-12-08, BE g09 with authored `2D Face Min Length Ratio=0`, 7.0.2 rebuild) wrote exact `0.05_f64` (bits `0x3fa999999999999a`), not the widened `0.05000000074505806`.
 pub fn effective_min_face_length_ratio(ratio: f64) -> f64 {
     let widened = (ratio as f32) as f64;
     if !widened.is_finite() || widened < MIN_FACE_LENGTH_RATIO_MIN {

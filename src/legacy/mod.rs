@@ -77,6 +77,14 @@ pub struct LegacyOptions {
     /// (0.0305, 0.0653) without it; see `docs/legacy-mesher.md`. This is the
     /// area's `Min Face Length Ratio` setting: use [`LegacyOptions::from_settings`].
     pub short_face_rel: f64,
+    /// Precomputed effective ratio (`settings::effective_min_face_length_ratio`
+    /// applied once to `short_face_rel` by the pipeline, which also carries the
+    /// same value to the HDF writer). When set, the HEC pipeline consumes it
+    /// verbatim, so an authored `0.0` collapses at the exact `0.05_f64` clamp
+    /// floor instead of disabling collapse. `None` (direct API / CLI override)
+    /// keeps the raw semantics: `0.0` disables, positive values are widened and
+    /// clamped here.
+    pub effective_short_face_rel: Option<f64>,
     /// Magnetize facepoints onto the enforced lines given to
     /// [`generate_with_lines`] (HEC-RAS 7.0.1 rule, [`hec`]). On by default.
     pub enforce_breaklines: bool,
@@ -161,6 +169,7 @@ impl Default for LegacyOptions {
             max_self_intersection_check: 4096,
             perimeter_split_area_frac: 0.2,
             short_face_rel: crate::settings::DEFAULT_MIN_FACE_LENGTH_RATIO,
+            effective_short_face_rel: None,
             enforce_breaklines: true,
             hec_pipeline: true,
             si_units: false,
@@ -946,10 +955,12 @@ fn generate_with_parts_inner(
         (b[2] - b[0]).hypot(b[3] - b[1])
     };
     let filter_tol = (if opts.si_units { 0.03 } else { 0.1_f64 }).min(per_diag * 1e-4);
-    let hec_ratio = if opts.hec_pipeline && opts.short_face_rel > 0.0 {
-        crate::settings::effective_min_face_length_ratio(opts.short_face_rel)
-    } else {
-        0.0
+    let hec_ratio = match (opts.hec_pipeline, opts.effective_short_face_rel) {
+        (true, Some(ratio)) => ratio,
+        (true, None) if opts.short_face_rel > 0.0 => {
+            crate::settings::effective_min_face_length_ratio(opts.short_face_rel)
+        }
+        _ => 0.0,
     };
     lap(&mut stats, &mut clock, "validate");
 

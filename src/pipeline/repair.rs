@@ -555,6 +555,11 @@ fn repair_legacy_inner(
                 let old = ratios[ratio_idx];
                 ratio_idx += 1;
                 dopts.short_face_rel = ratios[ratio_idx];
+                if dopts.effective_short_face_rel.is_some() {
+                    dopts.effective_short_face_rel = Some(
+                        crate::settings::effective_min_face_length_ratio(ratios[ratio_idx]),
+                    );
+                }
                 let tag = format!("Ratio:{}->{}", old, ratios[ratio_idx]);
                 fixes.push(tag.clone());
                 decisions.push(json!({
