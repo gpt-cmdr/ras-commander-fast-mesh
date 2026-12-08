@@ -29,12 +29,13 @@ ws        = " " | tab ;
 ```
 
 - The name is trimmed before parsing. Text outside the tag is the user's label and has no meaning.
-- A bracket group whose first word, which ends at a space, `:` or `]`, is not a kind is part of the
+- A bracket group whose first word, which ends at a space, tab, `:` or `]`, is not a kind is part of the
   label. Examples are `[old]` and `[2019 survey]`. Such groups are recorded as
   `ignored_brackets`, and they are not errors.
 - A bracket group whose first word is a kind must be a well-formed tag. Anything else is a typed
   error, and there is no silent fallback.
 - A name carries at most one tag. Two tags in one name are a `tag-multiple` error.
+- `ch` requires its `:<id>`; `[ch]` without one is a `tag-syntax` error. No other kind takes an id.
 - Lengths are in project units (feet for US Customary, metres for SI), as is every 7.x spacing.
   `rot` is in degrees counter-clockwise. `g` is dimensionless.
 
@@ -64,8 +65,9 @@ region.
 - **Keys on either bank.** The keys of the two tags are merged. Different values for the same key
   are `tag-conflict`. `nt` and `dt` together (even split across the banks) are also
   `tag-conflict`. `dl` defaults per bank: the smaller of the two banks' near spacings.
-- **Orientation.** Banks may be drawn in any direction. The second bank is reversed when its start
-  is closer to the first bank's end than to its start (the sum of the end-to-end distances decides).
+- **Orientation.** Banks may be drawn in any direction. The second bank is reversed when reversing it
+  gives the smaller sum of the two end-arc lengths (start-to-start plus end-to-end, against
+  start-to-end plus end-to-start).
   The corridor ring is bank 1, then bank 2 reversed. If the ring is clockwise, the corners are taken
   in the reverse order. Banks that cross each other are `channel-banks-cross`. Banks closer than
   1% of `dl` end to end are `channel-degenerate`.
@@ -117,7 +119,7 @@ Untagged features keep the v1 mapping
 ([face-centric.md](face-centric.md#from-hec-ras-7x-geometry-no-json)). A breakline is an arc at its
 near spacing. A refinement region is a triangle-paver region of min(dx, dy). The area is a
 triangle-paver region at the area cell size. One difference: v1 merges a line lying within 1% of
-the cell size of another line, or within 25% of the perimeter, into it. A tagged line is never
+the cell size of another line, or within 25% of the cell size of the perimeter, into it. A tagged line is never
 merged away. Lines that would merge into a tagged line merge into it and keep the tagged size.
 
 ## Sidecar: `<geometry>.fastmesh.json`
@@ -184,7 +186,7 @@ feature kind and name, and the offending text.
 
 | Code | When |
 |---|---|
-| `tag-syntax` | unclosed `[`, missing `=`, empty value, bad id characters, nested `[` inside a tag |
+| `tag-syntax` | unclosed `[`, missing `=`, empty value, bad id characters, `[ch]` without an id, nested `[` inside a tag |
 | `tag-unknown-key` | a key the kind does not take, or an id on a kind other than `ch` |
 | `tag-duplicate-key` | a key twice in one tag |
 | `tag-bad-value` | a value outside its domain |
@@ -239,4 +241,5 @@ relied on to match a sidecar. Every punctuation character tried survived, so the
 
 ## Status
 
-v0 specification. Implemented by `rascmdr-7x` (M1). M2 validates tagged meshes in HEC-RAS 7.0.1.
+v0 specification. Implementation by `rascmdr-7x` (M1) follows in the next PR; until it lands,
+the profile is listed but not available. M2 validates tagged meshes in HEC-RAS 7.0.1.
