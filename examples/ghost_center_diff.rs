@@ -14,8 +14,11 @@
 //! rules is printed with the rule the reference sides with and the rule the
 //! host model predicts: x87 when 32-bit `Ras.exe` meshes the area in process
 //! (up to 5500 seeds, `TargetHost::RasExe`), binary64 otherwise. Exit status:
-//! 0 when every disagreement sides with the predicted rule; 2 when any does
-//! not (the hypothesis is contradicted: stop and report); 1 on a read error.
+//! 0 when every disagreement sides with the predicted rule and every stored
+//! center is reproduced by at least one rule; 2 when a disagreement contradicts
+//! the host model (stop and report); 3 when a stored center matches neither
+//! rule (both rules agree with each other but not with the reference);
+//! 1 on a read error, including an unreadable @FILE list.
 
 use ras_commander_fast_mesh::export::reader;
 use ras_commander_fast_mesh::legacy::TargetHost;
@@ -34,6 +37,7 @@ struct Tally {
     disagree_binary64_side: usize,
     disagree_neither: usize,
     contradicting: usize,
+    neither_rule: usize,
 }
 
 impl Tally {
@@ -47,12 +51,13 @@ impl Tally {
         self.disagree_binary64_side += o.disagree_binary64_side;
         self.disagree_neither += o.disagree_neither;
         self.contradicting += o.contradicting;
+        self.neither_rule += o.neither_rule;
     }
 
     fn line(&self) -> String {
         format!(
             "ghosts {} (curved {}) | binary64==ref {} | x87==ref {} | disagree {} \
-             (ref=x87 {}, ref=binary64 {}, neither {}; contradicting the host model {})",
+             (ref=x87 {}, ref=binary64 {}, neither {}; contradicting the host model {}) | matched by neither rule {}",
             self.ghosts,
             self.curved,
             self.binary64_ref,
@@ -61,7 +66,8 @@ impl Tally {
             self.disagree_x87_side,
             self.disagree_binary64_side,
             self.disagree_neither,
-            self.contradicting
+            self.contradicting,
+            self.neither_rule
         )
     }
 }
@@ -74,7 +80,13 @@ fn main() {
     let mut paths: Vec<PathBuf> = Vec::new();
     for a in std::env::args().skip(1) {
         if let Some(list) = a.strip_prefix('@') {
-            let text = std::fs::read_to_string(list).expect("read list file");
+            let text = match std::fs::read_to_string(list) {
+                Ok(text) => text,
+                Err(e) => {
+                    eprintln!("ERROR list file {list}: {e}");
+                    std::process::exit(1);
+                }
+            };
             paths.extend(
                 text.lines()
                     .map(str::trim)
@@ -140,7 +152,19 @@ fn main() {
                 tally.curved += !interior.is_empty() as usize;
                 tally.binary64_ref += d_ok as usize;
                 tally.x87_ref += x_ok as usize;
+                if !d_ok && !x_ok {
+                    tally.neither_rule += 1;
+                }
                 if bits(d) == bits(x) {
+                    if !d_ok {
+                        println!(
+                            "NOMATCH {} [{name}] cell {g} face {fi} interior {}: ref {} both rules {}",
+                            path.display(),
+                            interior.len(),
+                            bits(stored),
+                            bits(d)
+                        );
+                    }
                     continue;
                 }
                 tally.disagree += 1;
@@ -186,6 +210,9 @@ fn main() {
     println!("TOTAL {} files: {}", paths.len(), total.line());
     if total.contradicting > 0 {
         std::process::exit(2);
+    }
+    if total.neither_rule > 0 {
+        std::process::exit(3);
     }
     if read_error {
         std::process::exit(1);
