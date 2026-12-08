@@ -41,6 +41,8 @@ pub mod ras;
 #[cfg(feature = "hdf5")]
 pub mod ras2025_project;
 pub mod structured;
+pub mod tagmap;
+pub mod tags;
 
 use crate::geom::{self, Point};
 use crate::topology::{MeshTopology, TopologyError};

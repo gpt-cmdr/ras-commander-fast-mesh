@@ -11,16 +11,30 @@ they must select the same mesh type.
 | `ras2025-exact` | Official equivalent: RAS2025 (build 0.1.0.5048) | Available |
 | `hec701-fast` | Fast, 7.0.1 type (not official-equivalent) | Planned |
 | `ras2025-fast` | Fast, RAS2025 type (not official-equivalent) | Planned |
-| `rascmdr-7x` | RAS Commander mesher for HEC-RAS 7.x | Planned |
+| `rascmdr-7x` | RAS2025-type mesh for HEC-RAS 7.x, not an official equivalent | Available (`face_centric`) |
 
 The two exact profiles reproduce the respective reference mesher on qualified
 inputs. See the [7.0.1 corpus results](corpus-results.md) and
 [RAS2025 reference coverage](face-centric.md). Selecting a planned profile
 returns a command-line error.
 
+`rascmdr-7x` derives the conceptual mesh from the 7.x geometry and reads
+[mesh tags](mesh-tags.md). Tags are bracketed groups in breakline and
+refinement-region names, plus an optional `<geometry>.fastmesh.json` sidecar
+or `--tags <file>`. With them, channel banks become quad corridors, high
+ground and divides become constant FollowExactly arcs, and refinement regions
+or the area become triangle or Cartesian regions. Its runs always report
+`official_equivalent: false`; the mapping is fast-mesh's own. Without tags it
+derives and meshes the same conceptual mesh as `ras2025-exact`. Every parsed
+tag, inferred arc, junction patch and rejected piece is recorded under
+`areas[].derivation.tags`. `--tags` with any other profile is a usage error.
+The legacy controls that `ras2025-exact` refuses (`--repair`,
+`--no-enforce-breaklines`) are refused here too.
+
 ```text
 ras-commander-fast-mesh mesh model.g01 --profile hec701-exact --out-dir meshed
 ras-commander-fast-mesh mesh model.g01 --profile ras2025-exact --conceptual input.json --dry-run
+ras-commander-fast-mesh mesh model.g02 --profile rascmdr-7x --out-dir meshed   # reads model.g02.fastmesh.json if present
 ```
 
 Every run manifest records `profile`, `label` and `official_equivalent`. The CLI

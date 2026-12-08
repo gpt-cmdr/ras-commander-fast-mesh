@@ -81,7 +81,19 @@ region.
   consecutive quad regions. It is sized across the corridor like an end arc. Examples are an
   untagged breakline, an SA/2D connection and another corridor's bank. Every piece of the corridor
   between such lines is its own quad region. Its corners are the four nodes where its boundary
-  changes from a bank to a cross line.
+  changes from a bank to a cross line. The manifest counts resized cross arcs
+  (`cross_arcs_resized`). Arcs that two quad regions would size differently keep the first size;
+  these are counted under `cross_arc_conflicts`.
+- **Segment cuts.** A bank longer than 40 `dl` is cut into equal pieces of at most about 40 `dl`. Each
+  cut is a straight arc from bank 1 to the nearest point of bank 2. A cut is skipped when it would
+  cross a bank or leave the corridor, or when it lies within `2 dl` of a junction cross arc. Short
+  quad regions keep RAS2025's harmonic map well conditioned on long, meandering channels. Cuts are
+  recorded as `segment_cut` inferred arcs.
+- **Banks along the perimeter.** A bank may leave the 2D area and come back. Perimeter pieces
+  between two runs of the same bank then belong to that bank side.
+- **Lines ending inside a corridor.** An untagged line piece that ends inside a corridor would be
+  an internal arc of a quad region. After "Fix Conceptual Mesh", such pieces are removed until none
+  is left. Each removed piece is recorded under `rejected`.
 
 ![A channel corridor: two tagged banks, the two inferred end arcs, quad cells](figures/mesh-tags-channel.svg)
 
@@ -94,8 +106,10 @@ any of these is true:
 2. it is the face between the two **junction cross arcs** of a junction end. For each junction end on
    corridor `M`, a straight arc is added across `M`, from the snapped end point to the nearest
    point on `M`'s other bank. The face between a tributary's two cross arcs is the patch.
-3. its boundary cannot be read as bank, cross line, bank, cross line (for example, a line that
-   ends inside the corridor, or a bank piece cut off by the perimeter).
+3. its boundary cannot be read as bank, cross line, bank, cross line (for example a lens between a
+   bank and a line that crosses it twice). This rule also applies when a bank side runs more
+   than 3 times the face's widest end from the other bank, as with a bank that loops out and back.
+   A harmonic map over such a face folds. The reason records the boundary sequence found.
 
 A patch has size `min(dl)` of the corridors involved, stretch rate 0.3 and recipe `Default()`.
 Every patch is recorded with the rule (1, 2 or 3) that made it.
@@ -241,5 +255,21 @@ relied on to match a sidecar. Every punctuation character tried survived, so the
 
 ## Status
 
-v0 specification. Implementation by `rascmdr-7x` (M1) follows in the next PR; until it lands,
-the profile is listed but not available. M2 validates tagged meshes in HEC-RAS 7.0.1.
+v0, implemented by `mesh --profile rascmdr-7x` (M1: `src/face_centric/tags.rs` parser,
+`src/face_centric/tagmap.rs` plan and face classification, `from701.rs` wiring). Example runs
+on tagged copies of the HEC-RAS 7.0 examples (dry run and a written, locked area):
+
+| Geometry | Tags | Cells (HEC original) | Cells (`rascmdr-7x`) | Quads | Junction patches | Validation errors | Time |
+|---|---|---|---|---|---|---|---|
+| Muncie `g02` | sidecar: `Road 1` `[hg ds=25]`, `HighGround 1` `[hg ds=25 rep=1 w=15]` | 5391 | 13397 | 140 (2 strip rows) | 0 | 0 | 1.3 s |
+| BaldEagleCrkMulti2D `g02` | HEC's `GISData/MainChannelBanks.shp` added as `[ch:BE dl=100 dt=100]` banks | 28449 | 78093 | 8174 (35 quad regions, 35 segment cuts) | 4 (rule 3) | 0 | 6 s |
+
+Those triangles use the area cell size (200 ft at BaldEagle), so the cell count is about 2.4 times
+the 7.x square mesh. Matching cell counts and HEC-RAS 7.0.1 runs are M2.
+
+In each figure, the left side is HEC's original mesh and the right side is the `rascmdr-7x` mesh.
+Shaded cells are four-sided.
+
+![BaldEagle g02: quad corridor along the tagged banks](figures/mesh-tags-demo-baldeagle-channel.png)
+![BaldEagle g02 where untagged breaklines cross the channel: quads up to the crossings, triangle patches where lines cross a bank twice](figures/mesh-tags-demo-baldeagle-crossings.png)
+![Muncie g02: HighGround 1 with one strip row on each side (sidecar tags)](figures/mesh-tags-demo-muncie-strips.png)
