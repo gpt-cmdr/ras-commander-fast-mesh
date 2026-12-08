@@ -465,6 +465,14 @@ pub fn run(req: &MeshRequest) -> Result<Value, PipelineError> {
     }
     let source_hdf: Option<PathBuf> = resolve_source_hdf(req)?;
     let hdf_only = matches!(req.output, Output::HdfOnly { .. });
+    if hdf_only && req.hdf_mode == HdfMode::Replace {
+        return Err(PipelineError::Input(
+            "--hdf replace cannot be used with HDF-only output (--out-hdf without --out-geom): \
+             a replace copy is not standalone and can carry the source File Version; \
+             use --hdf standalone"
+                .into(),
+        ));
+    }
     let replace = match req.hdf_mode {
         HdfMode::Replace if source_hdf.is_none() => {
             return Err(PipelineError::Input(

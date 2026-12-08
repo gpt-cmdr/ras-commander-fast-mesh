@@ -713,6 +713,45 @@ pub fn dss_datetime(unix_seconds: i64) -> String {
     )
 }
 
+/// Whether an area `Data Date` holds a complete DSS date-time stamp
+/// (`ddMmmyyyy HH:MM:SS` with a case-insensitive English month abbreviation,
+/// a day of the month, and each clock component in range).
+///
+/// HEC-RAS's `DSSDate.ParseExact("ddMMMyyyy HH:mm:ss", InvariantCulture)`:
+/// exactly 18 characters with a space at index 9. Older files use an
+/// all-caps month (`27MAR2025`), and a day past the month's last day throws.
+pub fn valid_data_date(value: Option<&str>) -> bool {
+    let Some(v) = value else { return false };
+    if v.len() != 18 || !v.is_ascii() {
+        return false;
+    }
+    let b = v.as_bytes();
+    if b[9] != b' ' || b[12] != b':' || b[15] != b':' {
+        return false;
+    }
+    let num = |range: std::ops::Range<usize>| -> Option<u32> {
+        b[range.clone()].iter().all(u8::is_ascii_digit).then(|| {
+            b[range]
+                .iter()
+                .fold(0u32, |a, c| a * 10 + u32::from(c - b'0'))
+        })
+    };
+    let (Some(day), Some(year), Some(hh), Some(mm), Some(ss)) =
+        (num(0..2), num(5..9), num(10..12), num(13..15), num(16..18))
+    else {
+        return false;
+    };
+    let mon = v[2..5].to_ascii_lowercase();
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let last = match mon.as_str() {
+        "jan" | "mar" | "may" | "jul" | "aug" | "oct" | "dec" => 31,
+        "apr" | "jun" | "sep" | "nov" => 30,
+        "feb" => 28 + u32::from(leap),
+        _ => return false,
+    };
+    year > 0 && (1..=last).contains(&day) && hh <= 23 && mm <= 59 && ss <= 59
+}
+
 /// Current UTC time as a DSS date-time.
 pub fn dss_now() -> String {
     let s = std::time::SystemTime::now()

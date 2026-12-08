@@ -372,6 +372,13 @@ impl MeshRequest {
     }
 
     pub(crate) fn check_profile(&self) -> Result<(), PipelineError> {
+        if let Some(date) = &self.data_date
+            && !crate::export::valid_data_date(Some(date))
+        {
+            return Err(PipelineError::Usage(format!(
+                "--data-date {date:?} is not a DSS timestamp (ddMmmyyyy HH:MM:SS)"
+            )));
+        }
         let profile = self.resolved_profile();
         if !profile.available() {
             return Err(PipelineError::Unsupported(format!(
@@ -864,6 +871,23 @@ fn legacy_area(
     Ok(area)
 }
 
+/// Whether the final seed list is the geometry's stored seed list as it
+/// would be written to geometry text. A difference that disappears after
+/// text rounding counts as unchanged (the text cannot represent it).
+fn seeds_unchanged_after_rounding(
+    initial: &[Point],
+    final_seeds: &[Point],
+) -> Result<bool, PipelineError> {
+    if initial.len() != final_seeds.len() {
+        return Ok(false);
+    }
+    let a = text::round_points(initial)?;
+    let b = text::round_points(final_seeds)?;
+    Ok(a.iter()
+        .zip(&b)
+        .all(|(p, q)| p[0].to_bits() == q[0].to_bits() && p[1].to_bits() == q[1].to_bits()))
+}
+
 fn legacy_area_inner(
     g: &GeometryText,
     a: &TextArea,
@@ -1068,6 +1092,11 @@ fn legacy_area_inner(
         crate::settings::effective_min_face_length_ratio(r)
     });
 
+    // The stored timestamp describes the stored seed list and perimeter as
+    // read; keep it only when neither changed (repair can add or drop seeds
+    // without touching the perimeter).
+    let seeds_unchanged =
+        req.seeds == SeedSource::Stored && seeds_unchanged_after_rounding(&a.seeds, &seed_points)?;
     let stored_ppt = a
         .keys
         .get("Storage Area 2D PointsPerimeterTime")
@@ -1076,13 +1105,15 @@ fn legacy_area_inner(
         .map(str::to_string);
     let (data_date, points_perimeter_time) = match &req.data_date {
         Some(explicit) => (explicit.clone(), Some(explicit.clone())),
-        None if req.seeds == SeedSource::Stored && !perimeter_changed => match stored_ppt {
-            Some(ppt) => (ppt, None),
-            None => {
-                let now = dss_now();
-                (now.clone(), Some(now))
+        None if req.seeds == SeedSource::Stored && !perimeter_changed && seeds_unchanged => {
+            match stored_ppt.clone() {
+                Some(ppt) => (ppt, None),
+                None => {
+                    let now = dss_now();
+                    (now.clone(), Some(now))
+                }
             }
-        },
+        }
         None => {
             let now = dss_now();
             (now.clone(), Some(now))
@@ -1101,6 +1132,7 @@ fn legacy_area_inner(
         layout: mesh.layout,
     };
     export.validate()?;
+    let hdf_data_date = export.data_date.clone();
     Ok(MeshedArea {
         export,
         text_edit: text::AreaTextEdit {
@@ -1121,7 +1153,20 @@ fn legacy_area_inner(
         },
         validation,
         tables: tables.map(Arc::new),
-        info,
+        info: {
+            // Record the source timestamp next to the HDF Data Date. With
+            // geometry text output the text edit aligns the pair; HDF-only
+            // output cannot, so flag that mismatch instead of touching the
+            // source .g##.
+            let mut info = info;
+            let hdf_only = matches!(req.output, Output::HdfOnly { .. });
+            info["data_date"] = json!({
+                "source_points_perimeter_time": stored_ppt.clone(),
+                "hdf_data_date": hdf_data_date,
+                "mismatch": hdf_only && stored_ppt.as_deref() != Some(hdf_data_date.as_str()),
+            });
+            info
+        },
         equivalence_reasons: {
             let mut r = Vec::new();
             if req.resolved_profile().is_hec_legacy_exact() {
@@ -1337,6 +1382,18 @@ fn face_centric_area(
         }
         let export_perimeter = perimeter.clone();
         let fc_date = req.data_date.clone().unwrap_or_else(dss_now);
+        let fc_source_ppt = a
+            .keys
+            .get("Storage Area 2D PointsPerimeterTime")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let fc_hdf_only = matches!(req.output, Output::HdfOnly { .. });
+        info["data_date"] = json!({
+            "source_points_perimeter_time": fc_source_ppt.clone(),
+            "hdf_data_date": fc_date,
+            "mismatch": fc_hdf_only && fc_source_ppt.as_deref() != Some(fc_date.as_str()),
+        });
         let export = AreaExport {
             name: pname.clone(),
             mesh: part.topology,
@@ -2550,5 +2607,57 @@ mod tests {
         let out = text::apply(G, std::slice::from_ref(&a.text_edit)).unwrap();
         text::verify(G, &out, std::slice::from_ref(&a.text_edit)).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn repair_midpoint_seeds_invalidate_stored_timestamp() {
+        // A jittered 9-seed ring around one seed: the center cell has 9
+        // sides, so the MaxFaces repair adds midpoint seeds. The final seed
+        // list differs from the stored one, so the stored
+        // PointsPerimeterTime must not be reused for it.
+        let c = [50.0, 50.0];
+        let mut seeds = vec![c];
+        for k in 0..9 {
+            let a = std::f64::consts::TAU * k as f64 / 9.0;
+            seeds.push([c[0] + 10.0 * a.cos(), c[1] + 10.0 * a.sin()]);
+        }
+        for k in 0..15 {
+            let a = std::f64::consts::TAU * (k as f64 + 0.37) / 15.0;
+            let r = 21.0 + 0.11 * (k % 3) as f64;
+            seeds.push([c[0] + r * a.cos(), c[1] + r * a.sin()]);
+        }
+        for i in 0..11 {
+            for j in 0..11 {
+                let q = [5.0 + 9.0 * i as f64 + 0.01 * j as f64, 5.0 + 9.0 * j as f64];
+                if geom::distance(q, c) > 30.0 {
+                    seeds.push(q);
+                }
+            }
+        }
+        let per = vec![
+            [0.0, 0.0],
+            [100.0, 0.0],
+            [100.0, 100.0],
+            [0.0, 100.0],
+            [0.0, 0.0],
+        ];
+        let out = repair::repair_legacy(
+            &seeds,
+            false,
+            &per,
+            &[],
+            &LegacyOptions::default(),
+            &repair::RepairOptions::default(),
+        )
+        .unwrap();
+        assert!(out.seeds.len() > seeds.len(), "MaxFaces midpoints added");
+        assert!(
+            !seeds_unchanged_after_rounding(&seeds, &out.seeds).unwrap(),
+            "added midpoint seeds must invalidate the stored timestamp"
+        );
+        // A difference that disappears after text rounding is unchanged.
+        let rounded = text::round_points(&seeds).unwrap();
+        assert!(seeds_unchanged_after_rounding(&seeds, &rounded).unwrap());
+        assert!(seeds_unchanged_after_rounding(&seeds, &seeds).unwrap());
     }
 }

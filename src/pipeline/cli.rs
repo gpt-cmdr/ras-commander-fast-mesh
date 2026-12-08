@@ -563,7 +563,16 @@ mod tests {
     fn hec702_profile_legacy_702_alias_hdf_only_and_data_date() {
         let r = parse(
             "a.g01",
-            &args("--out-hdf mesh.hdf --profile hec702-exact --seeds stored --data-date 01Dec2026_12:00:00"),
+            &[
+                "--out-hdf".to_string(),
+                "mesh.hdf".to_string(),
+                "--profile".to_string(),
+                "hec702-exact".to_string(),
+                "--seeds".to_string(),
+                "stored".to_string(),
+                "--data-date".to_string(),
+                "01Dec2026 12:00:00".to_string(),
+            ],
             vec![],
         )
         .unwrap();
@@ -576,7 +585,27 @@ mod tests {
         assert_eq!(r.resolved_profile(), Profile::Hec702Exact);
         assert_eq!(r.mode, Mode::Legacy701);
         assert_eq!(r.seeds, SeedSource::Stored);
-        assert_eq!(r.data_date.as_deref(), Some("01Dec2026_12:00:00"));
+        assert_eq!(r.data_date.as_deref(), Some("01Dec2026 12:00:00"));
+        // Malformed DSS timestamps are rejected at the shared pipeline boundary.
+        for bad_date in [
+            "01Dec2026_12:00:00",
+            "30Feb2026 12:00:00",
+            "01Dec2026 24:00:00",
+            "1Dec2026 12:00:00",
+            "01Foo2026 12:00:00",
+        ] {
+            let err = parse(
+                "a.g01",
+                &[
+                    "--dry-run".to_string(),
+                    "--data-date".to_string(),
+                    bad_date.to_string(),
+                ],
+                vec![],
+            )
+            .unwrap_err();
+            assert!(err.contains("--data-date"), "{bad_date}: {err}");
+        }
 
         // --mode legacy_702 selects Profile::Hec702Exact on Mode::Legacy701.
         let r2 = parse("a.g01", &args("--dry-run --mode legacy_702"), vec![]).unwrap();

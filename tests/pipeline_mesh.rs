@@ -712,6 +712,63 @@ fn hec702_standalone_hdf_only_and_data_date_alignment() {
     // 0xFFC0_0000 bits are pinned by export::tests::hec_f32_nan_matches_dotnet_negative_qnan.
     assert_eq!(area.attributes.shift_dx, None);
     assert_eq!(area.attributes.shift_dy, None);
+    assert_eq!(
+        m["areas"][0]["data_date"]["source_points_perimeter_time"],
+        "26Dec2019 14:42:44"
+    );
+    assert_eq!(
+        m["areas"][0]["data_date"]["hdf_data_date"],
+        "26Dec2019 14:42:44"
+    );
+    assert_eq!(m["areas"][0]["data_date"]["mismatch"], false);
+
+    // 1b. HDF-only with an explicit date: the manifest flags the mismatch
+    // against the source PointsPerimeterTime and the source .g## is untouched.
+    let out_hdf_x = dir.join("BoxX.mesh.hdf");
+    let mut req_x = MeshRequest::new(
+        &g,
+        Output::HdfOnly {
+            hdf: out_hdf_x.clone(),
+        },
+    );
+    req_x.profile = Some(Profile::Hec702Exact);
+    req_x.seeds = SeedSource::Stored;
+    req_x.data_date = Some("07Dec2026 15:00:00".into());
+    let m_x = pipeline::run(&req_x).unwrap();
+    assert_eq!(
+        m_x["areas"][0]["data_date"]["source_points_perimeter_time"],
+        "26Dec2019 14:42:44"
+    );
+    assert_eq!(
+        m_x["areas"][0]["data_date"]["hdf_data_date"],
+        "07Dec2026 15:00:00"
+    );
+    assert_eq!(m_x["areas"][0]["data_date"]["mismatch"], true);
+    let src_parsed = gtext::parse(&std::fs::read_to_string(&g).unwrap()).unwrap();
+    assert_eq!(
+        src_parsed.areas[0]
+            .keys
+            .get("Storage Area 2D PointsPerimeterTime")
+            .map(|s| s.trim()),
+        Some("26Dec2019 14:42:44"),
+        "HDF-only output must not modify the source geometry text"
+    );
+
+    // 1c. --hdf replace cannot produce HDF-only output (not standalone).
+    let mut req_replace = MeshRequest::new(
+        &g,
+        Output::HdfOnly {
+            hdf: dir.join("BoxR.mesh.hdf"),
+        },
+    );
+    req_replace.profile = Some(Profile::Hec702Exact);
+    req_replace.seeds = SeedSource::Stored;
+    req_replace.hdf_mode = HdfMode::Replace;
+    let err = pipeline::run(&req_replace).unwrap_err();
+    assert!(
+        err.to_string().contains("--hdf replace"),
+        "unexpected error: {err}"
+    );
 
     // 2. Reading back the 7.0.2 HDF as --source-hdf under an exact profile succeeds.
     let out_hdf2 = dir.join("Box2.mesh.hdf");

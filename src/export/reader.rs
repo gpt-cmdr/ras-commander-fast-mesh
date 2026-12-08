@@ -1019,51 +1019,7 @@ fn check_source_string(
 /// Validate the calendar and clock in a HEC/DSS timestamp.
 #[cfg(feature = "hdf5")]
 fn valid_data_date(value: &str) -> bool {
-    if value.len() != 18 || !value.is_ascii() {
-        return false;
-    }
-    let bytes = value.as_bytes();
-    if bytes[9] != b' ' || bytes[12] != b':' || bytes[15] != b':' {
-        return false;
-    }
-    let Some(month) = super::MONTHS
-        .iter()
-        .position(|month| month.eq_ignore_ascii_case(&value[2..5]))
-    else {
-        return false;
-    };
-    let parse = |start, end| {
-        let part: &str = &value[start..end];
-        part.bytes()
-            .all(|byte| byte.is_ascii_digit())
-            .then(|| part.parse::<u32>().ok())
-            .flatten()
-    };
-    let (Some(day), Some(year), Some(hour), Some(minute), Some(second)) = (
-        parse(0, 2),
-        parse(5, 9),
-        parse(10, 12),
-        parse(13, 15),
-        parse(16, 18),
-    ) else {
-        return false;
-    };
-    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let days = [
-        31,
-        28 + u32::from(leap),
-        31,
-        30,
-        31,
-        30,
-        31,
-        31,
-        30,
-        31,
-        30,
-        31,
-    ];
-    year > 0 && (1..=days[month]).contains(&day) && hour < 24 && minute < 60 && second < 60
+    super::valid_data_date(Some(value))
 }
 
 // Source geometry metadata policy (also in docs/profiles.md).
