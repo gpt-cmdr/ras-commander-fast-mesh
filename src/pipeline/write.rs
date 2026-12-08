@@ -619,8 +619,12 @@ pub fn run(req: &MeshRequest) -> Result<Value, PipelineError> {
     };
     let (mut st, projection, hdf_info) = hdf_stage_res?;
     let result = (|| -> Result<Value, PipelineError> {
-        if let (Some(geom_path), Some(GeometryTextOutput { bytes: new_bytes, .. })) =
-            (&st.geom, &geom_out)
+        if let (
+            Some(geom_path),
+            Some(GeometryTextOutput {
+                bytes: new_bytes, ..
+            }),
+        ) = (&st.geom, &geom_out)
         {
             fsx::write_atomic(geom_path, new_bytes)?;
             if std::fs::read(geom_path).map_err(|e| io_err(geom_path, e))? != *new_bytes {
