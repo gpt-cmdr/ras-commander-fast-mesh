@@ -19,8 +19,9 @@ pub const USAGE: &str =
       [--repair [--repair-max-iterations <n>] [--repair-seed-budget <n>]
        [--repair-midpoint-rounds <n>] [--repair-polygon-budget <n>]]
       available: hec701-exact (default with legacy_701), hec702-exact (default with legacy_702), ras2025-exact (default with face_centric),
-      rascmdr-7x (face_centric; reads mesh tags in breakline/refinement-region names and the
-      <geometry>.fastmesh.json sidecar or --tags, docs/mesh-tags.md; never official-equivalent).
+      rascmdr-7x (face_centric; RAS2025-type mesh for HEC-RAS 7.x, not an official equivalent;
+      reads mesh tags in breakline/refinement-region names and the <geometry>.fastmesh.json
+      sidecar or --tags, docs/mesh-tags.md).
       planned: hec701-fast, ras2025-fast. See docs/profiles.md for equivalence controls.
       mesh 2D flow areas of a HEC-RAS geometry (default: every 2D area) and write a NEW
       project copy (--out-dir) or new geometry text + HDF files; inputs are never modified.

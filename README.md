@@ -46,6 +46,10 @@ subcommand directly (feature `hdf5`), preserve the exported mesh by locking both
 `export --locked` (HDF `Attributes.Locked`) and `set-locked` (text `2D Locked=-1`; see
 [hdf-writer](docs/hdf-writer.md)).
 
+`rascmdr-7x` (unreleased; reads [mesh tags](docs/mesh-tags.md)) is not a HEC-equivalence
+profile. It makes a RAS2025-type mesh for HEC-RAS 7.x, not an official equivalent, and its
+manifests always report `official_equivalent: false`.
+
 Released **0.1.0** qualification baseline:
 - **Reference fixtures (`legacy-compare`):** 93 fixtures with mesher inputs pass stored- and
   generated-seed checks.
