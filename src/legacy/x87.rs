@@ -7,7 +7,8 @@
 //! precision. Larger meshes are built in a separate 64-bit process, as RAS
 //! Mapper builds every mesh, with plain double precision. Only near-exact
 //! decisions see the difference; the triangulation's in-circle test is one.
-//! This module provides just the operations that test needs. Denormals,
+//! The `hec702-exact` ghost-cell center (`table_layout::arc_midpoint_x87`) is
+//! the other user. This module provides just the operations those need. Denormals,
 //! infinities and NaN are not modelled (inputs are finite coordinates).
 
 use std::cmp::Ordering;

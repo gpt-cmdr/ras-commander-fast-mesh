@@ -65,11 +65,41 @@ pub struct LayoutTables {
     pub facepoints_face_orientation: Ragged<[i32; 2]>,
 }
 
+/// How ghost-cell computational centers are evaluated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GhostCenterRule {
+    /// IEEE binary64 arithmetic: every profile except `hec702-exact` with an
+    /// in-process `Ras.exe` mesh.
+    #[default]
+    Binary64,
+    /// The same arc-length midpoint with x87 extended-precision intermediates
+    /// (64-bit significand, ties to even; [`crate::legacy::x87`]) and `double`
+    /// locals stored as binary64 between statements ([`arc_midpoint_x87`]).
+    ///
+    /// Used only by `hec702-exact` when 32-bit `Ras.exe` meshes the area in
+    /// process (`TinArithmetic::X87Extended`, up to 5500 seeds). Leading
+    /// hypothesis: 1 discriminating reference ghost (HEC-RAS 7.0.2 Klawitter
+    /// g01, cell 4623) of 31,372 ghosts (10,704 curved) in the 32 reference
+    /// geometry HDFs held; `examples/ghost_center_diff` re-checks every new
+    /// reference and fails on a contradiction. The Windows x86 default
+    /// precision control is 53 bits, under which this rule equals `Binary64`;
+    /// the observed reference therefore implies precision control 64 here.
+    X87Ext64,
+}
+
 /// Ghost cell computational center: the arc-length midpoint of the face polyline
 /// (the chord midpoint for straight faces). Matches every HEC-RAS 6.2/6.3
 /// reference face examined, including faces with intermediate points.
-fn ghost_center(m: &MeshTopology, face: usize) -> [f64; 2] {
-    let poly = m.face_polyline(face);
+fn ghost_center(m: &MeshTopology, face: usize, rule: GhostCenterRule) -> [f64; 2] {
+    ghost_center_of(&m.face_polyline(face), rule)
+}
+
+/// [`ghost_center`] for a face polyline (first facepoint, interior points,
+/// second facepoint).
+pub fn ghost_center_of(poly: &[[f64; 2]], rule: GhostCenterRule) -> [f64; 2] {
+    if rule == GhostCenterRule::X87Ext64 {
+        return arc_midpoint_x87(poly);
+    }
     let total: f64 = poly.windows(2).map(|w| geom::distance(w[0], w[1])).sum();
     let half = 0.5 * total;
     let mut walked = 0.0;
@@ -87,6 +117,39 @@ fn ghost_center(m: &MeshTopology, face: usize) -> [f64; 2] {
     geom::midpoint(poly[0], poly[poly.len() - 1])
 }
 
+/// The binary64 arc-length midpoint with each expression evaluated in x87
+/// registers (64-bit significand) and each `double` local stored as binary64:
+/// segment lengths `sqrt(dx^2 + dy^2)`, the running sums `total` and
+/// `walked`, `half`, and `t`. Same statements and walk as the binary64 rule.
+pub fn arc_midpoint_x87(poly: &[[f64; 2]]) -> [f64; 2] {
+    use crate::legacy::x87::Ext;
+    use std::cmp::Ordering;
+    let x = Ext::from_f64;
+    let length = |p: [f64; 2], q: [f64; 2]| {
+        let dx = x(p[0]).minus(x(q[0]));
+        let dy = x(p[1]).minus(x(q[1]));
+        dx.times(dx).plus(dy.times(dy)).sqrt().to_f64()
+    };
+    let mut total = 0.0;
+    for w in poly.windows(2) {
+        total = x(total).plus(x(length(w[0], w[1]))).to_f64();
+    }
+    let half = x(0.5).times(x(total)).to_f64();
+    let mut walked = 0.0;
+    for w in poly.windows(2) {
+        let len = length(w[0], w[1]);
+        if len > 0.0 && x(walked).plus(x(len)).compare(x(half)) != Ordering::Less {
+            let t = x(half).minus(x(walked)).over(x(len)).to_f64();
+            let lerp = |a: f64, b: f64| x(a).plus(x(t).times(x(b).minus(x(a)))).to_f64();
+            return [lerp(w[0][0], w[1][0]), lerp(w[0][1], w[1][1])];
+        }
+        walked = x(walked).plus(x(len)).to_f64();
+    }
+    let (a, b) = (poly[0], poly[poly.len() - 1]);
+    let mid = |p: f64, q: f64| x(0.5).times(x(p).plus(x(q))).to_f64();
+    [mid(a[0], b[0]), mid(a[1], b[1])]
+}
+
 /// Numbering details a [`MeshTopology`] cannot carry.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LayoutHints {
@@ -94,6 +157,8 @@ pub struct LayoutHints {
     /// Used for interior facepoints only; a face not incident to the
     /// facepoint is ignored.
     pub fan_start: Vec<u32>,
+    /// Evaluation rule for ghost-cell centers (`Binary64` by default).
+    pub ghost_center: GhostCenterRule,
 }
 
 /// [`derive_with`] without hints.
@@ -142,6 +207,7 @@ pub fn derive_with(
     hints: Option<&LayoutHints>,
 ) -> Result<LayoutTables, TopologyError> {
     let n_real = m.n_real_cells();
+    let ghost_rule = hints.map_or(GhostCenterRule::Binary64, |h| h.ghost_center);
     let n_fp = m.facepoints.len();
     let n_faces = m.faces.len();
 
@@ -287,7 +353,7 @@ pub fn derive_with(
             row[0] = f.a as i32;
             row[1] = f.b as i32;
             cfp.push(row);
-            centers.push(ghost_center(m, fi));
+            centers.push(ghost_center(m, fi, ghost_rule));
             cfo.push_row(&[[fi as i32, -1]]);
         }
     }
@@ -453,6 +519,66 @@ mod tests {
     use super::*;
     use crate::topology::tests::grid2x2;
 
+    /// HEC-RAS 7.0.2 Klawitter g01, area `Perimeter 1`, face 8970: the
+    /// polyline of ghost cell 4623 as stored in the reference geometry HDF
+    /// (facepoints 4725 and 2741 with one interior perimeter point).
+    const KLW_4623: [[f64; 2]; 3] = [
+        [480772.57, 204339.683000001],
+        [480777.264999998, 204365.423000002],
+        [480793.21636340296, 204368.33263660004],
+    ];
+
+    fn bits(p: [f64; 2]) -> [u64; 2] {
+        [p[0].to_bits(), p[1].to_bits()]
+    }
+
+    /// The stored `Cells Center Coordinate` of cell 4623 is reproduced by the
+    /// x87 rule. The binary64 rule (the precision-53 control) lands one ULP
+    /// above it in X.
+    #[test]
+    fn klawitter_ghost_4623_x87_and_binary64_control() {
+        let reference = [0x411d58217d35349a, 0x4108f2443ac1c762];
+        let binary64 = [0x411d58217d35349b, 0x4108f2443ac1c762];
+        assert_eq!(
+            bits(ghost_center_of(&KLW_4623, GhostCenterRule::X87Ext64)),
+            reference
+        );
+        assert_eq!(
+            bits(ghost_center_of(&KLW_4623, GhostCenterRule::Binary64)),
+            binary64
+        );
+    }
+
+    /// Straight faces and exact cases agree under both rules; the default
+    /// hints keep binary64 ghost centers.
+    #[test]
+    fn ghost_rules_agree_off_the_rounding_edge() {
+        let straight = [[10.0, 20.0], [30.0, 60.0]];
+        let curved = [[0.0, 0.0], [3.0, 4.0], [6.0, 0.0]];
+        for poly in [&straight[..], &curved[..]] {
+            assert_eq!(
+                bits(ghost_center_of(poly, GhostCenterRule::X87Ext64)),
+                bits(ghost_center_of(poly, GhostCenterRule::Binary64))
+            );
+        }
+        assert_eq!(
+            bits(ghost_center_of(&curved, GhostCenterRule::X87Ext64)),
+            bits([3.0, 4.0])
+        );
+        assert_eq!(
+            LayoutHints::default().ghost_center,
+            GhostCenterRule::Binary64
+        );
+        let m = grid2x2();
+        let hinted = LayoutHints {
+            ghost_center: GhostCenterRule::X87Ext64,
+            ..Default::default()
+        };
+        let a = derive(&m).unwrap();
+        let b = derive_with(&m, Some(&hinted)).unwrap();
+        assert_eq!(a, b, "axis-aligned grid: both rules give the same tables");
+    }
+
     #[test]
     fn grid_tables() {
         let m = grid2x2();
@@ -507,7 +633,14 @@ mod tests {
         let other = default_row[2][0] as u32;
         let mut fan_start = vec![u32::MAX; m.facepoints.len()];
         fan_start[4] = other;
-        let h = derive_with(&m, Some(&LayoutHints { fan_start })).unwrap();
+        let h = derive_with(
+            &m,
+            Some(&LayoutHints {
+                fan_start,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
         assert!(all_interior_fans_closed(&m, &h));
         let row = h.facepoints_face_orientation.row(4);
         assert_eq!(row[0][0], other as i32);
@@ -519,7 +652,14 @@ mod tests {
         let far = m.faces.iter().position(|f| f.a != 4 && f.b != 4).unwrap() as u32;
         let mut fan_start = vec![u32::MAX; m.facepoints.len()];
         fan_start[4] = far;
-        let i = derive_with(&m, Some(&LayoutHints { fan_start })).unwrap();
+        let i = derive_with(
+            &m,
+            Some(&LayoutHints {
+                fan_start,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
         assert_eq!(i, t);
     }
 
@@ -601,7 +741,14 @@ mod tests {
         // and `all_interior_fans_closed` returns false.
         let mut fan_start = vec![u32::MAX; m.facepoints.len()];
         fan_start[9] = f_head as u32;
-        let h = derive_with(&m, Some(&LayoutHints { fan_start })).unwrap();
+        let h = derive_with(
+            &m,
+            Some(&LayoutHints {
+                fan_start,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
         assert!(!all_interior_fans_closed(&m, &h));
     }
 }
