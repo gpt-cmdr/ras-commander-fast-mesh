@@ -32,6 +32,7 @@ from pathlib import Path
 DIST = "ras-commander-fast-mesh"
 EXE = DIST + (".exe" if os.name == "nt" else "")
 HEC_EXACT = ("hec701-exact", "Official equivalent: HEC-RAS 7.0.1", True)
+HEC702_EXACT = ("hec702-exact", "Official equivalent: HEC-RAS 7.0.2", True)
 RAS2025_EXACT = ("ras2025-exact", "Official equivalent: RAS2025 (build 0.1.0.5048)", True)
 REPAIR_LABEL = "HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs"
 REPAIR_OPTIONS = (
@@ -313,12 +314,15 @@ def check_profile_options(
     exe: Path, geometry: Path, root: Path, profiles: dict[str, dict], conceptual_path: Path
 ) -> None:
     assert set(profiles) == {
-        HEC_EXACT[0], RAS2025_EXACT[0], "hec701-fast", "ras2025-fast", "rascmdr-7x"
+        HEC_EXACT[0], HEC702_EXACT[0], RAS2025_EXACT[0], "hec701-fast", "ras2025-fast", "rascmdr-7x"
     }
-    for name, label, equivalent in (HEC_EXACT, RAS2025_EXACT):
+    for name, label, equivalent in (HEC_EXACT, HEC702_EXACT, RAS2025_EXACT):
         profile = profiles[name]
         assert profile["available"] is True and profile["default_for_mode"] is True, profile
         assert profile["label"] == label and profile["official_equivalent"] is equivalent, profile
+    dry702 = json.loads(run(exe, "mesh", str(geometry), "--dry-run",
+                            "--profile", HEC702_EXACT[0]).stdout)
+    assert profile_tuple(dry702) == HEC702_EXACT, dry702
     assert profiles["ras2025-fast"]["available"] is False, profiles
     assert profiles["rascmdr-7x"]["available"] is False, profiles
     for name, profile in profiles.items():
