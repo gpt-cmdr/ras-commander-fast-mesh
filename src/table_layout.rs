@@ -81,7 +81,9 @@ pub enum GhostCenterRule {
     /// hypothesis: 1 discriminating reference ghost (HEC-RAS 7.0.2 Klawitter
     /// g01, cell 4623) of 31,372 ghosts (10,704 curved) in the 32 reference
     /// geometry HDFs held; `examples/ghost_center_diff` re-checks every new
-    /// reference and fails on a contradiction. The Windows x86 default
+    /// reference and fails on a contradiction. Above 5500 seeds the binary64
+    /// choice rests on the TIN host evidence, not on ghost evidence: both rules
+    /// agree on every ghost of the large-mesh references held. The Windows x86 default
     /// precision control is 53 bits, under which this rule equals `Binary64`;
     /// the observed reference therefore implies precision control 64 here.
     X87Ext64,
