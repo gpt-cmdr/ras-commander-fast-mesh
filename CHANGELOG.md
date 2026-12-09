@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `mesh --hdf replace` and `--out-dir` work with read-only source files (#16).
+  `std::fs::copy` carried a read-only `.g##.hdf` source's permissions to the
+  staged copy, so HDF5 could not open the copy for writing (`hdf5: open
+  ...fm-tmp`). On Windows, the run also could not rename its output onto a
+  read-only file in the project copy. The staged copy and every file
+  `--out-dir` copies are now made owner-writable. Sources are never changed.
+  The failure was first reported for HEC-RAS 7.0.2 sources, but it came from
+  the read-only attribute on those files, not the HEC-RAS version.
 - Windows release builds are byte-reproducible: `/Brepro` and `/PDBALTPATH:%_PDB%`
   for every MSVC link, an LF pin for the embedded netpow pin file, and
   `scripts/reproducible_build.ps1`, which builds a commit at a fixed root with

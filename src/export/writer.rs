@@ -716,6 +716,10 @@ pub(crate) fn replace_or_add_area_in_copy_with_tables(
         |tmp| {
             std::fs::copy(source, tmp)
                 .map_err(|e| ExportError::Io(format!("copy {}: {e}", source.display())))?;
+            // The copy inherits a read-only source's permissions; HDF5 could not
+            // open it for writing.
+            crate::pipeline::fsx::make_writable(tmp)
+                .map_err(|e| ExportError::Io(format!("make {} writable: {e}", tmp.display())))?;
             let f = File::open(tmp, true)?;
             f.attr_str(WRITER_ATTR, WRITER_ID)?;
             write_shared_tables(&f, &shared)?;
