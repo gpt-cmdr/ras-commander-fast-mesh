@@ -202,8 +202,6 @@ fn clean_line(line: &[Point]) -> Vec<Point> {
 struct Topo {
     nodes: Vec<NodeSpec>,
     arcs: Vec<ArcSpec>,
-    /// Tag role of each arc (index = id - 1).
-    roles: Vec<Role>,
 }
 
 impl Topo {
@@ -234,7 +232,6 @@ impl Topo {
             magnetism: None,
             area_weight: None,
         });
-        self.roles.push(Role::Other);
         id
     }
 
@@ -468,9 +465,16 @@ fn quad_wanders(geoms: &[ArcGeom], cross_runs: &[Vec<usize>], bank_runs: &[Vec<u
     })
 }
 
+#[cfg(test)]
+thread_local! {
+    static ARC_POLYLINE_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Arc polylines of a planar input in the coordinates `generate` uses
 /// (translated to the lowest node): (origin, node points, arcs).
 fn planar_geoms(planar: &FaceCentricInput) -> (Point, Vec<Point>, Vec<ArcGeom>) {
+    #[cfg(test)]
+    ARC_POLYLINE_BUILDS.set(ARC_POLYLINE_BUILDS.get() + 1);
     let origin = planar
         .nodes
         .iter()
@@ -527,7 +531,33 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
         )));
     }
     let mut approximations: Vec<Value> = Vec::new();
-    if dx != dy {
+    let mut topo = Topo {
+        nodes: Vec::new(),
+        arcs: Vec::new(),
+    };
+    let plan = match &opts.tags {
+        Some(t) => Some(
+            tagmap::plan(
+                area.name,
+                &s.breaklines,
+                &s.refinement_regions,
+                [dx, dy],
+                &rings,
+                t,
+            )
+            .map_err(DeriveError::Tag)?,
+        ),
+        None => None,
+    };
+    let mut arc_roles = plan
+        .as_ref()
+        .filter(|p| !p.lines.is_empty())
+        .map(|_| fix::ArcRoles::new());
+    let has_corridors = plan.as_ref().is_some_and(|p| !p.corridors.is_empty());
+    let area_use = plan
+        .as_ref()
+        .map_or(tagmap::RegionUse::Default, |p| p.area_use);
+    if dx != dy && !matches!(area_use, tagmap::RegionUse::Cart { .. }) {
         approx(
             &mut approximations,
             "2D area",
@@ -538,28 +568,6 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
             ),
         );
     }
-    let mut topo = Topo {
-        nodes: Vec::new(),
-        arcs: Vec::new(),
-        roles: Vec::new(),
-    };
-    let plan = match &opts.tags {
-        Some(t) => Some(
-            tagmap::plan(
-                area.name,
-                &s.breaklines,
-                &s.refinement_regions,
-                h,
-                &rings,
-                t,
-            )
-            .map_err(DeriveError::Tag)?,
-        ),
-        None => None,
-    };
-    let area_use = plan
-        .as_ref()
-        .map_or(tagmap::RegionUse::Default, |p| p.area_use);
     let perimeter_spacing = match area_use {
         tagmap::RegionUse::Tri { dx, .. } | tagmap::RegionUse::Cart { dx, .. } => dx,
         _ => h,
@@ -567,8 +575,16 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
     let mut features: Vec<Value> = Vec::new();
     for (k, r) in rings.iter().enumerate() {
         let arcs = topo.ring_split(r, perimeter_spacing);
-        for &id in &arcs {
-            topo.roles[id as usize - 1] = Role::Perimeter;
+        if has_corridors && let Some(roles) = &mut arc_roles {
+            for &id in &arcs {
+                roles.insert(
+                    id,
+                    fix::ArcRole {
+                        role: &Role::Perimeter,
+                        tag: None,
+                    },
+                );
+            }
         }
         features.push(json!({
             "feature": "perimeter", "name": area.name, "ring": k, "points": r.len(),
@@ -628,6 +644,7 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
             part_features.push((kind, b, degenerate));
         }
     }
+    let first_planned = parts.len();
     if let Some(p) = &plan {
         for (li, l) in p.lines.iter().enumerate() {
             parts.push(Part {
@@ -648,6 +665,23 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
         if let Some(d) = max_offset(&parts[k].line, &rings, PERIMETER_SNAP_FRACTION * h, true) {
             parts[k].on_perimeter = true;
             parts[k].offset = d;
+            continue;
+        }
+        let tagged_target = parts[first_planned..]
+            .iter()
+            .enumerate()
+            .find_map(|(i, target)| {
+                max_offset(
+                    &parts[k].line,
+                    std::slice::from_ref(&target.line),
+                    snap,
+                    false,
+                )
+                .map(|offset| (first_planned + i, offset))
+            });
+        if let Some((m, offset)) = tagged_target {
+            parts[k].offset = offset;
+            parts[k].merged_into = Some(m);
             continue;
         }
         for m in 0..parts.len() {
@@ -697,7 +731,13 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                 a.spacing = l.spacing;
                 a.count = l.count;
                 a.follow_exactly = Some(l.follow_exactly);
-                topo.roles[id as usize - 1] = l.role.clone();
+                arc_roles.as_mut().expect("tagged arc roles").insert(
+                    id,
+                    fix::ArcRole {
+                        role: &l.role,
+                        tag: Some(&l.label),
+                    },
+                );
             }
         }
     }
@@ -850,64 +890,28 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
         regions: Vec::new(),
         derivation: None,
     };
-    let raw_roles = topo.roles;
     raw.validate()
         .map_err(|e| DeriveError::Topology(e.to_string()))?;
-    let (mut planar, fix_report) = fix::fix_conceptual(&raw, opts.fix_tolerance)
-        .map_err(|e| DeriveError::Topology(e.to_string()))?;
-    // Tags: raw arc polylines, to give each planar arc the role of the raw
-    // arc it lies on.
-    let raw_lines: Vec<Vec<Point>> = {
-        let idx: std::collections::HashMap<u32, Point> =
-            raw.nodes.iter().map(|n| (n.id, [n.x, n.y])).collect();
-        raw.arcs
-            .iter()
-            .map(|a| {
-                let mut v = vec![idx[&a.from]];
-                v.extend(a.vertices.iter().copied());
-                v.push(idx[&a.to]);
-                v
-            })
-            .collect()
-    };
-    let role_tol = 100.0 * opts.fix_tolerance;
-    let roles_of = |planar: &FaceCentricInput| -> Vec<Role> {
-        let at: std::collections::HashMap<u32, Point> =
-            planar.nodes.iter().map(|n| (n.id, [n.x, n.y])).collect();
-        planar
-            .arcs
-            .iter()
-            .map(|a| {
-                let mut pts = vec![at[&a.from]];
-                pts.extend(a.vertices.iter().copied());
-                pts.push(at[&a.to]);
-                let m = tagmap::mid_point(&pts);
-                let (best, d) = raw_lines
-                    .iter()
-                    .enumerate()
-                    .map(|(i, l)| (i, tagmap::dist_to_polyline(m, l)))
-                    .fold(
-                        (usize::MAX, f64::INFINITY),
-                        |b, x| if x.1 < b.1 { x } else { b },
-                    );
-                if best != usize::MAX && d <= role_tol {
-                    raw_roles[best].clone()
-                } else {
-                    Role::Other
-                }
-            })
-            .collect()
+    let (mut planar, fix_report) =
+        fix::fix_with_roles(&raw, opts.fix_tolerance, arc_roles.as_mut()).map_err(|e| match e {
+            super::FcError::Tag(e) => DeriveError::Tag(e),
+            e => DeriveError::Topology(e.to_string()),
+        })?;
+    let role_of = |id: u32| {
+        arc_roles
+            .as_ref()
+            .and_then(|roles| roles.get(&id))
+            .map_or(&Role::Other, |r| r.role)
     };
     // Tags: untagged line pieces that end inside a channel corridor would be
     // internal arcs of a quad region; remove them (recorded) until none is left.
     let mut pruned: Vec<Value> = Vec::new();
-    if let Some(p) = &plan {
+    if let Some(p) = plan.as_ref().filter(|_| has_corridors) {
         for _ in 0..32 {
             let (o, ns, gs) = planar_geoms(&planar);
             let Ok(ar) = arrangement::build(&ns, &gs) else {
                 break;
             };
-            let roles = roles_of(&planar);
             let mut drop = std::collections::BTreeSet::new();
             for face in &ar.faces {
                 let Some(q) = interior_point(&face.outer, &face.holes) else {
@@ -921,10 +925,13 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                 {
                     continue;
                 }
-                let arcs: Vec<usize> = face.outer_cycle.iter().map(|&h| h / 2).collect();
-                for (k, &a) in arcs.iter().enumerate() {
-                    if roles[a] == Role::Other && arcs[k + 1..].contains(&a) {
-                        drop.insert(a);
+                for cycle in std::iter::once(&face.outer_cycle).chain(&face.hole_cycles) {
+                    let mut seen = std::collections::HashSet::new();
+                    for &h in cycle {
+                        let a = h / 2;
+                        if *role_of(planar.arcs[a].id) == Role::Other && !seen.insert(a) {
+                            drop.insert(a);
+                        }
                     }
                 }
             }
@@ -952,34 +959,8 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
     // One region per planar face, classified at an interior point. The
     // arrangement is built in the coordinates `generate` uses (translated
     // to the lowest node), so the seeds locate the same faces there.
-    let origin = planar
-        .nodes
-        .iter()
-        .fold([f64::MAX, f64::MAX], |m, n| [m[0].min(n.x), m[1].min(n.y)]);
+    let (origin, nodes, geoms) = planar_geoms(&planar);
     let tr = |p: Point| [p[0] - origin[0], p[1] - origin[1]];
-    let index: std::collections::HashMap<u32, usize> = planar
-        .nodes
-        .iter()
-        .enumerate()
-        .map(|(i, n)| (n.id, i))
-        .collect();
-    let nodes: Vec<Point> = planar.nodes.iter().map(|n| tr([n.x, n.y])).collect();
-    let geoms: Vec<ArcGeom> = planar
-        .arcs
-        .iter()
-        .map(|a| {
-            let (from, to) = (index[&a.from], index[&a.to]);
-            let mut points = vec![nodes[from]];
-            points.extend(a.vertices.iter().map(|&v| tr(v)));
-            points.push(nodes[to]);
-            ArcGeom {
-                id: a.id,
-                from,
-                to,
-                points,
-            }
-        })
-        .collect();
     arrangement::check_planar(&geoms, false).map_err(|e| DeriveError::Topology(e.to_string()))?;
     let ar =
         arrangement::build(&nodes, &geoms).map_err(|e| DeriveError::Topology(e.to_string()))?;
@@ -987,11 +968,6 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
     let mut regions: Vec<RegionSpec> = Vec::with_capacity(ar.faces.len());
     let mut region_info: Vec<Value> = Vec::new();
     let mut holes = 0usize;
-    // Tags: the role of each planar arc, from the raw arc it lies on.
-    let planar_roles: Vec<Role> = match &plan {
-        None => Vec::new(),
-        Some(_) => roles_of(&planar),
-    };
     // Across sizes for cross-run arcs of quad faces: arc index -> (spacing, count).
     let mut cross_size: std::collections::BTreeMap<usize, (Option<f64>, Option<u32>)> =
         std::collections::BTreeMap::new();
@@ -1021,7 +997,7 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                     &face.outer_cycle,
                     !face.holes.is_empty(),
                     |h| arrangement::he_tail(&geoms, h),
-                    |a| planar_roles[a].clone(),
+                    |a| role_of(planar.arcs[a].id).clone(),
                     &members,
                     in_seed,
                 );
@@ -1061,6 +1037,13 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                                 tagmap::Across::Spacing(d) => (Some(d), None),
                             };
                             for &a in run {
+                                if *role_of(planar.arcs[a].id) == Role::Constraint {
+                                    let arc = &planar.arcs[a];
+                                    if (arc.spacing, arc.count) != want {
+                                        rec.cross_conflicts += 1;
+                                    }
+                                    continue;
+                                }
                                 match cross_size.get(&a) {
                                     Some(old) if *old != want => rec.cross_conflicts += 1,
                                     Some(_) => {}
@@ -1726,8 +1709,11 @@ mod tests {
         let mut s = settings(50.0);
         s.breaklines
             .push(line("Road [old]", vec![[100.0, 100.0], [900.0, 400.0]]));
+        ARC_POLYLINE_BUILDS.set(0);
         let a = derive(&wide(&s), &DeriveOptions::default()).unwrap();
+        assert_eq!(ARC_POLYLINE_BUILDS.replace(0), 1);
         let b = derive(&wide(&s), &tagged()).unwrap();
+        assert_eq!(ARC_POLYLINE_BUILDS.get(), 1);
         let strip = |d: &Derived| {
             let mut i = d.input.clone();
             i.derivation = None;
@@ -1746,7 +1732,7 @@ mod tests {
             face_centric::generate(&a.input).unwrap(),
             face_centric::generate(&b.input).unwrap(),
         );
-        assert_eq!(ma.topology.facepoints, mb.topology.facepoints);
+        assert_eq!(ma.topology, mb.topology);
     }
 
     #[test]
@@ -1914,6 +1900,21 @@ mod tests {
         let m = face_centric::generate(&d.input).unwrap();
         // 4 rows of about 35 quads.
         assert!(structured(&m) > 120, "{}", structured(&m));
+    }
+
+    #[test]
+    fn strip_rows_cannot_enclose_an_area_hole() {
+        let mut s = settings(50.0);
+        s.breaklines.push(line(
+            "Levee [hg ds=40 rep=1 w=50]",
+            vec![[200.0, 300.0], [1600.0, 300.0]],
+        ));
+        let mut a = wide(&s);
+        a.perimeter.push(square(700.0, 310.0, 20.0));
+        assert!(matches!(
+            derive_meshable(&a, &tagged()),
+            Err(DeriveError::Tag(e)) if e.code == "strip-offset-invalid"
+        ));
     }
 
     #[test]

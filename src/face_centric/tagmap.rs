@@ -10,7 +10,7 @@
 use super::predicates::{point_segment_distance, winding_inside};
 use super::tags::{self, Feature, Kind, Sidecar, Tag, TagError};
 use crate::geom::{self, Point};
-use crate::settings::{BreaklineSettings, RefinementRegion};
+use crate::settings::{BreaklineSettings, RefinementRegion, Source};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -41,6 +41,8 @@ impl Across {
 pub enum Role {
     /// Untagged line, refinement ring: not part of a corridor.
     Other,
+    /// An authored high-ground or divide arc with its own spacing.
+    Constraint,
     /// The 2D area perimeter.
     Perimeter,
     /// A bank of these (corridor, side 0 or 1).
@@ -129,7 +131,6 @@ pub struct TagRecord {
     pub inferred: Vec<Value>,
     pub patches: Vec<Value>,
     pub rejected: Vec<Value>,
-    pub sidecar_matched: Vec<(Feature, String)>,
     pub quads: BTreeMap<usize, usize>,
     pub cross_resized: usize,
     pub cross_conflicts: usize,
@@ -289,6 +290,73 @@ pub fn self_intersects(l: &[Point]) -> bool {
     false
 }
 
+/// A strip boundary must lie in the area interior for its entire length.
+fn strip_inside(line: &[Point], rings: &[Vec<Point>]) -> bool {
+    line.iter().all(|&p| {
+        rings
+            .iter()
+            .filter(|r| winding_inside(p, r) == Some(true))
+            .count()
+            % 2
+            == 1
+    }) && !rings.iter().any(|r| {
+        line.windows(2).any(|w| {
+            r.iter()
+                .zip(r.iter().cycle().skip(1))
+                .any(|(&a, &b)| segments_meet(w[0], w[1], a, b))
+        })
+    })
+}
+
+fn simple_ring(ring: &[Point]) -> bool {
+    let n = ring.len();
+    (0..n).all(|i| {
+        let end = (i + 1) % n;
+        ring[i] != ring[end]
+            && (i + 2..n).all(|j| {
+                let next = (j + 1) % n;
+                next == i || !segments_meet(ring[i], ring[end], ring[j], ring[next])
+            })
+    })
+}
+
+/// Accept an end only when both banks approach the receiving bank across
+/// the channel, and replacing the end leaves a simple, positive-width ring.
+fn snapped_banks(
+    c: &Corridor,
+    end: usize,
+    snapped: [Point; 2],
+    other: [Point; 2],
+) -> Option<[Vec<Point>; 2]> {
+    if dist(snapped[0], snapped[1]) < 0.01 * c.dl
+        || segments_meet(snapped[0], other[0], snapped[1], other[1])
+    {
+        return None;
+    }
+    let mut banks = c.banks.clone();
+    for (side, bank) in banks.iter_mut().enumerate() {
+        let (tip, adjacent) = if end == 0 {
+            (0, 1)
+        } else {
+            (bank.len() - 1, bank.len() - 2)
+        };
+        let p = snapped[side];
+        let q = other[side];
+        let along = [q[0] - p[0], q[1] - p[1]];
+        for start in [bank[tip], p] {
+            let inward = [bank[adjacent][0] - start[0], bank[adjacent][1] - start[1]];
+            let dot = inward[0] * along[0] + inward[1] * along[1];
+            if dot >= -0.5 * dist(start, bank[adjacent]) * dist(p, q) {
+                return None;
+            }
+        }
+        bank[tip] = p;
+    }
+    let ring = ring_of(&banks);
+    let length = 0.5 * (polyline_length(&banks[0]) + polyline_length(&banks[1]));
+    (geom::signed_area(&ring) > 0.01 * c.dl * length && simple_ring(&ring)).then_some(banks)
+}
+
 /// Offset a polyline by `d` to its left (negative: right), mitred vertices
 /// with the mitre clamped to `4 |d|`.
 pub fn offset_polyline(l: &[Point], d: f64) -> Vec<Point> {
@@ -349,8 +417,10 @@ fn set_ring(c: &mut Corridor) {
     };
 }
 
-fn positive(s: f64) -> Option<f64> {
-    (s.is_finite() && s > 0.0).then_some(s)
+fn authored_near(b: &BreaklineSettings) -> Option<f64> {
+    let near = &b.near_spacing;
+    (near.source != Source::Default && near.value.is_finite() && near.value > 0.0)
+        .then_some(near.value)
 }
 
 /// Build the tag plan of one area. `h` is the area cell size and `rings`
@@ -359,10 +429,11 @@ pub fn plan(
     area_name: &str,
     breaklines: &[BreaklineSettings],
     regions: &[RefinementRegion],
-    h: f64,
+    area_spacing: Point,
     rings: &[Vec<Point>],
     opts: &TagOptions,
 ) -> Result<Plan, TagError> {
+    let h = area_spacing[0].min(area_spacing[1]);
     let sc = opts.sidecar.as_ref();
     let mut rec = TagRecord {
         sidecar: sc.map_or(Value::Null, |s| s.record.clone()),
@@ -373,9 +444,6 @@ pub fn plan(
             for t in &e.ignored {
                 rec.ignored
                     .push(json!({"feature": feature.as_str(), "name": name, "text": t}));
-            }
-            if e.source == "sidecar" {
-                rec.sidecar_matched.push((feature, name.trim().to_string()));
             }
             if let Some(t) = &e.tag {
                 let mut v = t.json();
@@ -397,7 +465,7 @@ pub fn plan(
             note(Feature::Breakline, &b.name, &e, "", &mut rec);
             continue;
         };
-        let near = positive(b.near_spacing.value);
+        let near = authored_near(b);
         let effect = match t.kind {
             Kind::Skip => {
                 line_use[i] = LineUse::Skip;
@@ -423,7 +491,7 @@ pub fn plan(
                         spacing: Some(ds),
                         count: None,
                         follow_exactly: true,
-                        role: Role::Other,
+                        role: Role::Constraint,
                         label: b.name.clone(),
                     });
                 }
@@ -487,7 +555,7 @@ pub fn plan(
         }
         let near = banks
             .iter()
-            .filter_map(|(i, _)| positive(breaklines[*i].near_spacing.value))
+            .filter_map(|(i, _)| authored_near(&breaklines[*i]))
             .fold(f64::INFINITY, f64::min);
         let dl = vals
             .get("dl")
@@ -539,7 +607,7 @@ pub fn plan(
     let mut strip_lines: Vec<StripLine> = Vec::new();
     for (g, (i, t)) in strips.iter().enumerate() {
         let b = &breaklines[*i];
-        let ds = t.get("ds").or(positive(b.near_spacing.value)).unwrap_or(h);
+        let ds = t.get("ds").or(authored_near(b)).unwrap_or(h);
         let rep = t.get("rep").unwrap_or(0.0) as i32;
         let w = t.get("w").unwrap_or(0.0);
         let serr = |d: String| TagError::new("strip-offset-invalid", "breakline", &b.name, d);
@@ -547,6 +615,11 @@ pub fn plan(
             return Err(serr("strips need a one-part line".into()));
         }
         let base = part_line(b, 0);
+        if base.len() < 2 {
+            return Err(serr(
+                "the centerline has fewer than two distinct points".into(),
+            ));
+        }
         let offs: Vec<(i32, Vec<Point>)> = (-rep..=rep)
             .map(|k| {
                 (
@@ -560,15 +633,10 @@ pub fn plan(
             })
             .collect();
         for (k, o) in &offs {
-            if *k == 0 {
-                continue;
-            }
             if self_intersects(o) {
                 return Err(serr(format!("offset {k} intersects itself")));
             }
-            if o.iter()
-                .any(|&p| !rings.iter().any(|r| winding_inside(p, r) == Some(true)))
-            {
+            if !strip_inside(o, rings) {
                 return Err(serr(format!("offset {k} leaves the 2D area")));
             }
         }
@@ -595,7 +663,26 @@ pub fn plan(
                 ring: Vec::new(),
                 mean_width: 0.0,
             };
-            let ccw = geom::signed_area(&ring_of(&c.banks)) >= 0.0;
+            let ring = ring_of(&c.banks);
+            let caps = [
+                [ring[0], ring[ring.len() - 1]],
+                [
+                    c.banks[0][c.banks[0].len() - 1],
+                    c.banks[1][c.banks[1].len() - 1],
+                ],
+            ];
+            if !simple_ring(&ring)
+                || caps.iter().any(|cap| !strip_inside(cap, rings))
+                || rings
+                    .iter()
+                    .any(|r| r.iter().any(|&p| winding_inside(p, &ring) == Some(true)))
+            {
+                return Err(serr(format!(
+                    "row {} is degenerate or leaves the 2D area",
+                    offs[r].0
+                )));
+            }
+            let ccw = geom::signed_area(&ring) >= 0.0;
             if !ccw {
                 c.banks.swap(0, 1);
             }
@@ -626,51 +713,50 @@ pub fn plan(
     let mut seeds = Vec::new();
     let mut crosses: Vec<(usize, Vec<Point>, String)> = Vec::new();
     for c in 0..corridors.len() {
+        if corridors[c].group.is_some() {
+            continue; // Strip rows keep their shared offset lines and caps.
+        }
         for end in [0usize, 1] {
             let ends: [Point; 2] = std::array::from_fn(|s| {
                 let b = &corridors[c].banks[s];
                 if end == 0 { b[0] } else { b[b.len() - 1] }
             });
             let tol = 0.5 * corridors[c].dl;
-            let hit = (0..corridors.len()).find(|&d| {
-                d != c
-                    && (corridors[c].group.is_none() || corridors[c].group != corridors[d].group)
-                    && ends.iter().all(|&p| {
-                        let dd = &corridors[d];
-                        dist_to_polyline(p, &dd.banks[0]).min(dist_to_polyline(p, &dd.banks[1]))
+            let hit = corridors.iter().enumerate().find_map(|(d, target)| {
+                if d == c
+                    || !ends.iter().all(|&p| {
+                        dist_to_polyline(p, &target.banks[0])
+                            .min(dist_to_polyline(p, &target.banks[1]))
                             <= tol
-                            || winding_inside(p, &dd.ring) == Some(true)
+                            || winding_inside(p, &target.ring) == Some(true)
                     })
+                {
+                    return None;
+                }
+                let near_bank = |p: Point| {
+                    usize::from(
+                        dist_to_polyline(p, &target.banks[1])
+                            < dist_to_polyline(p, &target.banks[0]),
+                    )
+                };
+                let sb = near_bank(ends[0]);
+                if sb != near_bank(ends[1]) {
+                    return None; // An overlap is classified later.
+                }
+                let snapped = ends.map(|p| nearest_on_polyline(p, &target.banks[sb]));
+                let other = snapped.map(|p| nearest_on_polyline(p, &target.banks[1 - sb]));
+                let banks = snapped_banks(&corridors[c], end, snapped, other)?;
+                Some((d, snapped, other, banks))
             });
-            let Some(d) = hit else { continue };
-            let dd = corridors[d].clone();
-            let near_bank = |p: Point| {
-                if dist_to_polyline(p, &dd.banks[0]) <= dist_to_polyline(p, &dd.banks[1]) {
-                    0
-                } else {
-                    1
-                }
+            let Some((d, snapped, other, banks)) = hit else {
+                continue;
             };
-            let sides = [near_bank(ends[0]), near_bank(ends[1])];
-            if sides[0] != sides[1] {
-                continue; // crosses the other corridor: overlap faces become patches
-            }
-            let sb = sides[0];
-            let snapped: [Point; 2] =
-                std::array::from_fn(|s| nearest_on_polyline(ends[s], &dd.banks[sb]));
-            let other: [Point; 2] =
-                std::array::from_fn(|s| nearest_on_polyline(snapped[s], &dd.banks[1 - sb]));
+            corridors[c].banks = banks;
+            set_ring(&mut corridors[c]);
             for s in 0..2 {
-                let b = &mut corridors[c].banks[s];
-                if end == 0 {
-                    b[0] = snapped[s];
-                } else {
-                    let n = b.len();
-                    b[n - 1] = snapped[s];
-                }
                 crosses.push((d, vec![snapped[s], other[s]], corridors[c].label.clone()));
                 rec.inferred.push(json!({
-                    "kind": "junction_cross", "corridor": dd.label, "from": corridors[c].label,
+                    "kind": "junction_cross", "corridor": corridors[d].label, "from": corridors[c].label,
                     "length": dist(snapped[s], other[s]),
                 }));
             }
@@ -679,7 +765,7 @@ pub fn plan(
                 0.25 * (snapped[0][0] + snapped[1][0] + other[0][0] + other[1][0]),
                 0.25 * (snapped[0][1] + snapped[1][1] + other[0][1] + other[1][1]),
             ];
-            seeds.push((seed, vec![d, c], corridors[c].dl.min(dd.dl)));
+            seeds.push((seed, vec![d, c], corridors[c].dl.min(corridors[d].dl)));
             for ch in rec.channels.iter_mut() {
                 if ch["corridors"]
                     .as_array()
@@ -689,9 +775,6 @@ pub fn plan(
                 }
             }
         }
-    }
-    for c in corridors.iter_mut() {
-        set_ring(c);
     }
     // Lines: channel banks, strip lines, end arcs, junction crosses.
     for (ci, c) in corridors.iter().enumerate() {
@@ -713,7 +796,7 @@ pub fn plan(
     for (pts, sides, label) in strip_lines {
         if let Some(l) = lines
             .iter_mut()
-            .find(|l| l.points == pts && l.role == Role::Other)
+            .find(|l| l.points == pts && l.role == Role::Constraint)
         {
             l.role = Role::Bank(sides);
             continue;
@@ -833,7 +916,7 @@ pub fn plan(
         );
     }
     let e = tags::effective(Feature::Area, area_name, sc)?;
-    let area_use = region_tag(e.tag.as_ref(), h, h);
+    let area_use = region_tag(e.tag.as_ref(), h, area_spacing[0]);
     note(
         Feature::Area,
         area_name,

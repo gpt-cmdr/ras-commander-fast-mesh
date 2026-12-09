@@ -58,6 +58,7 @@ use std::fmt;
 pub enum FcError {
     Json(String),
     InvalidInput(String),
+    Tag(tags::TagError),
     NonFinite {
         what: &'static str,
         id: u32,
