@@ -247,6 +247,8 @@ fn the_same_run_gives_the_same_manifest_bytes() {
     let (d, g) = project("twice");
     let mut req = stored(&g, Output::DryRun);
     req.repair = Some(RepairOptions::default());
+    // Pin the DSS data date; otherwise runs that straddle a second differ.
+    req.data_date = Some("01Jan2000 00:00:00".into());
     let first = without_clock(pipeline::run(&req).unwrap());
     for _ in 0..3 {
         // Each run builds new hash maps with new random keys.
