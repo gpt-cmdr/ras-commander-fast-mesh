@@ -182,6 +182,36 @@ pub fn is_within(inner: &Path, outer: &Path) -> Result<bool, PipelineError> {
     Ok(i.ancestors().any(|a| eq_path(a, &o)))
 }
 
+/// Give the owner write access to `path` if it lacks it. `std::fs::copy`
+/// carries the source's permissions to the copy (on Windows the read-only
+/// attribute), so a copy of a read-only input is read-only too: HDF5 cannot
+/// open it for writing, and Windows refuses to rename another file onto it.
+/// Copies this crate writes to must therefore be made writable; the input
+/// itself is never touched.
+pub fn make_writable(path: &Path) -> std::io::Result<()> {
+    let mut perm = std::fs::metadata(path)?.permissions();
+    #[cfg(unix)]
+    {
+        // `readonly()` is false when any write bit is set (e.g. 0464), so test
+        // the owner-write bit directly.
+        use std::os::unix::fs::PermissionsExt;
+        if perm.mode() & 0o200 != 0 {
+            return Ok(());
+        }
+        perm.set_mode(perm.mode() | 0o200);
+    }
+    #[cfg(not(unix))]
+    {
+        if !perm.readonly() {
+            return Ok(());
+        }
+        // Windows: clears FILE_ATTRIBUTE_READONLY only (no ACL change).
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(false);
+    }
+    std::fs::set_permissions(path, perm)
+}
+
 /// What [`copy_tree`] copied.
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct CopyStats {
@@ -222,6 +252,9 @@ fn copy_dir(src: &Path, dst: &Path, stats: &mut CopyStats) -> Result<(), Pipelin
             copy_dir(&from, &to, stats)?;
         } else {
             let n = std::fs::copy(&from, &to).map_err(|e| io_err(&from, e))?;
+            // The project copy is a new, writable project: the run replaces
+            // its geometry files, and HEC-RAS writes to it afterwards.
+            make_writable(&to).map_err(|e| io_err(&to, e))?;
             stats.files += 1;
             stats.bytes += n;
         }
@@ -341,5 +374,51 @@ mod tests {
         let e = check_unchanged(&d).unwrap_err();
         assert!(matches!(e, PipelineError::Verify(_)), "{e}");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn set_readonly(path: &Path, readonly: bool) {
+        let mut perm = std::fs::metadata(path).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(readonly);
+        std::fs::set_permissions(path, perm).unwrap();
+    }
+
+    /// A read-only input project gives a writable project copy (the run then
+    /// replaces its geometry files in place), and the input stays read-only.
+    #[test]
+    fn copy_tree_makes_read_only_files_writable() {
+        let root = std::env::temp_dir().join(format!("fm-fsx-ro-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let f = src.join("g.g01.hdf");
+        std::fs::write(&f, b"bytes").unwrap();
+        set_readonly(&f, true);
+        let dst = root.join("dst");
+        copy_tree(&src, &dst).unwrap();
+        let copy = dst.join("g.g01.hdf");
+        assert!(!std::fs::metadata(&copy).unwrap().permissions().readonly());
+        assert!(std::fs::metadata(&f).unwrap().permissions().readonly());
+        // Renaming a staged file onto the copy (as publishing does) works.
+        write_atomic(&copy, b"new").unwrap();
+        assert_eq!(std::fs::read(&copy).unwrap(), b"new");
+        make_writable(&copy).unwrap(); // already writable: no-op
+        set_readonly(&f, false);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Group-write without owner-write (0464) is not `readonly()`, but the
+    /// owner still cannot write; make_writable must add owner-write.
+    #[cfg(unix)]
+    #[test]
+    fn make_writable_adds_owner_write_when_only_group_can_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = std::env::temp_dir().join(format!("fm-fsx-0464-{}", std::process::id()));
+        std::fs::write(&f, b"bytes").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o464)).unwrap();
+        make_writable(&f).unwrap();
+        let mode = std::fs::metadata(&f).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o664);
+        let _ = std::fs::remove_file(&f);
     }
 }

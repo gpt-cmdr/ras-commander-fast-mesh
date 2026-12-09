@@ -165,6 +165,59 @@ fn synthetic_standalone_round_trip() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+fn set_readonly(path: &Path, readonly: bool) {
+    let mut perm = std::fs::metadata(path).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    perm.set_readonly(readonly);
+    std::fs::set_permissions(path, perm).unwrap();
+}
+
+/// A read-only source `.g##.hdf` (for example one extracted or archived with
+/// the read-only attribute) must not make replace mode fail: the staged copy
+/// inherits the source's permissions and HDF5 then could not open it for
+/// writing ("hdf5: open ...fm-tmp"). The source stays read-only and unchanged.
+#[test]
+fn replace_from_read_only_source() {
+    let d = tmpdir("readonly");
+    let src = d.join("ro.g01.hdf");
+    let area = grid();
+    write_standalone(
+        &src,
+        std::slice::from_ref(&area),
+        &StandaloneOptions::default(),
+    )
+    .unwrap();
+    set_readonly(&src, true);
+    let before = std::fs::read(&src).unwrap();
+
+    let mut unlocked = area.clone();
+    unlocked.locked = false;
+    let out = d.join("out.g01.hdf");
+    replace_area_in_copy(&src, &out, &unlocked, false).unwrap();
+    assert!(!read_area(&out, "Grid Area").unwrap().locked);
+    assert!(!std::fs::metadata(&out).unwrap().permissions().readonly());
+    assert!(std::fs::metadata(&src).unwrap().permissions().readonly());
+    assert_eq!(std::fs::read(&src).unwrap(), before);
+    let leftovers = std::fs::read_dir(&d)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().contains(".fm-"))
+        .count();
+    assert_eq!(leftovers, 0);
+
+    // The same mesh as from a writable source.
+    set_readonly(&src, false);
+    let out_rw = d.join("out_rw.g01.hdf");
+    replace_area_in_copy(&src, &out_rw, &unlocked, false).unwrap();
+    assert_eq!(
+        read_area(&out, "Grid Area").unwrap().facepoints_coordinate,
+        read_area(&out_rw, "Grid Area")
+            .unwrap()
+            .facepoints_coordinate
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn rejects_bad_names() {
     let d = tmpdir("names");
