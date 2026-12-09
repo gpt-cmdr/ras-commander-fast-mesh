@@ -127,12 +127,16 @@ $envNames = 'CARGO_HOME', 'CARGO_TARGET_DIR', 'CARGO_INCREMENTAL', 'SOURCE_DATE_
 $results = @()
 $toolchainInfo = $null
 $n = 0
-$WorkRoot = @($WorkRoot | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+# Resolve relative paths against the PowerShell location now, before the build
+# changes it.
+function Resolve-OutputPath([string]$Path) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path) }
+$WorkRoot = @($WorkRoot | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | ForEach-Object { Resolve-OutputPath $_ })
 if ($WorkRoot.Count -eq 0) { throw 'No work root given' }
+if ($OutDir) { $OutDir = Resolve-OutputPath $OutDir }
+if ($Receipt) { $Receipt = Resolve-OutputPath $Receipt }
 
 foreach ($work in $WorkRoot) {
     $n++
-    $work = [IO.Path]::GetFullPath($work)
     if ([IO.Directory]::Exists($work) -and @(Get-ChildItem -LiteralPath $work -Force).Count -gt 0) {
         throw "Work root $work is not empty; every build must start clean"
     }
@@ -170,7 +174,6 @@ foreach ($work in $WorkRoot) {
                 rustc  = (& $rustc -vV) -join "`n"
                 cargo  = Get-FirstLine $cargo @('-V')
                 cmake  = Get-FirstLine 'cmake' @('--version')
-                generator = if ($env:CMAKE_GENERATOR) { $env:CMAKE_GENERATOR } else { '(cmake crate default)' }
                 os     = [Environment]::OSVersion.VersionString
             }
         }
@@ -194,6 +197,19 @@ foreach ($work in $WorkRoot) {
                 }
             }
             $toolchainInfo['c_compiler'] = if ($compiler.Count) { $compiler -join '; ' } else { '(no CMake compiler record)' }
+            # The linker's own banner gives its version.
+            $linker = if ($record) { Select-String -LiteralPath $record.FullName -Pattern '^set\(CMAKE_LINKER "([^"]*)"\)' | Select-Object -First 1 } else { $null }
+            $toolchainInfo['linker'] = '(unknown)'
+            if ($linker) {
+                try {
+                    $banner = & $linker.Matches[0].Groups[1].Value 2>&1 | Where-Object { "$_" -match 'Version' } | Select-Object -First 1
+                    if ($banner) { $toolchainInfo['linker'] = "$banner".Trim() }
+                } catch { }
+            }
+            # The generator HDF5 was configured with (also recorded in its build settings).
+            $cache = Get-ChildItem -LiteralPath "$root\target\release\build" -Filter CMakeCache.txt -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            $generator = if ($cache) { Select-String -LiteralPath $cache.FullName -Pattern '^CMAKE_GENERATOR:INTERNAL=(.*)$' | Select-Object -First 1 } else { $null }
+            $toolchainInfo['generator'] = if ($generator) { $generator.Matches[0].Groups[1].Value } else { '(no CMakeCache.txt)' }
         }
         if ($OutDir) {
             [void][IO.Directory]::CreateDirectory($OutDir)
@@ -228,6 +244,7 @@ $lines = @(
     "- cargo: ``$($toolchainInfo.cargo)``",
     "- cmake: ``$($toolchainInfo.cmake)``; generator ``$($toolchainInfo.generator)``",
     "- C compiler: ``$($toolchainInfo.c_compiler)``",
+    "- Linker: ``$($toolchainInfo.linker)``",
     "- OS: ``$($toolchainInfo.os)``",
     "- Verdict: **$verdict**", '',
     '| Build | Work root | Finished (UTC) | Bytes | SHA-256 |',
@@ -240,8 +257,8 @@ $lines += @('', '```text', $toolchainInfo.rustc, '```')
 $text = ($lines -join "`n") + "`n"
 Write-Host $text
 if ($Receipt) {
-    [void][IO.Directory]::CreateDirectory((Split-Path -Parent ([IO.Path]::GetFullPath($Receipt))))
-    [IO.File]::WriteAllText([IO.Path]::GetFullPath($Receipt), $text, (New-Object Text.UTF8Encoding $false))
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $Receipt))
+    [IO.File]::WriteAllText($Receipt, $text, (New-Object Text.UTF8Encoding $false))
 }
 if (-not $identical) { exit 1 }
 exit 0

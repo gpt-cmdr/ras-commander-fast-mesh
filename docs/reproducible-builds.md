@@ -1,9 +1,11 @@
 # Reproducible release builds
 
-A clean Windows release build of one commit gives the same
-`ras-commander-fast-mesh.exe` bytes on every build, whatever the checkout path,
-target directory or build time. Qualification evidence can therefore tie an executable
-SHA-256 to a source commit.
+A clean Windows release build of one commit made with `scripts/reproducible_build.ps1`
+gives the same `ras-commander-fast-mesh.exe` bytes on every build, whatever the work
+root or build time. Qualification evidence can therefore tie such an executable's
+SHA-256 to a source commit. The executable inside the Windows wheel is built by maturin
+without the script's fixed root and `SOURCE_DATE_EPOCH`, so it is not covered by this
+guarantee; it does get the linker flags below.
 
 ## Build and compare
 
