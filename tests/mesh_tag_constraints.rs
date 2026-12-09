@@ -292,6 +292,65 @@ fn split_ends_of_a_short_wide_channel_stay_adjustable() {
 }
 
 #[test]
+fn adjustable_split_ends_reach_a_neighbouring_quad_across_a_divider() {
+    // An ordinary line divides the channel into two quads. Only the east
+    // end is split, so the west quad alone would keep fixed counts while
+    // the east quad needs adjustable ones; they share the dividing arc.
+    let data = area("Box", BOX, 20, 20)
+        + &bank("South [ch:A dl=10 nt=1]", [80., 100.], 20.)
+        + &bank("North [ch:A]", [80., 100.], 100.)
+        + &line("Divider", [90., 10.], [90., 110.], 20)
+        + &bank("East low", [100., 190.], 40.)
+        + &bank("East high", [100., 190.], 80.);
+    let m = mesh(&data).unwrap();
+    assert_eq!(audit(&m)["channels"][0]["quad_regions"], 2, "{}", audit(&m));
+    let at = |x: f64| count_surface_faces(&m, |[px, py]| px == x && (20. ..=100.).contains(&py));
+    assert_eq!(at(80.), at(90.));
+    assert_eq!(at(90.), at(100.));
+}
+
+#[test]
+fn split_ends_and_dividers_mesh_in_small_corridors() {
+    // Sweep corridor lengths, divider placements, end splits and cross
+    // counts; every combination must mesh with matched quad sides.
+    let splits: [&[f64]; 4] = [&[], &[50.], &[40., 80.], &[30., 60., 90.]];
+    for length in [20., 40., 100.] {
+        let (x0, x1) = (80., 80. + length);
+        for dividers in [&[][..], &[0.5][..], &[0.3, 0.7][..]] {
+            for west in splits {
+                for east in splits {
+                    for nt in [1, 2, 4] {
+                        let mut data = area("Box", BOX, 20, 20)
+                            + &bank(&format!("South [ch:A dl=10 nt={nt}]"), [x0, x1], 20.)
+                            + &bank("North [ch:A]", [x0, x1], 100.);
+                        for (i, f) in dividers.iter().enumerate() {
+                            let x = (x0 + f * length).round();
+                            data += &line(&format!("Divider {i}"), [x, 10.], [x, 110.], 20);
+                        }
+                        for (i, &y) in west.iter().enumerate() {
+                            data += &bank(&format!("West {i}"), [10., x0], y);
+                        }
+                        for (i, &y) in east.iter().enumerate() {
+                            data += &bank(&format!("East {i}"), [x1, 190.], y);
+                        }
+                        let case = format!(
+                            "length={length} dividers={dividers:?} west={west:?} east={east:?} nt={nt}"
+                        );
+                        let m = mesh(&data).unwrap_or_else(|e| panic!("{case}: {e:?}"));
+                        assert_eq!(
+                            audit(&m)["channels"][0]["quad_regions"],
+                            dividers.len() + 1,
+                            "{case}: {}",
+                            audit(&m)
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn sparse_samples_do_not_merge_a_survey_into_a_bent_tagged_arc() {
     let data = area("Box", BOX, 20, 20)
         + &bank("Survey", [20., 180.], 80.)

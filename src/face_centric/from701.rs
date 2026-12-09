@@ -489,6 +489,82 @@ fn refinement_size(r: &RefinementRegion) -> f64 {
 /// its widest end from the other bank.
 pub const WANDER_RATIO: f64 = 3.0;
 
+/// Which cross runs of tagged quads get a spacing instead of fixed counts.
+///
+/// The generator matches face counts on each quad's longer pair of sides. When
+/// the cross runs are that pair, every run in a chain linked by shared arcs and
+/// by matched pairs must reach one count. Fixed integer counts (`n` or the
+/// number of pieces, whichever is larger) can only do that if they already
+/// agree, so a chain whose totals differ is made adjustable as a whole. The
+/// adjustability spreads to every run that shares an arc with the chain; all
+/// other runs keep integer counts. `across` gives a corridor's cross count, or
+/// `None` for a cross spacing.
+fn adjustable_cross_runs(
+    quads: &[(usize, Vec<Vec<usize>>, bool)],
+    across: impl Fn(usize) -> Option<u32>,
+) -> Vec<Vec<bool>> {
+    fn find(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    fn union(parent: &mut [usize], a: usize, b: usize) {
+        let (ra, rb) = (find(parent, a), find(parent, b));
+        if ra != rb {
+            parent[ra.max(rb)] = ra.min(rb);
+        }
+    }
+    let runs: Vec<(usize, usize)> = quads
+        .iter()
+        .enumerate()
+        .flat_map(|(q, (_, cross, _))| (0..cross.len()).map(move |r| (q, r)))
+        .collect();
+    let mut parent: Vec<usize> = (0..runs.len()).collect();
+    // Matched pairs: the cross runs of a quad whose cross runs are its longer sides.
+    let mut first = 0;
+    for (_, cross, along) in quads {
+        if *along {
+            for r in 1..cross.len() {
+                union(&mut parent, first, first + r);
+            }
+        }
+        first += cross.len();
+    }
+    // Shared arcs: the same run seen from two neighbouring faces.
+    let mut owner: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    for (k, &(q, r)) in runs.iter().enumerate() {
+        for &a in &quads[q].1[r] {
+            match owner.get(&a) {
+                Some(&o) => union(&mut parent, o, k),
+                None => {
+                    owner.insert(a, k);
+                }
+            }
+        }
+    }
+    // Fixed totals of the matched runs in each chain: (first total, totals differ).
+    let mut totals: std::collections::BTreeMap<usize, (u32, bool)> =
+        std::collections::BTreeMap::new();
+    for (k, &(q, r)) in runs.iter().enumerate() {
+        let (corridor, cross, along) = &quads[q];
+        let (true, Some(n)) = (*along, across(*corridor)) else {
+            continue;
+        };
+        let total = n.max(cross[r].len() as u32);
+        let root = find(&mut parent, k);
+        let e = totals.entry(root).or_insert((total, false));
+        e.1 |= e.0 != total;
+    }
+    let mut out: Vec<Vec<bool>> = quads.iter().map(|(_, c, _)| vec![false; c.len()]).collect();
+    for (k, &(q, r)) in runs.iter().enumerate() {
+        let root = find(&mut parent, k);
+        out[q][r] = totals.get(&root).is_some_and(|t| t.1);
+    }
+    out
+}
+
 fn quad_wanders(geoms: &[ArcGeom], cross_runs: &[Vec<usize>], bank_runs: &[Vec<usize>]) -> bool {
     if bank_runs.len() != 2 {
         return false;
@@ -1037,6 +1113,8 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
     // Across sizes for cross-run arcs of quad faces: arc index -> (spacing, count).
     let mut cross_size: std::collections::BTreeMap<usize, (Option<f64>, Option<u32>)> =
         std::collections::BTreeMap::new();
+    // Cross runs of each quad face: (corridor, runs, runs are the matched pair).
+    let mut quad_cross: Vec<(usize, Vec<Vec<usize>>, bool)> = Vec::new();
     let mut tag_record = plan.as_ref().map(|p| {
         let mut r = p.record.clone();
         r.rejected.extend(pruned.iter().cloned());
@@ -1097,73 +1175,11 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                                 .map(|&a| tagmap::polyline_length(&geoms[a].points))
                                 .sum()
                         };
-                        // The generator matches counts on the longer pair of sides.
-                        // When the ends are longer than the banks and split into
-                        // different counts, fixed counts there cannot be matched:
-                        // give those pieces a spacing so the generator can adjust them.
-                        let ends_adjustable = match c.across {
-                            tagmap::Across::Count(n) => {
-                                let total = |run: &Vec<usize>| n.max(run.len() as u32);
-                                cross_runs.iter().map(|r| run_length(r)).sum::<f64>()
-                                    > bank_runs.iter().map(|r| run_length(r)).sum::<f64>()
-                                    && cross_runs.iter().any(|r| total(r) != total(&cross_runs[0]))
-                            }
-                            tagmap::Across::Spacing(_) => false,
-                        };
-                        for run in &cross_runs {
-                            let mut pieces: Vec<_> = run.to_vec();
-                            // Neighbors traverse the same run in opposite directions.
-                            if pieces.first() > pieces.last() {
-                                pieces.reverse();
-                            }
-                            let lengths: Vec<_> = pieces
-                                .iter()
-                                .map(|&a| tagmap::polyline_length(&geoms[a].points))
-                                .collect();
-                            let length: f64 = lengths.iter().sum();
-                            let mut distance = 0.0;
-                            let mut assigned = 0;
-                            for (i, (a, piece_len)) in pieces.into_iter().zip(lengths).enumerate() {
-                                let want = match c.across {
-                                    tagmap::Across::Count(n) if ends_adjustable => {
-                                        (Some(length / f64::from(n.max(1))), None)
-                                    }
-                                    tagmap::Across::Count(n) => {
-                                        // Use cumulative rounded positions, leaving one face
-                                        // for each remaining piece. If n is too small, give
-                                        // each piece one face.
-                                        let total = n.max(run.len() as u32);
-                                        let remaining = (run.len() - i - 1) as u32;
-                                        distance += piece_len;
-                                        let ideal =
-                                            (distance / length * f64::from(total)).round() as u32;
-                                        let end = if remaining == 0 {
-                                            total
-                                        } else {
-                                            ideal.clamp(assigned + 1, total - remaining)
-                                        };
-                                        let count = end - assigned;
-                                        assigned = end;
-                                        (None, Some(count))
-                                    }
-                                    tagmap::Across::Spacing(d) => (Some(d), None),
-                                };
-                                if *role_of(planar.arcs[a].id) == Role::Constraint {
-                                    let arc = &planar.arcs[a];
-                                    if (arc.spacing, arc.count) != want {
-                                        rec.cross_conflicts += 1;
-                                    }
-                                    continue;
-                                }
-                                match cross_size.get(&a) {
-                                    Some(old) if *old != want => rec.cross_conflicts += 1,
-                                    Some(_) => {}
-                                    None => {
-                                        cross_size.insert(a, want);
-                                    }
-                                }
-                            }
-                        }
+                        // The generator matches counts on the longer pair of sides;
+                        // remember whether that pair is the cross runs.
+                        let along = cross_runs.iter().map(|r| run_length(r)).sum::<f64>()
+                            > bank_runs.iter().map(|r| run_length(r)).sum::<f64>();
+                        quad_cross.push((corridor, cross_runs, along));
                         *rec.quads.entry(corridor).or_default() += 1;
                         let name = format!("{} quad {}", area.name, c.label);
                         region_info.push(json!({
@@ -1342,6 +1358,68 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
             "area {:?}: no planar face lies inside the perimeter",
             area.name
         )));
+    }
+    if let (Some(rec), Some(p)) = (tag_record.as_mut(), &plan) {
+        let adjustable = adjustable_cross_runs(&quad_cross, |c| match p.corridors[c].across {
+            tagmap::Across::Count(n) => Some(n),
+            tagmap::Across::Spacing(_) => None,
+        });
+        for (q, (corridor, cross_runs, _)) in quad_cross.iter().enumerate() {
+            let c = &p.corridors[*corridor];
+            for (r, run) in cross_runs.iter().enumerate() {
+                let mut pieces: Vec<_> = run.to_vec();
+                // Neighbors traverse the same run in opposite directions.
+                if pieces.first() > pieces.last() {
+                    pieces.reverse();
+                }
+                let lengths: Vec<_> = pieces
+                    .iter()
+                    .map(|&a| tagmap::polyline_length(&geoms[a].points))
+                    .collect();
+                let length: f64 = lengths.iter().sum();
+                let mut distance = 0.0;
+                let mut assigned = 0;
+                for (i, (a, piece_len)) in pieces.into_iter().zip(lengths).enumerate() {
+                    let want = match c.across {
+                        tagmap::Across::Count(n) if adjustable[q][r] => {
+                            (Some(length / f64::from(n.max(1))), None)
+                        }
+                        tagmap::Across::Count(n) => {
+                            // Use cumulative rounded positions, leaving one face
+                            // for each remaining piece. If n is too small, give
+                            // each piece one face.
+                            let total = n.max(run.len() as u32);
+                            let remaining = (run.len() - i - 1) as u32;
+                            distance += piece_len;
+                            let ideal = (distance / length * f64::from(total)).round() as u32;
+                            let end = if remaining == 0 {
+                                total
+                            } else {
+                                ideal.clamp(assigned + 1, total - remaining)
+                            };
+                            let count = end - assigned;
+                            assigned = end;
+                            (None, Some(count))
+                        }
+                        tagmap::Across::Spacing(d) => (Some(d), None),
+                    };
+                    if *role_of(planar.arcs[a].id) == Role::Constraint {
+                        let arc = &planar.arcs[a];
+                        if (arc.spacing, arc.count) != want {
+                            rec.cross_conflicts += 1;
+                        }
+                        continue;
+                    }
+                    match cross_size.get(&a) {
+                        Some(old) if *old != want => rec.cross_conflicts += 1,
+                        Some(_) => {}
+                        None => {
+                            cross_size.insert(a, want);
+                        }
+                    }
+                }
+            }
+        }
     }
     if let Some(rec) = tag_record.as_mut() {
         for (&a, &(spacing, count)) in &cross_size {
