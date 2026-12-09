@@ -1,0 +1,75 @@
+name: reproducible build
+
+# Two clean release builds of one commit, at two work roots with paths of different
+# lengths, must produce the same ras-commander-fast-mesh.exe SHA-256 (issue #14). Each
+# build compiles the bundled HDF5 C library from source, so this runs only when the
+# release workflow calls it, on manual request, or on a pull request that changes the
+# reproducible-build inputs below. CLB self-hosted Windows lane only; the VM rolls back
+# after the job, and nothing is cached so both builds start clean.
+on:
+  pull_request:
+    paths:
+      - .cargo/config.toml
+      - .gitattributes
+      - scripts/reproducible_build.ps1
+      - .github/workflows/reproducible.yml
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reproducible-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.100.0"
+
+jobs:
+  rebuild-and-compare:
+    name: windows / rebuild twice and compare
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Windows, X64, clb-ci-windows]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        shell: bash
+        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+
+      # hdf5-metno-src needs CMake on PATH (same rule as ci.yml).
+      - name: CMake
+        shell: bash
+        run: |
+          if command -v cmake >/dev/null 2>&1; then
+            echo "cmake from the runner image: $(command -v cmake)"
+          else
+            uv tool install "cmake==3.31.10"
+            bin="$(uv tool dir --bin)"
+            echo "$bin" >> "$GITHUB_PATH"
+            export PATH="$(cygpath -u "$bin"):$PATH"
+          fi
+          cmake --version
+
+      - name: Build twice and compare SHA-256
+        shell: powershell
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP 'repro'
+          & .\scripts\reproducible_build.ps1 -Toolchain $env:RUST_TOOLCHAIN `
+            -WorkRoot (Join-Path $base 'a'), (Join-Path $base 'second-longer-root') `
+            -Receipt (Join-Path $base 'receipt.md') -Clean
+          $code = $LASTEXITCODE
+          $receipt = Join-Path $base 'receipt.md'
+          if (Test-Path -LiteralPath $receipt) { Get-Content -LiteralPath $receipt | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY }
+          exit $code
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: reproducible-build-receipt
+          path: ${{ runner.temp }}/repro/receipt.md
+          if-no-files-found: warn
+          retention-days: 30
