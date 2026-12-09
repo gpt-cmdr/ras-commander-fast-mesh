@@ -9,7 +9,7 @@ SHA-256 to a source commit.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\reproducible_build.ps1 `
-    -WorkRoot D:\repro\a, D:\repro\second-build -Receipt D:\repro\receipt.md -Clean
+    -WorkRoot "D:\repro\a,D:\repro\second-build" -Receipt D:\repro\receipt.md -Clean
 ```
 
 `scripts/reproducible_build.ps1` builds the committed tree only (`git archive`), in each

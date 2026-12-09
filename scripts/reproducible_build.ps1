@@ -29,7 +29,8 @@
     CARGO_HOME remain for the caller to remove.
 
 .PARAMETER WorkRoot
-    One or more work roots. Each must be absent or empty. Use roots whose paths have
+    One or more work roots, as an array or one comma-separated string (powershell -File
+    passes a single string). Each must be absent or empty. Use roots whose paths have
     different lengths to show that the real path does not leak into the image.
 
 .PARAMETER Source
@@ -53,7 +54,7 @@
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts\reproducible_build.ps1 `
-        -WorkRoot D:\repro\a, D:\repro\second-build -Receipt D:\repro\receipt.md -Clean
+        -WorkRoot "D:\repro\a,D:\repro\second-build" -Receipt D:\repro\receipt.md -Clean
 #>
 [CmdletBinding()]
 param(
@@ -126,6 +127,8 @@ $envNames = 'CARGO_HOME', 'CARGO_TARGET_DIR', 'CARGO_INCREMENTAL', 'SOURCE_DATE_
 $results = @()
 $toolchainInfo = $null
 $n = 0
+$WorkRoot = @($WorkRoot | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($WorkRoot.Count -eq 0) { throw 'No work root given' }
 
 foreach ($work in $WorkRoot) {
     $n++
