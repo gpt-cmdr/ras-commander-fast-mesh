@@ -1918,6 +1918,28 @@ mod tests {
     }
 
     #[test]
+    fn strip_offsets_cannot_cross_a_thin_area_hole() {
+        // The hole crosses every offset, but none of its vertices lies inside a row,
+        // so only the offset-level containment check can reject it.
+        let mut s = settings(50.0);
+        s.breaklines.push(line(
+            "Levee [hg ds=40 rep=1 w=50]",
+            vec![[200.0, 300.0], [1600.0, 300.0]],
+        ));
+        let mut a = wide(&s);
+        a.perimeter.push(vec![
+            [700.0, 200.0],
+            [710.0, 200.0],
+            [710.0, 400.0],
+            [700.0, 400.0],
+        ]);
+        assert!(matches!(
+            derive_meshable(&a, &tagged()),
+            Err(DeriveError::Tag(e)) if e.code == "strip-offset-invalid"
+        ));
+    }
+
+    #[test]
     fn tag_errors_are_typed() {
         let code = |s: &LegacyMeshSettings| match derive(&wide(s), &tagged()) {
             Err(DeriveError::Tag(e)) => e.code,
