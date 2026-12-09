@@ -1,19 +1,19 @@
 # Mesh profiles
 
 Select the mesher with `mesh --profile <name>`. The default is `hec701-exact`.
-Existing `--mode legacy_701` and `--mode face_centric` commands select
-`hec701-exact` and `ras2025-exact`, respectively. If both flags are supplied,
-they must select the same mesh type.
+Each mode selects its default profile when used without `--profile`. If both
+flags are supplied, they must select the same mesh type.
 
-| Profile | Label | Availability |
-| --- | --- | --- |
-| `hec701-exact` | Official equivalent: HEC-RAS 7.0.1 | Available |
-| `ras2025-exact` | Official equivalent: RAS2025 (build 0.1.0.5048) | Available |
-| `hec701-fast` | Fast, 7.0.1 type (not official-equivalent) | Planned |
-| `ras2025-fast` | Fast, RAS2025 type (not official-equivalent) | Planned |
-| `rascmdr-7x` | RAS2025-type mesh for HEC-RAS 7.x, not an official equivalent | Available (`face_centric`) |
+| Profile | Label | Availability | Default mode |
+| --- | --- | --- | --- |
+| `hec701-exact` | Official equivalent: HEC-RAS 7.0.1 | Available | `legacy_701` |
+| `hec702-exact` | Official equivalent: HEC-RAS 7.0.2 | Available | `legacy_702` |
+| `ras2025-exact` | Official equivalent: RAS2025 (build 0.1.0.5048) | Available | `face_centric` |
+| `hec701-fast` | Fast, 7.0.1 type (not official-equivalent) | Planned | |
+| `ras2025-fast` | Fast, RAS2025 type (not official-equivalent) | Planned | |
+| `rascmdr-7x` | RAS2025-type mesh for HEC-RAS 7.x, not an official equivalent | Available (`face_centric`) | |
 
-The two exact profiles reproduce the respective reference mesher on qualified
+The exact profiles reproduce the respective reference mesher on qualified
 inputs. See the [7.0.1 corpus results](corpus-results.md) and
 [RAS2025 reference coverage](face-centric.md). Selecting a planned profile
 returns a command-line error.
@@ -24,10 +24,13 @@ refinement-region names, plus an optional `<geometry>.fastmesh.json` sidecar
 or `--tags <file>`. With them, channel banks become quad corridors, high
 ground and divides become constant FollowExactly arcs, and refinement regions
 or the area become triangle or Cartesian regions. Its runs always report
-`official_equivalent: false`; the mapping is fast-mesh's own. Without tags it
-derives and meshes the same conceptual mesh as `ras2025-exact`. Every parsed
+`official_equivalent: false`. With the same effective geometry features and
+no tags, it produces the same mesh as `ras2025-exact`. When the build cannot
+read a supplied source HDF, `rascmdr-7x` can derive from 7.x text and an explicit
+`ras2025-exact` request refuses the source. Every parsed
 tag, inferred arc, junction patch and rejected piece is recorded under
 `areas[].derivation.tags`. `--tags` with any other profile is a usage error.
+`rascmdr-7x` refuses `--conceptual`.
 The legacy controls that `ras2025-exact` refuses (`--repair`,
 `--no-enforce-breaklines`) are refused here too.
 
@@ -57,7 +60,7 @@ units. The implicit selection preserves the override and records
 | --- | --- |
 | 7.0.1 generated seeds with `ras701`, stored seeds, and standard breakline enforcement | Eligible for the 7.0.1 claim. `--numbering rasexe` selects compiled geometry and `--numbering rasmapper` selects RAS Mapper's in-memory mesh. These are distinct 7.0.1 reference paths. |
 | `--seed-rules v6fit`, `--no-enforce-breaklines`, or the face-centric-only `--region-type` on a 7.0.1 mesh | Explicit `hec701-exact` refuses these controls. The implicit legacy invocation retains its behavior and reports `official_equivalent: false` with `equivalence_reasons`. |
-| `--force` | Both explicit exact profiles refuse it. Implicit invocations report `official_equivalent: false` and record the validation override. Failed mesh validation also disqualifies a dry-run report. |
+| `--force` | Explicit exact profiles refuse it. Implicit invocations report `official_equivalent: false` and record the validation override. Failed mesh validation also disqualifies a dry-run report. |
 | `--repair` or any `--repair-*` budget or iteration control on a 7.0.1 mesh | Supported for explicit and implicit selection. A qualified run reports `HEC-RAS 7.0.1 equivalent from RAS Commander-repaired inputs` and `input_modified_by: "ras-commander-repair"`. Each area's repair record lists actual decisions, including any seed and perimeter changes. An incomplete repair disqualifies the claim. |
 | Explicit conceptual JSON or native RAS2025 conceptual input | Eligible for the RAS2025 claim for the supplied conceptual mesh. See the reference coverage for qualified inputs. |
 | Conceptual mesh derived from 7.x geometry, including `--region-type` on that path | The run reports `official_equivalent: false` and records the derivation reason because RAS2025 has no equivalent mapping. With explicit conceptual input, `--region-type` has no effect. |

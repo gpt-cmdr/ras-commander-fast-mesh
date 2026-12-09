@@ -9,7 +9,10 @@
   patches), high ground and divides to constant arcs with optional thin quad
   strips, and refinement regions or the area to triangle or Cartesian regions.
   Label: "RAS2025-type mesh for HEC-RAS 7.x, not an official equivalent".
-  Without tags it meshes as `ras2025-exact` does.
+  Untagged runs match `ras2025-exact` when both use the same effective geometry features.
+- Mesh tags preserve independent channels and tagged constraints, validate whole strip
+  rows, and use the area X spacing for Cartesian defaults. Sidecars override malformed
+  name tags and reject duplicate or unmatched feature keys.
 
 ## 0.1.1
 

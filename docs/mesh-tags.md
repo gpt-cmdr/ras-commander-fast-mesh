@@ -12,8 +12,8 @@ The mapping is fast-mesh's own. RAS2025 has no 7.x-to-conceptual-mesh mapping
 **"RAS2025-type mesh for HEC-RAS 7.x, not an official equivalent"**, and its runs never report
 `official_equivalent: true` ([profiles.md](profiles.md)).
 
-Tags are read only by `rascmdr-7x`. `ras2025-exact` and `hec701-exact` ignore names, as before.
-A geometry without tags meshes under `rascmdr-7x` exactly as it meshes under `ras2025-exact`.
+Tags are read only by `rascmdr-7x`. For the same effective geometry features, untagged
+`rascmdr-7x` and `ras2025-exact` produce the same mesh.
 
 ## Grammar
 
@@ -73,8 +73,10 @@ region.
   1% of `dl` end to end are `channel-degenerate`.
 - **End arcs.** A straight end arc joins the two starts, and another joins the two ends. An end arc
   takes `nt` as its face count or `dt` as its spacing. A bank end within `0.5 dl` of another
-  corridor's bank (or inside it) is a **junction end**. There the end arc is omitted, and the bank
-  end is moved onto the other bank (its nearest point).
+  corridor's bank (or inside it) can form a **junction end**. Both banks must approach the
+  receiving bank across the channel, and projection must leave a simple corridor with positive
+  width. A valid junction omits the end arc and moves both ends to their nearest points on the
+  receiving bank. Otherwise the original end is retained.
 - **Sizes.** Bank arcs get spacing `dl`. The quad region gets `max_size = dl` (RAS2025's primary
   size) and `dy = dt`, or the mean corridor width divided by `nt` (the secondary size).
 - **Crossing lines.** A line that crosses the corridor from bank to bank splits it into
@@ -83,7 +85,8 @@ region.
   between such lines is its own quad region. Its corners are the four nodes where its boundary
   changes from a bank to a cross line. The manifest counts resized cross arcs
   (`cross_arcs_resized`). Arcs that two quad regions would size differently keep the first size;
-  these are counted under `cross_arc_conflicts`.
+  these are counted under `cross_arc_conflicts`. Tagged high-ground and divide arcs retain their
+  own spacing at corridor crossings. A different requested cross size is counted as a conflict.
 - **Segment cuts.** A bank longer than 40 `dl` is cut into equal pieces of at most about 40 `dl`. Each
   cut is a straight arc from bank 1 to the nearest point of bank 2. A cut is skipped when it would
   cross a bank or leave the corridor, or when it lies within `2 dl` of a junction cross arc. Short
@@ -93,7 +96,8 @@ region.
   between two runs of the same bank then belong to that bank side.
 - **Lines ending inside a corridor.** An untagged line piece that ends inside a corridor would be
   an internal arc of a quad region. After "Fix Conceptual Mesh", such pieces are removed until none
-  is left. Each removed piece is recorded under `rejected`.
+  is left. Each removed piece is recorded under `rejected`. Tagged high ground and divides keep
+  their spacing, and the enclosing face becomes a triangle-paver patch.
 
 ![A channel corridor: two tagged banks, the two inferred end arcs, quad cells](figures/mesh-tags-channel.svg)
 
@@ -122,8 +126,9 @@ Every patch is recorded with the rule (1, 2 or 3) that made it.
 mitred vertices, with a mitre limit of 4 `w`. Each pair of neighbouring lines bounds one strip row.
 The pairs are the line and its first offset, then each offset and the next. A row is a quad corridor
 with `dl = ds` and `nt = 1`. Its end arcs join the row's two lines at the line ends. This is the
-RAS2025 analogue of 7.x near repeats. An offset that intersects itself or another offset, or
-leaves the 2D area, is `strip-offset-invalid`.
+RAS2025 analogue of 7.x near repeats. Strip rows keep their offset lines and caps at nearby
+junctions. A collapsed centerline, intersecting offsets, or a row that extends outside the area
+or into a hole is `strip-offset-invalid`.
 
 ![A high-ground line with two strip rows on each side](figures/mesh-tags-strips.svg)
 
@@ -134,12 +139,15 @@ Untagged features keep the v1 mapping
 near spacing. A refinement region is a triangle-paver region of min(dx, dy). The area is a
 triangle-paver region at the area cell size. One difference: v1 merges a line lying within 1% of
 the cell size of another line, or within 25% of the cell size of the perimeter, into it. A tagged line is never
-merged away. Lines that would merge into a tagged line merge into it and keep the tagged size.
+merged into an untagged line. Coincident portions of untagged lines keep the tagged spacing
+and FollowExactly setting. Overlapping tagged arcs with incompatible controls or roles return
+`tag-conflict`.
 
 ## Sidecar: `<geometry>.fastmesh.json`
 
 `mesh --profile rascmdr-7x` reads `<geometry file>.fastmesh.json` (for example
 `Muncie.g02.fastmesh.json`) next to the geometry when it exists. `--tags <file>` names another file.
+This profile always derives from geometry and refuses `--conceptual`.
 
 ```json
 {
@@ -158,9 +166,12 @@ merged away. Lines that would merge into a tagged line merge into it and keep th
 ```
 
 - Keys are feature names, compared after trimming, case-sensitively. Values follow the tag grammar
-  above (the bracketed tag only). `""` removes a name tag.
+  above (the bracketed tag only). Literal duplicate keys and keys that match after trimming are
+  `sidecar-duplicate-name`. `""` removes a name tag.
 - A sidecar entry **overrides** the name tag of every feature with that name, and the manifest
-  records `source: "sidecar"` for it. A name in no selected area is `sidecar-unknown-name`.
+  records `source: "sidecar"` for an applied tag. The override takes precedence even if the
+  embedded tag is malformed. A name matching no effective feature in any selected area is
+  `sidecar-unknown-name`.
   Unknown top-level keys or another schema are `sidecar-schema`. An unreadable file is
   `sidecar-io`.
 - `areas` is the only way to tag a 2D area. 7.x area names are at most 16 bytes in the geometry HDF
@@ -206,13 +217,14 @@ feature kind and name, and the offending text.
 | `tag-bad-value` | a value outside its domain |
 | `tag-multiple` | two tags in one name |
 | `tag-not-applicable` | a kind on the wrong feature (e.g. `[tri]` on a breakline) |
-| `tag-conflict` | the two banks disagree on a key; `nt` and `dt` both given |
+| `tag-conflict` | the two banks disagree on a key, `nt` and `dt` are both given, or overlapping tagged arcs have incompatible controls or roles |
 | `channel-unpaired` | a channel id on 1 or more than 2 breaklines, or on a multi-part breakline |
 | `channel-banks-cross` | a channel's banks intersect |
 | `channel-degenerate` | a channel's banks coincide at an end |
-| `strip-offset-invalid` | a strip offset self-intersects, crosses another offset or leaves the area |
+| `strip-offset-invalid` | a strip centerline collapses, offsets intersect, or a row enters a hole or leaves the area |
 | `sidecar-schema` | wrong schema or unknown key in the sidecar |
-| `sidecar-unknown-name` | a sidecar name that matches no feature |
+| `sidecar-duplicate-name` | a feature key repeated literally or after trimming in one section |
+| `sidecar-unknown-name` | a sidecar name that matches no effective feature in any selected area |
 | `sidecar-io` | the sidecar cannot be read |
 
 ## M0.2: which names survive HEC-RAS 7.0.1 (evidence)
