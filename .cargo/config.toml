@@ -1,0 +1,7 @@
+# Deterministic MSVC linking for every Windows build (issue #14). These flags change
+# no code: `/Brepro` replaces the PE timestamp and the debug-directory GUID with
+# content hashes, and `/PDBALTPATH:%_PDB%` records only the PDB file name, not the
+# absolute target path. scripts/reproducible_build.ps1 adds path remapping and a
+# fixed build root; see docs/reproducible-builds.md.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "link-arg=/Brepro", "-C", "link-arg=/PDBALTPATH:%_PDB%"]

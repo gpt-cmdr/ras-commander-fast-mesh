@@ -78,6 +78,24 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn(f"{hashlib.sha256(wheel.read_bytes()).hexdigest()}  {out[2]}", sums)
             self.assertTrue((root / "release-notes.md").read_text().startswith("See [repair]"))
 
+    def test_prepare_appends_the_reproducible_build_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lay_out(root)
+            (root / "reproducible-build").mkdir()
+            (root / "reproducible-build" / "receipt.md").write_text(
+                "# Reproducible release build receipt\n\n- Verdict: **IDENTICAL**\n", encoding="utf-8"
+            )
+            gr.prepare(root, ENV)
+            notes = (root / "release-notes.md").read_text(encoding="utf-8")
+            self.assertTrue(notes.startswith("See [repair]"))
+            self.assertIn("\n## Reproducible build\n\n- Verdict: **IDENTICAL**\n", notes)
+            self.assertNotIn("# Reproducible release build receipt", notes)
+
+    def test_malformed_receipt_is_refused(self):
+        with self.assertRaises(SystemExit):
+            gr.reproducible_build_section("no heading\n")
+
     def test_prepare_refuses_unexpected_wheels(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

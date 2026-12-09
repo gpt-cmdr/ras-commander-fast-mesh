@@ -49,6 +49,14 @@ def release_notes(changelog: str, tag: str, repo_url: str, sha: str) -> str:
     return notes.replace("](docs/", f"]({repo_url}/blob/{sha}/docs/") + "\n"
 
 
+def reproducible_build_section(receipt: str) -> str:
+    """The reproducible-build receipt (toolchain, command, hashes) as a notes section."""
+    lines = receipt.strip().splitlines()
+    if not lines or not lines[0].startswith("# "):
+        raise SystemExit("Malformed reproducible-build receipt")
+    return "\n## Reproducible build\n" + "\n".join(lines[1:]) + "\n"
+
+
 def prepare(root: Path, env: dict[str, str]) -> list[Path]:
     """Check the downloaded wheels, move them to dist/ and write SHA256SUMS and the notes."""
     expected = expected_wheels(env["WHEEL_VERSION"])
@@ -70,6 +78,9 @@ def prepare(root: Path, env: dict[str, str]) -> list[Path]:
     notes = release_notes(
         (root / "CHANGELOG.md").read_text(encoding="utf-8"), env["TAG"], repo_url, env["GITHUB_SHA"]
     )
+    receipt = root / "reproducible-build" / "receipt.md"
+    if receipt.is_file():
+        notes += reproducible_build_section(receipt.read_text(encoding="utf-8"))
     (root / "release-notes.md").write_text(notes, encoding="utf-8")
     return sorted(dist.iterdir(), key=lambda p: p.name)
 
