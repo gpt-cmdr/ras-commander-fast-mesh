@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" font-family="sans-serif" font-size="12">
+  <title>Junction patch where a tributary corridor meets a main corridor</title>
+  <rect width="640" height="320" fill="#ffffff"/>
+  <!-- main corridor -->
+  <polygon points="40,180 600,180 600,260 40,260" fill="#e3edf8"/>
+  <!-- junction patch -->
+  <polygon points="260,180 380,180 380,260 260,260" fill="#fbe3c8"/>
+  <!-- tributary corridor -->
+  <polygon points="270,30 370,30 380,180 260,180" fill="#e3edf8"/>
+  <g stroke="#1f4e8c" stroke-width="3" fill="none">
+    <line x1="40" y1="180" x2="600" y2="180"/>
+    <line x1="40" y1="260" x2="600" y2="260"/>
+    <line x1="270" y1="30" x2="260" y2="180"/>
+    <line x1="370" y1="30" x2="380" y2="180"/>
+  </g>
+  <g stroke="#c0392b" stroke-width="3" stroke-dasharray="6 4">
+    <line x1="260" y1="180" x2="260" y2="260"/>
+    <line x1="380" y1="180" x2="380" y2="260"/>
+    <line x1="270" y1="30" x2="370" y2="30"/>
+    <line x1="40" y1="180" x2="40" y2="260"/>
+    <line x1="600" y1="180" x2="600" y2="260"/>
+  </g>
+  <circle cx="260" cy="180" r="5"/><circle cx="380" cy="180" r="5"/>
+  <text x="300" y="225">junction</text><text x="306" y="240">patch</text>
+  <text x="285" y="110">ch:T</text><text x="120" y="225">ch:M quads</text><text x="450" y="225">ch:M quads</text>
+  <text x="400" y="110" fill="#333">tributary bank ends snap onto the main bank;</text>
+  <text x="400" y="126" fill="#333">its end arc there is omitted</text>
+  <text x="40" y="300" fill="#c0392b">dashed: inferred arcs (end arcs, junction cross arcs through the snapped bank ends)</text>
+</svg>
