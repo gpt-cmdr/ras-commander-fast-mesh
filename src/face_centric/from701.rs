@@ -1089,9 +1089,27 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                         corridor,
                         corners,
                         cross_runs,
-                        ..
+                        bank_runs,
                     } => {
                         let c = &p.corridors[corridor];
+                        let run_length = |run: &[usize]| -> f64 {
+                            run.iter()
+                                .map(|&a| tagmap::polyline_length(&geoms[a].points))
+                                .sum()
+                        };
+                        // The generator matches counts on the longer pair of sides.
+                        // When the ends are longer than the banks and split into
+                        // different counts, fixed counts there cannot be matched:
+                        // give those pieces a spacing so the generator can adjust them.
+                        let ends_adjustable = match c.across {
+                            tagmap::Across::Count(n) => {
+                                let total = |run: &Vec<usize>| n.max(run.len() as u32);
+                                cross_runs.iter().map(|r| run_length(r)).sum::<f64>()
+                                    > bank_runs.iter().map(|r| run_length(r)).sum::<f64>()
+                                    && cross_runs.iter().any(|r| total(r) != total(&cross_runs[0]))
+                            }
+                            tagmap::Across::Spacing(_) => false,
+                        };
                         for run in &cross_runs {
                             let mut pieces: Vec<_> = run.to_vec();
                             // Neighbors traverse the same run in opposite directions.
@@ -1107,6 +1125,9 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                             let mut assigned = 0;
                             for (i, (a, piece_len)) in pieces.into_iter().zip(lengths).enumerate() {
                                 let want = match c.across {
+                                    tagmap::Across::Count(n) if ends_adjustable => {
+                                        (Some(length / f64::from(n.max(1))), None)
+                                    }
                                     tagmap::Across::Count(n) => {
                                         // Use cumulative rounded positions, leaving one face
                                         // for each remaining piece. If n is too small, give

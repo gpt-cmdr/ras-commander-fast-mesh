@@ -275,6 +275,23 @@ fn count_is_shared_by_the_pieces_of_a_split_channel_end() {
 }
 
 #[test]
+fn split_ends_of_a_short_wide_channel_stay_adjustable() {
+    // The ends are longer than the banks, so they become the quad's
+    // along-channel sides, which must reach equal face counts.
+    let data = area("Box", BOX, 20, 20)
+        + &bank("South [ch:A dl=10 nt=1]", [80., 100.], 20.)
+        + &bank("North [ch:A]", [80., 100.], 100.)
+        + &bank("West", [10., 80.], 60.)
+        + &bank("East low", [100., 190.], 40.)
+        + &bank("East high", [100., 190.], 80.);
+    let m = mesh(&data).unwrap();
+    assert_eq!(audit(&m)["channels"][0]["quad_regions"], 1, "{}", audit(&m));
+    let west = count_surface_faces(&m, |[x, y]| x == 80. && (20. ..=100.).contains(&y));
+    let east = count_surface_faces(&m, |[x, y]| x == 100. && (20. ..=100.).contains(&y));
+    assert_eq!(west, east);
+}
+
+#[test]
 fn sparse_samples_do_not_merge_a_survey_into_a_bent_tagged_arc() {
     let data = area("Box", BOX, 20, 20)
         + &bank("Survey", [20., 180.], 80.)
