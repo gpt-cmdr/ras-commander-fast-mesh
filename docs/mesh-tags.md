@@ -91,6 +91,8 @@ region.
   these are counted under `cross_arc_conflicts`. Tagged high-ground and divide arcs retain their
   own spacing at corridor crossings. A different requested cross size is counted as a conflict.
   A split cross run shares `nt` across its pieces, with at least one face per piece.
+  When the cross runs are longer than the banks and their split totals differ, the pieces get a
+  spacing of run length / `nt` instead, so the quad generator can match the counts of those sides.
 - **Segment cuts.** The planner measures bank 1 of the counterclockwise corridor. For a bank 1
   length of at least 40 `dl`, it proposes one cut per full 40 `dl`, spaced evenly along bank 1. Each
   cut is a straight arc from bank 1 to the nearest point of bank 2. A cut is skipped when it would
