@@ -6,6 +6,8 @@
 //! silently. A bracket group whose first word is not a tag kind is part of
 //! the user's label and is reported as an ignored bracket.
 
+use serde::de::{MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -279,7 +281,16 @@ fn parse_group(
 
 /// Parse a feature name. `Ok` with no tag for an untagged name.
 pub fn parse_name(feature: Feature, name: &str) -> Result<Parsed, TagError> {
-    let s = name.trim();
+    parse_brackets(feature, name, name, true)
+}
+
+fn parse_brackets(
+    feature: Feature,
+    name: &str,
+    text: &str,
+    parse_tags: bool,
+) -> Result<Parsed, TagError> {
+    let s = text.trim();
     let mut out = Parsed::default();
     let mut i = 0;
     while let Some(off) = s[i..].find('[') {
@@ -288,7 +299,7 @@ pub fn parse_name(feature: Feature, name: &str) -> Result<Parsed, TagError> {
         let kind = Kind::parse(first_word(after.trim_start_matches([' ', '\t'])));
         match after.find(']') {
             None => {
-                if kind.is_some() {
+                if parse_tags && kind.is_some() {
                     return Err(TagError::new(
                         "tag-syntax",
                         feature.as_str(),
@@ -303,7 +314,7 @@ pub fn parse_name(feature: Feature, name: &str) -> Result<Parsed, TagError> {
                 let body = &after[..close];
                 match kind {
                     None => out.ignored.push(text.to_string()),
-                    Some(k) => {
+                    Some(k) if parse_tags => {
                         let tag = parse_group(feature, name, k, body, text)?;
                         if out.tag.is_some() {
                             return Err(TagError::new(
@@ -315,6 +326,7 @@ pub fn parse_name(feature: Feature, name: &str) -> Result<Parsed, TagError> {
                         }
                         out.tag = Some(tag);
                     }
+                    Some(_) => {}
                 }
                 i = start + 1 + close + 1;
             }
@@ -329,7 +341,7 @@ pub fn parse_tag_text(feature: Feature, name: &str, text: &str) -> Result<Option
     if t.is_empty() {
         return Ok(None);
     }
-    let p = parse_name(feature, t)?;
+    let p = parse_brackets(feature, name, t, true)?;
     match p.tag {
         Some(tag) if tag.text.len() == t.len() => Ok(Some(tag)),
         _ => Err(TagError::new(
@@ -375,40 +387,83 @@ impl Sidecar {
     }
 }
 
+// Collect entries directly from JSON so duplicate keys survive validation.
+#[derive(Default)]
+struct Section(Vec<(String, String)>);
+
+impl<'de> Deserialize<'de> for Section {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct SectionVisitor;
+
+        impl<'de> Visitor<'de> for SectionVisitor {
+            type Value = Section;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an object mapping feature names to tag strings")
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Section, M::Error> {
+                let mut entries = Vec::new();
+                while let Some(pair) = map.next_entry()? {
+                    entries.push(pair);
+                }
+                Ok(Section(entries))
+            }
+        }
+
+        deserializer.deserialize_map(SectionVisitor)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SidecarInput {
+    schema: String,
+    #[serde(default)]
+    breaklines: Section,
+    #[serde(default)]
+    refinement_regions: Section,
+    #[serde(default)]
+    areas: Section,
+}
+
 /// Parse sidecar JSON text.
 pub fn parse_sidecar(text: &str, record: Value) -> Result<Sidecar, TagError> {
     let err = |d: String| TagError::new("sidecar-schema", "sidecar", "", d);
-    let v: Value = serde_json::from_str(text).map_err(|e| err(format!("not JSON: {e}")))?;
-    let obj = v
-        .as_object()
-        .ok_or_else(|| err("not a JSON object".into()))?;
-    match obj.get("schema").and_then(Value::as_str) {
-        Some(TAGS_SCHEMA) => {}
-        other => return Err(err(format!("schema {other:?}, expected {TAGS_SCHEMA:?}"))),
+    let input: SidecarInput = serde_json::from_str(text).map_err(|e| err(e.to_string()))?;
+    if input.schema != TAGS_SCHEMA {
+        return Err(err(format!(
+            "schema {:?}, expected {TAGS_SCHEMA:?}",
+            input.schema
+        )));
     }
-    let mut sc = Sidecar {
-        record,
-        ..Sidecar::default()
-    };
-    for (k, val) in obj {
-        let (feature, map) = match k.as_str() {
-            "schema" => continue,
-            "breaklines" => (Feature::Breakline, &mut sc.breaklines),
-            "refinement_regions" => (Feature::RefinementRegion, &mut sc.refinement_regions),
-            "areas" => (Feature::Area, &mut sc.areas),
-            other => return Err(err(format!("unknown key {other:?}"))),
-        };
-        let entries = val
-            .as_object()
-            .ok_or_else(|| err(format!("{k} must be an object of name: tag")))?;
-        for (name, t) in entries {
-            let t = t
-                .as_str()
-                .ok_or_else(|| err(format!("{k}.{name}: the value must be a tag string")))?;
-            map.insert(name.trim().to_string(), parse_tag_text(feature, name, t)?);
+    let section = |key: &str, feature: Feature, entries: Section| {
+        let mut names = BTreeMap::new();
+        for (name, tag) in &entries.0 {
+            if names.insert(name.trim(), (name, tag)).is_some() {
+                return Err(TagError::new(
+                    "sidecar-duplicate-name",
+                    key,
+                    name.trim(),
+                    format!("duplicate feature key {name:?} after trimming"),
+                ));
+            }
         }
-    }
-    Ok(sc)
+        names
+            .into_iter()
+            .map(|(key, (name, tag))| Ok((key.to_string(), parse_tag_text(feature, name, tag)?)))
+            .collect()
+    };
+    Ok(Sidecar {
+        breaklines: section("breaklines", Feature::Breakline, input.breaklines)?,
+        refinement_regions: section(
+            "refinement_regions",
+            Feature::RefinementRegion,
+            input.refinement_regions,
+        )?,
+        areas: section("areas", Feature::Area, input.areas)?,
+        record,
+    })
 }
 
 /// The effective tag of a feature: the sidecar entry if any, else the name.
@@ -423,12 +478,13 @@ pub fn effective(
     name: &str,
     sidecar: Option<&Sidecar>,
 ) -> Result<Effective, TagError> {
+    let entry = sidecar.and_then(|s| s.get(feature, name));
     let parsed = if feature == Feature::Area {
         Parsed::default()
     } else {
-        parse_name(feature, name)?
+        parse_brackets(feature, name, name, entry.is_none())?
     };
-    if let Some(entry) = sidecar.and_then(|s| s.get(feature, name)) {
+    if let Some(entry) = entry {
         return Ok(Effective {
             tag: entry.clone(),
             source: "sidecar",

@@ -11,7 +11,7 @@ pub const USAGE: &str =
       --out-hdf <file.mesh.hdf> [--manifest <file.json>] | --dry-run)
       [--profile hec701-exact|hec702-exact|ras2025-exact|hec701-fast|ras2025-fast|rascmdr-7x]
       [--area <name>]... [--mode legacy_701|legacy_702|face_centric] [--conceptual [<area>=]<input.json>]...
-      [--region-type triangle_paver] [--create-area] [--tags <geometry>.fastmesh.json]
+      [--region-type triangle_paver] [--create-area] [--tags <file>]
       [--seeds generated|stored] [--seed-rules ras701|v6fit] [--no-enforce-breaklines]
       [--numbering rasexe|rasmapper] [--source-hdf <g##.hdf>]
       [--hdf auto|replace|standalone] [--data-date <ddMmmyyyy HH:MM:SS>] [--si | --us]
@@ -20,8 +20,9 @@ pub const USAGE: &str =
        [--repair-midpoint-rounds <n>] [--repair-polygon-budget <n>]]
       available: hec701-exact (default with legacy_701), hec702-exact (default with legacy_702), ras2025-exact (default with face_centric),
       rascmdr-7x (face_centric; RAS2025-type mesh for HEC-RAS 7.x, not an official equivalent;
-      reads mesh tags in breakline/refinement-region names and the <geometry>.fastmesh.json
-      sidecar or --tags, docs/mesh-tags.md).
+      derives from geometry and reads mesh tags in breakline/refinement-region names.
+      --tags <file> selects a sidecar. By default, reads the adjacent <geometry>.fastmesh.json
+      if present. --conceptual is unavailable with this profile. See docs/mesh-tags.md).
       planned: hec701-fast, ras2025-fast. See docs/profiles.md for equivalence controls.
       mesh 2D flow areas of a HEC-RAS geometry (default: every 2D area) and write a NEW
       project copy (--out-dir) or new geometry text + HDF files; inputs are never modified.
