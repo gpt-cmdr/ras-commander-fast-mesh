@@ -180,10 +180,17 @@ foreach ($work in $WorkRoot) {
         $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
         $bytes = (Get-Item -LiteralPath $exe).Length
         if (-not $toolchainInfo.Contains('c_compiler')) {
-            $cache = Get-ChildItem -LiteralPath "$root\target\release\build" -Filter CMakeCache.txt -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-            $toolchainInfo['c_compiler'] = if ($cache) {
-                ((Select-String -LiteralPath $cache.FullName -Pattern '^CMAKE_C_COMPILER:' | Select-Object -First 1).Line -replace '^[^=]*=', '')
-            } else { '(no CMakeCache.txt)' }
+            # CMake's compiler record exists for every generator (the Visual Studio
+            # generators do not cache CMAKE_C_COMPILER).
+            $record = Get-ChildItem -LiteralPath "$root\target\release\build" -Filter CMakeCCompiler.cmake -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            $compiler = @()
+            if ($record) {
+                foreach ($key in 'CMAKE_C_COMPILER', 'CMAKE_C_COMPILER_VERSION', 'CMAKE_LINKER') {
+                    $match = Select-String -LiteralPath $record.FullName -Pattern "^set\($key `"([^`"]*)`"\)" | Select-Object -First 1
+                    if ($match) { $compiler += "$key=$($match.Matches[0].Groups[1].Value)" }
+                }
+            }
+            $toolchainInfo['c_compiler'] = if ($compiler.Count) { $compiler -join '; ' } else { '(no CMake compiler record)' }
         }
         if ($OutDir) {
             [void][IO.Directory]::CreateDirectory($OutDir)
