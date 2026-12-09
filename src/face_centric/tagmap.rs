@@ -7,7 +7,8 @@
 //! This mapping is fast-mesh's own (RAS2025 has none); it is recorded in the
 //! manifest under `areas[].derivation.tags`.
 
-use super::predicates::{point_segment_distance, winding_inside};
+use super::input::{MAX_ARCS, MAX_NODES};
+use super::predicates::{orient, point_segment_distance, winding_inside};
 use super::tags::{self, Feature, Kind, Sidecar, Tag, TagError};
 use crate::geom::{self, Point};
 use crate::settings::{BreaklineSettings, RefinementRegion, Source};
@@ -188,8 +189,12 @@ pub fn dist_to_polyline(p: Point, l: &[Point]) -> f64 {
 
 /// The nearest point of a polyline to `p`.
 pub fn nearest_on_polyline(p: Point, l: &[Point]) -> Point {
-    let mut best = (f64::INFINITY, l[0]);
-    for w in l.windows(2) {
+    nearest_segment(p, l).1
+}
+
+fn nearest_segment(p: Point, l: &[Point]) -> (usize, Point) {
+    let mut best = (f64::INFINITY, 0, l[0]);
+    for (i, w) in l.windows(2).enumerate() {
         let (a, b) = (w[0], w[1]);
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let l2 = dx * dx + dy * dy;
@@ -198,13 +203,24 @@ pub fn nearest_on_polyline(p: Point, l: &[Point]) -> Point {
         } else {
             0.0
         };
-        let q = [a[0] + t * dx, a[1] + t * dy];
+        let q = if t == 1.0 {
+            b
+        } else {
+            [a[0] + t * dx, a[1] + t * dy]
+        };
         let d = dist(p, q);
         if d < best.0 {
-            best = (d, q);
+            best = (d, i, q);
         }
     }
-    best.1
+    (best.1, best.2)
+}
+
+fn anchor_bank(bank: &mut Vec<Point>, p: Point) {
+    let (i, _) = nearest_segment(p, bank);
+    if p != bank[i] && p != bank[i + 1] {
+        bank.insert(i + 1, p);
+    }
 }
 
 /// A channel longer than this many `dl` is cut into quad regions of about
@@ -290,22 +306,50 @@ pub fn self_intersects(l: &[Point]) -> bool {
     false
 }
 
-/// A strip boundary must lie in the area interior for its entire length.
-fn strip_inside(line: &[Point], rings: &[Vec<Point>]) -> bool {
-    line.iter().all(|&p| {
-        rings
-            .iter()
-            .filter(|r| winding_inside(p, r) == Some(true))
-            .count()
-            % 2
-            == 1
-    }) && !rings.iter().any(|r| {
-        line.windows(2).any(|w| {
-            r.iter()
-                .zip(r.iter().cycle().skip(1))
-                .any(|(&a, &b)| segments_meet(w[0], w[1], a, b))
+/// Keyhole rings visit their connectors in both directions. Cancel those
+/// edges before testing strips against the physical perimeter and holes.
+fn physical_boundary(rings: &[Vec<Point>]) -> Vec<(Point, Point)> {
+    let key = |p: Point| p.map(|x| if x == 0.0 { 0 } else { x.to_bits() });
+    let mut boundary = Vec::new();
+    for ring in rings {
+        let mut edges = BTreeMap::new();
+        for (&a, &b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            let (ka, kb) = (key(a), key(b));
+            if ka != kb {
+                let (pair, points, direction) = if ka < kb {
+                    ((ka, kb), (a, b), 1i32)
+                } else {
+                    ((kb, ka), (b, a), -1)
+                };
+                edges.entry(pair).or_insert((points, 0)).1 += direction;
+            }
+        }
+        boundary.extend(
+            edges
+                .into_values()
+                .filter_map(|(edge, n)| (n != 0).then_some(edge)),
+        );
+    }
+    boundary
+}
+
+/// A connected strip edge stays inside if it starts inside and never touches
+/// the physical boundary.
+fn strip_inside(line: &[Point], boundary: &[(Point, Point)]) -> bool {
+    let p = line[0];
+    let crossings = boundary
+        .iter()
+        .filter(|&&(a, b)| {
+            (a[1] <= p[1] && b[1] > p[1] && orient(a, b, p) > 0.0)
+                || (b[1] <= p[1] && a[1] > p[1] && orient(a, b, p) < 0.0)
         })
-    })
+        .count();
+    crossings % 2 == 1
+        && !line.windows(2).any(|w| {
+            boundary
+                .iter()
+                .any(|&(a, b)| segments_meet(w[0], w[1], a, b))
+        })
 }
 
 fn simple_ring(ring: &[Point]) -> bool {
@@ -458,7 +502,7 @@ pub fn plan(
     let mut line_use = vec![LineUse::Default; breaklines.len()];
     let mut lines: Vec<PlanLine> = Vec::new();
     let mut channels: BTreeMap<String, Vec<(usize, Tag)>> = BTreeMap::new();
-    let mut strips: Vec<(usize, Tag)> = Vec::new();
+    let mut strips: Vec<(usize, Tag, usize)> = Vec::new();
     for (i, b) in breaklines.iter().enumerate() {
         let e = tags::effective(Feature::Breakline, &b.name, sc)?;
         let Some(t) = e.tag.clone() else {
@@ -481,6 +525,7 @@ pub fn plan(
             Kind::Hg | Kind::Div => {
                 line_use[i] = LineUse::Planned;
                 let ds = t.get("ds").or(near).unwrap_or(h);
+                let first_arc = lines.len();
                 for k in 0..b.parts.len() {
                     let pts = part_line(b, k);
                     if pts.len() < 2 {
@@ -496,7 +541,7 @@ pub fn plan(
                     });
                 }
                 if t.get("rep").is_some() {
-                    strips.push((i, t.clone()));
+                    strips.push((i, t.clone(), first_arc));
                 }
                 format!("constant FollowExactly arc at {ds}")
             }
@@ -602,10 +647,15 @@ pub fn plan(
         corridors.push(c);
     }
     // High-ground strips: rows between consecutive offsets.
-    // (line, corridor sides it bounds, label)
-    type StripLine = (Vec<Point>, Vec<(usize, usize)>, String);
+    // (line, corridor sides it bounds, label, authored centerline if any)
+    type StripLine = (Vec<Point>, Vec<(usize, usize)>, String, Option<usize>);
     let mut strip_lines: Vec<StripLine> = Vec::new();
-    for (g, (i, t)) in strips.iter().enumerate() {
+    let boundary = if strips.is_empty() {
+        Vec::new()
+    } else {
+        physical_boundary(rings)
+    };
+    for (g, (i, t, centerline)) in strips.iter().enumerate() {
         let b = &breaklines[*i];
         let ds = t.get("ds").or(authored_near(b)).unwrap_or(h);
         let rep = t.get("rep").unwrap_or(0.0) as i32;
@@ -636,7 +686,7 @@ pub fn plan(
             if self_intersects(o) {
                 return Err(serr(format!("offset {k} intersects itself")));
             }
-            if !strip_inside(o, rings) {
+            if !strip_inside(o, &boundary) {
                 return Err(serr(format!("offset {k} leaves the 2D area")));
             }
         }
@@ -672,10 +722,12 @@ pub fn plan(
                 ],
             ];
             if !simple_ring(&ring)
-                || caps.iter().any(|cap| !strip_inside(cap, rings))
-                || rings
-                    .iter()
-                    .any(|r| r.iter().any(|&p| winding_inside(p, &ring) == Some(true)))
+                || caps.iter().any(|cap| !strip_inside(cap, &boundary))
+                || boundary.iter().any(|&(a, b)| {
+                    [a, b]
+                        .iter()
+                        .any(|&p| winding_inside(p, &ring) == Some(true))
+                })
             {
                 return Err(serr(format!(
                     "row {} is degenerate or leaves the 2D area",
@@ -698,7 +750,12 @@ pub fn plan(
                     sides.push((first + r, s));
                 }
             }
-            strip_lines.push((o.clone(), sides, format!("{} offset {k}", b.name)));
+            strip_lines.push((
+                o.clone(),
+                sides,
+                format!("{} offset {k}", b.name),
+                (*k == 0).then_some(*centerline),
+            ));
             if *k != 0 {
                 rec.inferred.push(json!({"kind": "strip_offset", "line": b.name, "offset": k, "distance": *k as f64 * w}));
             }
@@ -711,6 +768,9 @@ pub fn plan(
     // Junction ends: a corridor end whose two bank ends touch another corridor.
     let mut omit = vec![[false; 2]; corridors.len()];
     let mut seeds = Vec::new();
+    // A receiver can subsequently snap its own ends. Keep each incoming
+    // attachment as a bank vertex, and keep attached tips in place.
+    let mut anchors = vec![[Vec::<Point>::new(), Vec::new()]; corridors.len()];
     let mut crosses: Vec<(usize, Vec<Point>, String)> = Vec::new();
     for c in 0..corridors.len() {
         if corridors[c].group.is_some() {
@@ -745,14 +805,26 @@ pub fn plan(
                 }
                 let snapped = ends.map(|p| nearest_on_polyline(p, &target.banks[sb]));
                 let other = snapped.map(|p| nearest_on_polyline(p, &target.banks[1 - sb]));
+                if (0..2).any(|s| ends[s] != snapped[s] && anchors[c][s].contains(&ends[s])) {
+                    return None;
+                }
                 let banks = snapped_banks(&corridors[c], end, snapped, other)?;
-                Some((d, snapped, other, banks))
+                Some((d, sb, snapped, other, banks))
             });
-            let Some((d, snapped, other, banks)) = hit else {
+            let Some((d, sb, snapped, other, banks)) = hit else {
                 continue;
             };
             corridors[c].banks = banks;
             set_ring(&mut corridors[c]);
+            if corridors[d].group.is_none() {
+                for (side, points) in [(sb, snapped), (1 - sb, other)] {
+                    for point in points {
+                        anchor_bank(&mut corridors[d].banks[side], point);
+                        anchors[d][side].push(point);
+                    }
+                }
+                set_ring(&mut corridors[d]);
+            }
             for s in 0..2 {
                 crosses.push((d, vec![snapped[s], other[s]], corridors[c].label.clone()));
                 rec.inferred.push(json!({
@@ -792,13 +864,10 @@ pub fn plan(
             });
         }
     }
-    // A strip's centre line is the hg line itself: drop the plain constant arc.
-    for (pts, sides, label) in strip_lines {
-        if let Some(l) = lines
-            .iter_mut()
-            .find(|l| l.points == pts && l.role == Role::Constraint)
-        {
-            l.role = Role::Bank(sides);
+    // Reuse the authored high-ground arc for its own zero offset.
+    for (pts, sides, label, centerline) in strip_lines {
+        if let Some(i) = centerline {
+            lines[i].role = Role::Bank(sides);
             continue;
         }
         let ds = corridors[sides[0].0].dl;
@@ -860,14 +929,28 @@ pub fn plan(
     // Segment cuts: long channels are split into quad regions of about
     // SEGMENT_DL faces along, by straight cross arcs from bank 1 to the
     // nearest point of bank 2 (only where the cut stays inside the corridor).
-    for (ci, c) in corridors.iter().enumerate() {
-        if c.group.is_some() {
-            continue;
-        }
-        let step = SEGMENT_DL * c.dl;
+    // Each requested cut can add an arc and two nodes before topology fixing.
+    let mut cut_budget = MAX_ARCS.min(MAX_NODES / 2).saturating_sub(lines.len());
+    let mut cut_counts = Vec::new();
+    for (ci, c) in corridors
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.group.is_none())
+    {
         let len = polyline_length(&c.banks[0]);
-        let n = (len / step).floor() as usize;
-        let mut made = 0usize;
+        let n = (len / (SEGMENT_DL * c.dl)).floor() as usize;
+        cut_budget = cut_budget.checked_sub(n).ok_or_else(|| {
+            TagError::new(
+                "segment-cut-budget",
+                "channel",
+                &c.label,
+                format!("{n} candidates exceed the remaining area budget of {cut_budget}"),
+            )
+        })?;
+        cut_counts.push((ci, len, n));
+    }
+    for (ci, len, n) in cut_counts {
+        let c = &corridors[ci];
         for k in 1..=n {
             let s = len * k as f64 / (n + 1) as f64;
             let p = point_at(&c.banks[0], s);
@@ -897,9 +980,7 @@ pub fn plan(
                 Role::End(ci),
                 format!("{} cut {k}", c.label),
             ));
-            made += 1;
         }
-        let _ = made;
     }
     // Refinement regions and the area.
     let mut region_use = vec![RegionUse::Default; regions.len()];
@@ -1168,5 +1249,115 @@ mod tests {
             classify_face(&[0, 2, 4, 6], false, |h| h / 2, role1, &[0], false),
             FaceClass::Patch { rule: 3, .. }
         ));
+    }
+
+    fn tagged_line(name: &str, points: [Point; 2]) -> BreaklineSettings {
+        use crate::settings::Setting;
+        BreaklineSettings {
+            name: name.into(),
+            points: points.to_vec(),
+            parts: vec![(0, 2)],
+            near_spacing: Setting {
+                value: 20.0,
+                source: Source::Default,
+            },
+            far_spacing: Setting {
+                value: 20.0,
+                source: Source::Default,
+            },
+            near_repeats: Setting {
+                value: 0,
+                source: Source::Default,
+            },
+            protection_radius: Setting {
+                value: false,
+                source: Source::Default,
+            },
+        }
+    }
+
+    #[test]
+    fn strip_contains_keyhole_connector_but_respects_hole_edges() {
+        let rings = vec![vec![
+            [0., 0.],
+            [1000., 0.],
+            [1000., 1000.],
+            [0., 1000.],
+            [0., 500.],
+            [400., 500.],
+            [400., 600.],
+            [600., 600.],
+            [600., 400.],
+            [400., 400.],
+            [400., 500.],
+            [0., 500.],
+        ]];
+        for (x, valid) in [(200., true), (399., false), (500., false)] {
+            let line = tagged_line("Levee [hg rep=1 w=15]", [[x, 350.], [x, 650.]]);
+            let plan = plan(
+                "A",
+                &[line],
+                &[],
+                [20., 20.],
+                &rings,
+                &TagOptions::default(),
+            );
+            if valid {
+                assert_eq!(plan.unwrap().corridors.len(), 2);
+            } else {
+                assert!(matches!(plan, Err(e) if e.code == "strip-offset-invalid"));
+            }
+        }
+    }
+
+    #[test]
+    fn oversized_segment_cut_request_is_rejected_before_generation() {
+        let lines = [
+            tagged_line("South [ch:A dl=0.00004]", [[0., 0.], [1000., 0.]]),
+            tagged_line("North [ch:A]", [[0., 0.0000005], [1000., 0.0000005]]),
+        ];
+        // The tiny bank gap makes the old planner skip every candidate, so
+        // exercising the rejection does not require materializing the cuts.
+        let plan = plan("A", &lines, &[], [20., 20.], &[], &TagOptions::default());
+        assert!(matches!(plan, Err(e) if e.code == "segment-cut-budget"));
+    }
+
+    #[test]
+    fn junction_crosses_stay_attached_when_the_receiving_channel_snaps() {
+        let lines = [
+            tagged_line("A west [ch:A dl=10 nt=2]", [[75., 85.], [75., 57.]]),
+            tagged_line("A east [ch:A]", [[85., 85.], [85., 57.]]),
+            tagged_line("B south [ch:B dl=20 nt=3]", [[53., 45.], [150., 45.]]),
+            tagged_line("B north [ch:B]", [[55., 55.], [150., 55.]]),
+            tagged_line("C east [ch:C dl=20 nt=3]", [[32., 0.], [67., 100.]]),
+            tagged_line("C west [ch:C]", [[17., 0.], [52., 100.]]),
+        ];
+        let p = plan("A", &lines, &[], [20., 20.], &[], &TagOptions::default()).unwrap();
+        assert_eq!(p.junction_seeds.len(), 2);
+        assert!(p.corridors[1].banks[0][0][0] < 53.);
+        let crosses: Vec<_> = p
+            .lines
+            .iter()
+            .filter(|l| l.role == Role::JunctionCross(1))
+            .collect();
+        assert_eq!(crosses.len(), 2);
+        for cross in crosses {
+            let [a, b] = &p.corridors[1].banks;
+            assert!(
+                [(a, b), (b, a)].iter().any(|(near, far)| {
+                    dist_to_polyline(cross.points[0], near) < 1e-8
+                        && dist_to_polyline(cross.points[1], far) < 1e-8
+                }),
+                "cross {:?} detached from receiving banks {:?}",
+                cross.points,
+                p.corridors[1].banks
+            );
+            assert!(
+                p.corridors[0]
+                    .banks
+                    .iter()
+                    .any(|bank| bank.last() == cross.points.first())
+            );
+        }
     }
 }

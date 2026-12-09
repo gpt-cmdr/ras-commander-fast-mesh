@@ -68,15 +68,18 @@ region.
 - **Orientation.** Banks may be drawn in any direction. The second bank is reversed when reversing it
   gives the smaller sum of the two end-arc lengths (start-to-start plus end-to-end, against
   start-to-end plus end-to-start).
-  The corridor ring is bank 1, then bank 2 reversed. If the ring is clockwise, the corners are taken
-  in the reverse order. Banks that cross each other are `channel-banks-cross`. Banks closer than
+  The corridor ring follows one aligned bank and returns along the other. The planner swaps the
+  aligned banks if needed to make the ring counterclockwise. In that ring, bank 1 is the forward
+  bank. Banks that cross each other are `channel-banks-cross`. Banks closer than
   1% of `dl` end to end are `channel-degenerate`.
 - **End arcs.** A straight end arc joins the two starts, and another joins the two ends. An end arc
   takes `nt` as its face count or `dt` as its spacing. A bank end within `0.5 dl` of another
   corridor's bank (or inside it) can form a **junction end**. Both banks must approach the
   receiving bank across the channel, and projection must leave a simple corridor with positive
   width. A valid junction omits the end arc and moves both ends to their nearest points on the
-  receiving bank. Otherwise the original end is retained.
+  receiving bank. Existing junction attachments stay on the receiving banks if their ends also
+  snap. An end that is already an attachment point stays in place. If a snap is refused, the
+  original end is retained.
 - **Sizes.** Bank arcs get spacing `dl`. The quad region gets `max_size = dl` (RAS2025's primary
   size) and `dy = dt`, or the mean corridor width divided by `nt` (the secondary size).
 - **Crossing lines.** A line that crosses the corridor from bank to bank splits it into
@@ -87,7 +90,9 @@ region.
   (`cross_arcs_resized`). Arcs that two quad regions would size differently keep the first size;
   these are counted under `cross_arc_conflicts`. Tagged high-ground and divide arcs retain their
   own spacing at corridor crossings. A different requested cross size is counted as a conflict.
-- **Segment cuts.** A bank longer than 40 `dl` is cut into equal pieces of at most about 40 `dl`. Each
+  A split cross run shares `nt` across its pieces, with at least one face per piece.
+- **Segment cuts.** The planner measures bank 1 of the counterclockwise corridor. For a bank 1
+  length of at least 40 `dl`, it proposes one cut per full 40 `dl`, spaced evenly along bank 1. Each
   cut is a straight arc from bank 1 to the nearest point of bank 2. A cut is skipped when it would
   cross a bank or leave the corridor, or when it lies within `2 dl` of a junction cross arc. Short
   quad regions keep RAS2025's harmonic map well conditioned on long, meandering channels. Cuts are
@@ -222,7 +227,8 @@ feature kind and name, and the offending text.
 | `channel-banks-cross` | a channel's banks intersect |
 | `channel-degenerate` | a channel's banks coincide at an end |
 | `strip-offset-invalid` | a strip centerline collapses, offsets intersect, or a row enters a hole or leaves the area |
-| `sidecar-schema` | wrong schema or unknown key in the sidecar |
+| `segment-cut-budget` | candidate segment cuts exceed the area budget before generation |
+| `sidecar-schema` | non-object root, wrong schema, or unknown key in the sidecar |
 | `sidecar-duplicate-name` | a feature key repeated literally or after trimming in one section |
 | `sidecar-unknown-name` | a sidecar name that matches no effective feature in any selected area |
 | `sidecar-io` | the sidecar cannot be read |

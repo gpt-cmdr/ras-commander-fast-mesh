@@ -729,9 +729,11 @@ fn stored_seed_cell_size(a: &TextArea) -> Option<f64> {
 
 /// The mesh-tag sidecar for `rascmdr-7x` (`docs/mesh-tags.md`): `--tags`, else
 /// `<geometry>.fastmesh.json` when it exists.
-fn load_tags(req: &MeshRequest) -> Result<face_centric::tagmap::TagOptions, PipelineError> {
-    use face_centric::tags;
-    let path = match &req.tags {
+fn tag_sidecar_path(req: &MeshRequest) -> Option<PathBuf> {
+    if req.resolved_profile() != Profile::Rascmdr7x {
+        return None;
+    }
+    match &req.tags {
         Some(p) => Some(p.clone()),
         None => {
             let mut s = req.geometry.as_os_str().to_owned();
@@ -739,11 +741,15 @@ fn load_tags(req: &MeshRequest) -> Result<face_centric::tagmap::TagOptions, Pipe
             let p = PathBuf::from(s);
             p.is_file().then_some(p)
         }
-    };
+    }
+}
+
+fn load_tags(path: Option<&Path>) -> Result<face_centric::tagmap::TagOptions, PipelineError> {
+    use face_centric::tags;
     let Some(path) = path else {
         return Ok(face_centric::tagmap::TagOptions::default());
     };
-    let raw = std::fs::read(&path)
+    let raw = std::fs::read(path)
         .map_err(|e| PipelineError::Input(format!("sidecar-io: {}: {e}", path.display())))?;
     let sha = fsx::sha256_bytes(&raw);
     let text = String::from_utf8(raw)
@@ -1531,6 +1537,16 @@ pub fn mesh_geometry(
     req: &MeshRequest,
     src: &lines::SourceFeatures,
 ) -> Result<Vec<MeshedArea>, PipelineError> {
+    let sidecar = tag_sidecar_path(req);
+    mesh_geometry_with_sidecar(g, req, src, sidecar.as_deref())
+}
+
+fn mesh_geometry_with_sidecar(
+    g: &GeometryText,
+    req: &MeshRequest,
+    src: &lines::SourceFeatures,
+    sidecar: Option<&Path>,
+) -> Result<Vec<MeshedArea>, PipelineError> {
     req.check_profile()?;
     let all_2d: Vec<&TextArea> = g.areas.iter().filter(|a| a.is_2d == Some(true)).collect();
     // `--create-area`: named conceptual areas the text does not have yet.
@@ -1652,7 +1668,7 @@ pub fn mesh_geometry(
                 )
             };
             let tags = (req.resolved_profile() == Profile::Rascmdr7x)
-                .then(|| load_tags(req))
+                .then(|| load_tags(sidecar))
                 .transpose()?;
             // A sidecar name can match in any selected area's effective features.
             // Reuse the same feature sets for derivation.

@@ -430,6 +430,9 @@ struct SidecarInput {
 /// Parse sidecar JSON text.
 pub fn parse_sidecar(text: &str, record: Value) -> Result<Sidecar, TagError> {
     let err = |d: String| TagError::new("sidecar-schema", "sidecar", "", d);
+    if !text.trim_start().starts_with('{') {
+        return Err(err("expected an object at the root of the sidecar".into()));
+    }
     let input: SidecarInput = serde_json::from_str(text).map_err(|e| err(e.to_string()))?;
     if input.schema != TAGS_SCHEMA {
         return Err(err(format!(
@@ -440,12 +443,12 @@ pub fn parse_sidecar(text: &str, record: Value) -> Result<Sidecar, TagError> {
     let section = |key: &str, feature: Feature, entries: Section| {
         let mut names = BTreeMap::new();
         for (name, tag) in &entries.0 {
-            if names.insert(name.trim(), (name, tag)).is_some() {
+            if let Some((first, _)) = names.insert(name.trim(), (name, tag)) {
                 return Err(TagError::new(
                     "sidecar-duplicate-name",
                     key,
                     name.trim(),
-                    format!("duplicate feature key {name:?} after trimming"),
+                    format!("feature keys {first:?} and {name:?} match after trimming"),
                 ));
             }
         }

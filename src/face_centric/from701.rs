@@ -420,6 +420,67 @@ fn max_offset(line: &[Point], onto: &[Vec<Point>], snap: f64, closed: bool) -> O
     Some(worst)
 }
 
+/// Cover each source segment with the union of the target's tolerance capsules.
+/// Each capsule is a rectangle along a target segment and a disk at each end.
+fn continuously_covered(line: &[Point], target: &[Point], snap: f64) -> bool {
+    let sub = |a: Point, b: Point| [a[0] - b[0], a[1] - b[1]];
+    let dot = |a: Point, b: Point| a[0] * b[0] + a[1] * b[1];
+    line.windows(2).all(|source| {
+        let start = source[0];
+        let delta = sub(source[1], start);
+        let length = geom::distance(start, source[1]);
+        let axis = [delta[0] / length, delta[1] / length];
+        let mut intervals = Vec::new();
+        for edge in target.windows(2) {
+            let v = sub(edge[1], edge[0]);
+            let len = geom::distance(edge[0], edge[1]);
+            if len > 0.0 {
+                let unit = [v[0] / len, v[1] / len];
+                let normal = [-unit[1], unit[0]];
+                let rel = sub(start, edge[0]);
+                let mut span = (0.0f64, length);
+                for (dir, lo, hi) in [(unit, 0.0, len), (normal, -snap, snap)] {
+                    let offset = dot(rel, dir);
+                    let speed = dot(axis, dir);
+                    if speed == 0.0 {
+                        if offset < lo || offset > hi {
+                            span.1 = f64::NEG_INFINITY;
+                        }
+                    } else {
+                        let a = (lo - offset) / speed;
+                        let b = (hi - offset) / speed;
+                        span = (span.0.max(a.min(b)), span.1.min(a.max(b)));
+                    }
+                }
+                if span.0 <= span.1 {
+                    intervals.push(span);
+                }
+            }
+        }
+        for &point in target {
+            let rel = sub(point, start);
+            let perpendicular = dot(rel, [-axis[1], axis[0]]).abs();
+            if perpendicular <= snap {
+                let center = dot(rel, axis);
+                let radius = ((snap - perpendicular) * (snap + perpendicular)).sqrt();
+                intervals.push((center - radius, center + radius));
+            }
+        }
+        intervals.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let mut covered = 0.0f64;
+        for (start, end) in intervals {
+            if start > covered {
+                break;
+            }
+            covered = covered.max(end);
+            if covered >= length {
+                return true;
+            }
+        }
+        false
+    })
+}
+
 fn refinement_size(r: &RefinementRegion) -> f64 {
     r.spacing_dx.min(r.spacing_dy)
 }
@@ -677,6 +738,7 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                     snap,
                     false,
                 )
+                .filter(|_| continuously_covered(&parts[k].line, &target.line, snap))
                 .map(|offset| (first_planned + i, offset))
             });
         if let Some((m, offset)) = tagged_target {
@@ -685,7 +747,11 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
             continue;
         }
         for m in 0..parts.len() {
-            if m == k || parts[m].merged_into.is_some() || parts[m].on_perimeter {
+            if m == k
+                || parts[m].planned.is_some()
+                || parts[m].merged_into.is_some()
+                || parts[m].on_perimeter
+            {
                 continue;
             }
             // Mutually covering parts: the later one merges into the earlier.
@@ -1027,16 +1093,40 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                     } => {
                         let c = &p.corridors[corridor];
                         for run in &cross_runs {
-                            let len: f64 = run
+                            let mut pieces: Vec<_> = run.to_vec();
+                            // Neighbors traverse the same run in opposite directions.
+                            if pieces.first() > pieces.last() {
+                                pieces.reverse();
+                            }
+                            let lengths: Vec<_> = pieces
                                 .iter()
                                 .map(|&a| tagmap::polyline_length(&geoms[a].points))
-                                .sum();
-                            let want = match c.across {
-                                tagmap::Across::Count(n) if run.len() == 1 => (None, Some(n)),
-                                tagmap::Across::Count(n) => (Some(len / n as f64), None),
-                                tagmap::Across::Spacing(d) => (Some(d), None),
-                            };
-                            for &a in run {
+                                .collect();
+                            let length: f64 = lengths.iter().sum();
+                            let mut distance = 0.0;
+                            let mut assigned = 0;
+                            for (i, (a, piece_len)) in pieces.into_iter().zip(lengths).enumerate() {
+                                let want = match c.across {
+                                    tagmap::Across::Count(n) => {
+                                        // Use cumulative rounded positions, leaving one face
+                                        // for each remaining piece. If n is too small, give
+                                        // each piece one face.
+                                        let total = n.max(run.len() as u32);
+                                        let remaining = (run.len() - i - 1) as u32;
+                                        distance += piece_len;
+                                        let ideal =
+                                            (distance / length * f64::from(total)).round() as u32;
+                                        let end = if remaining == 0 {
+                                            total
+                                        } else {
+                                            ideal.clamp(assigned + 1, total - remaining)
+                                        };
+                                        let count = end - assigned;
+                                        assigned = end;
+                                        (None, Some(count))
+                                    }
+                                    tagmap::Across::Spacing(d) => (Some(d), None),
+                                };
                                 if *role_of(planar.arcs[a].id) == Role::Constraint {
                                     let arc = &planar.arcs[a];
                                     if (arc.spacing, arc.count) != want {

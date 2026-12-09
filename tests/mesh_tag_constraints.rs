@@ -250,3 +250,53 @@ fn tag_defaults_use_area_cell_size_when_near_spacing_is_unset() {
     assert_eq!(t["parsed"][1]["effect"], "constant FollowExactly arc at 10");
     assert_eq!(t["rejected"], serde_json::json!([]));
 }
+
+#[test]
+fn count_is_shared_by_the_pieces_of_a_split_channel_end() {
+    let data = area("Box", BOX, 20, 20)
+        + &bank("South [ch:A dl=10 nt=3]", [40., 170.], 40.)
+        + &bank("North [ch:A]", [40., 170.], 64.)
+        + &bank("Approach", [10., 40.], 52.);
+    let m = mesh(&data).unwrap();
+    let c = input(&m);
+    let x_at = |id| c.nodes.iter().find(|node| node.id == id).unwrap().x;
+    let mut counts: Vec<_> = c
+        .arcs
+        .iter()
+        .filter(|a| x_at(a.from) == 40. && x_at(a.to) == 40.)
+        .map(|a| a.count)
+        .collect();
+    counts.sort();
+    assert_eq!(counts, [Some(1), Some(2)]);
+    assert_eq!(
+        count_surface_faces(&m, |[x, y]| x == 40. && (40. ..=64.).contains(&y)),
+        3
+    );
+}
+
+#[test]
+fn sparse_samples_do_not_merge_a_survey_into_a_bent_tagged_arc() {
+    let data = area("Box", BOX, 20, 20)
+        + &bank("Survey", [20., 180.], 80.)
+        + "BreakLine Name=Divide [div ds=5]\nBreakLine CellSize Min=20\nBreakLine Polyline= 5\n";
+    let mut data = data;
+    for [x, y] in [[20, 80], [60, 100], [100, 80], [140, 100], [180, 80]] {
+        use std::fmt::Write;
+        write!(data, "{x:>16}{y:>16}").unwrap();
+    }
+    data.push_str("\n\n");
+    let m = mesh(&data).unwrap();
+    assert!(count_surface_faces(&m, |[x, y]| y == 80. && (20. ..=180.).contains(&x)) > 0);
+    assert_eq!(m.info["derivation"]["merged_lines"], serde_json::json!([]));
+}
+
+#[test]
+fn strip_offsets_cannot_replace_an_unrelated_tagged_line() {
+    let data = area("Box", BOX, 20, 20)
+        + &bank("Divide [div ds=5]", [30., 170.], 75.)
+        + &bank("Levee [hg ds=10 rep=1 w=15]", [30., 170.], 60.);
+    assert!(matches!(
+        mesh(&data),
+        Err(PipelineError::Input(m)) if m.contains("tag-conflict") && m.contains("Divide") && m.contains("Levee")
+    ));
+}

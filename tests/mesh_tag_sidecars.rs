@@ -172,16 +172,17 @@ fn sidecar_rejects_literal_duplicates_and_trim_collisions() {
     let path = f.geom(&data);
     let g = gtext::parse(&data).unwrap();
     let src = SourceFeatures::unavailable("no HDF");
-    let results = ["Road", " Road"].map(|key| {
+    for (first, second) in [("Road", "Road"), ("Road ", " Road")] {
         f.sidecar(&format!(
-            r#""breaklines":{{"Road":"[hg ds=10]","{key}":"[hg ds=15]"}}"#
+            r#""breaklines":{{"{first}":"[hg ds=10]","{second}":"[hg ds=15]"}}"#
         ));
-        pipeline::mesh_geometry(&g, &request(&path), &src)
-    });
-    for result in results {
+        let result = pipeline::mesh_geometry(&g, &request(&path), &src);
         assert!(matches!(
             result,
-            Err(PipelineError::Input(m)) if m.contains("sidecar-duplicate-name") && m.contains("breaklines") && m.contains("Road")
+            Err(PipelineError::Input(m)) if m.contains("sidecar-duplicate-name")
+                && m.contains("breaklines")
+                && m.contains(&format!("{first:?}"))
+                && m.contains(&format!("{second:?}"))
         ));
     }
 }
@@ -205,4 +206,66 @@ fn untagged_equality_depends_on_both_profiles_accepting_source_features() {
         pipeline::dry_run(&req),
         Err(PipelineError::Usage(m)) if m.contains("requires reading the supplied source geometry HDF")
     ));
+}
+
+#[test]
+fn sidecar_root_must_be_an_object() {
+    let f = Fixture::new("array-root");
+    let data = area("Box", BOX, 20, 20) + &line("Road", [20., 60.], [180., 60.], 20);
+    let path = f.geom(&data);
+    f.write(
+        "model.g01.fastmesh.json",
+        r#"["fast-mesh-tags/v0",{"Road":"[hg]"}, {}, {}]"#,
+    );
+    let g = gtext::parse(&data).unwrap();
+    let src = SourceFeatures::unavailable("no HDF");
+    let result = pipeline::mesh_geometry(&g, &request(path), &src);
+    assert!(matches!(result, Err(PipelineError::Input(m)) if m.contains("sidecar-schema")));
+}
+
+#[cfg(feature = "hdf5")]
+#[test]
+fn overwrite_cannot_replace_an_explicit_or_adjacent_sidecar() {
+    use pipeline::{Output, Units};
+    let f = Fixture::new("protected-sidecar");
+    let data = area("Box", BOX, 20, 20);
+    let path = f.geom(&data);
+    let mut req = request(&path);
+    let hdf = f.0.join("out.g01.hdf");
+    req.output = Output::HdfOnly { hdf: hdf.clone() };
+    req.units = Some(Units::Si);
+    req.overwrite = true;
+    let payload = br#"{"schema":"fast-mesh-tags/v0","areas":{"Box":"[tri dx=20]"}}"#;
+    for (name, explicit) in [("tag-input.json", true), ("model.g01.fastmesh.json", false)] {
+        let tags = f.write(name, payload);
+        req.tags = explicit.then(|| tags.clone());
+        req.manifest = Some(tags.clone());
+        let result = pipeline::run(&req);
+        assert!(
+            matches!(&result, Err(e) if e.to_string().contains("output would overwrite an input")),
+            "{result:?}"
+        );
+        assert_eq!(std::fs::read(tags).unwrap(), payload);
+        assert!(!hdf.exists());
+    }
+
+    let manifest = f.write("existing-output.json", b"old output");
+    req.manifest = Some(manifest.clone());
+    let derived = derive(&data, &path).derived_conceptual.unwrap();
+    let tags = f.write(&derived.file_name, payload);
+    req.tags = Some(tags.clone());
+    let result = pipeline::run(&req);
+    assert!(
+        matches!(&result, Err(e) if e.to_string().contains("output would overwrite an input")),
+        "{result:?}"
+    );
+    assert_eq!(std::fs::read(&tags).unwrap(), payload);
+    assert_eq!(std::fs::read(&manifest).unwrap(), b"old output");
+    assert!(!hdf.exists());
+
+    std::fs::remove_file(tags).unwrap();
+    req.tags = None;
+    pipeline::run(&req).unwrap();
+    assert!(hdf.is_file());
+    assert_ne!(std::fs::read(manifest).unwrap(), b"old output");
 }
