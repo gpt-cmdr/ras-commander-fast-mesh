@@ -53,8 +53,14 @@ jobs:
     needs: version
     uses: ./.github/workflows/wheels.yml
 
+  # Two clean Windows release builds of the tag must give the same exe SHA-256; the
+  # receipt (toolchain, command, hashes) goes into the release notes.
+  reproducible:
+    needs: version
+    uses: ./.github/workflows/reproducible.yml
+
   github-release:
-    needs: [version, ci, wheels]
+    needs: [version, ci, wheels, reproducible]
     # CLB self-hosted Linux lane only. Its image has no GitHub CLI, so
     # .github/scripts/github_release.py creates the release through the REST API.
     runs-on: [self-hosted, Linux, X64, clb-ci-linux, slurm]
@@ -73,6 +79,10 @@ jobs:
         with:
           pattern: wheel-*
           path: wheel-artifacts
+      - uses: actions/download-artifact@v8
+        with:
+          name: reproducible-build-receipt
+          path: reproducible-build
       - name: Verify wheel filenames and prepare release assets
         env:
           TAG: ${{ github.ref_name }}

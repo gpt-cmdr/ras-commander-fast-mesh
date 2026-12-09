@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Windows release builds are byte-reproducible: `/Brepro` and `/PDBALTPATH:%_PDB%`
+  for every MSVC link, an LF pin for the embedded netpow pin file, and
+  `scripts/reproducible_build.ps1`, which builds a commit at a fixed root with
+  `SOURCE_DATE_EPOCH` and path remapping and compares the SHA-256 of clean rebuilds.
+  Release notes carry its receipt. See [reproducible builds](docs/reproducible-builds.md).
 - `mesh --profile rascmdr-7x` is available (`face_centric`). It reads
   [mesh tags](docs/mesh-tags.md) in 7.x breakline and refinement-region
   names and in an optional `<geometry>.fastmesh.json` sidecar (`--tags`). It
