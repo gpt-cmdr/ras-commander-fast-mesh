@@ -4,8 +4,9 @@ use super::fsx::{self, io_err};
 use super::projection::Projection;
 use super::{
     HdfMode, MeshRequest, MeshedArea, Output, PipelineError, Units, area_warnings, dry_run,
-    manifest_for_areas, mesh_geometry, publish, resolve_mesh_units, resolve_source_hdf,
-    source_features, text, units_json, validation_summary, with_units,
+    manifest_for_areas, mesh_geometry_with_sidecar, publish, resolve_mesh_units,
+    resolve_source_hdf, source_features, tag_sidecar_path, text, units_json, validation_summary,
+    with_units,
 };
 use crate::export::{h5, reader, writer};
 use crate::gtext;
@@ -126,13 +127,8 @@ fn check_new_file(p: &Path, overwrite: bool, inputs: &[&Path]) -> Result<(), Pip
     Ok(())
 }
 
-fn prepare_staging(req: &MeshRequest, source_hdf: Option<&Path>) -> Result<Staging, PipelineError> {
+fn prepare_staging(req: &MeshRequest, inputs: &[&Path]) -> Result<Staging, PipelineError> {
     let gname = file_name(&req.geometry)?;
-    // Every input is protected from replacement, the conceptual-mesh JSONs too.
-    let inputs: Vec<&Path> = std::iter::once(req.geometry.as_path())
-        .chain(source_hdf)
-        .chain(req.conceptual.iter().map(|c| c.path.as_path()))
-        .collect();
     match &req.output {
         Output::DryRun => Err(PipelineError::Internal("dry run has no staging".into())),
         Output::ProjectCopy(dest) => {
@@ -186,7 +182,7 @@ fn prepare_staging(req: &MeshRequest, source_hdf: Option<&Path>) -> Result<Stagi
                 PathBuf::from(s)
             });
             for p in [geom, hdf, &manifest] {
-                check_new_file(p, req.overwrite, &inputs)?;
+                check_new_file(p, req.overwrite, inputs)?;
             }
             if fsx::same_path(geom, hdf)?
                 || fsx::same_path(geom, &manifest)?
@@ -217,7 +213,7 @@ fn prepare_staging(req: &MeshRequest, source_hdf: Option<&Path>) -> Result<Stagi
                 PathBuf::from(s)
             });
             for p in [hdf, &manifest] {
-                check_new_file(p, req.overwrite, &inputs)?;
+                check_new_file(p, req.overwrite, inputs)?;
             }
             if fsx::same_path(hdf, &manifest)? {
                 return Err(PipelineError::Usage("output paths must differ".into()));
@@ -507,8 +503,14 @@ pub fn run(req: &MeshRequest) -> Result<Value, PipelineError> {
     let g = g_res?;
     let src = source_features(req, &g, source_hdf.as_deref())?;
     let units = resolve_mesh_units(req, source_hdf.as_deref(), &src, replace)?;
+    let sidecar = tag_sidecar_path(req);
+    let inputs: Vec<&Path> = std::iter::once(req.geometry.as_path())
+        .chain(source_hdf.as_deref())
+        .chain(sidecar.as_deref())
+        .chain(req.conceptual.iter().map(|c| c.path.as_path()))
+        .collect();
     let areas = super::prof::time("mesh_geometry", || {
-        mesh_geometry(&g, &with_units(req, &units), &src)
+        mesh_geometry_with_sidecar(&g, &with_units(req, &units), &src, sidecar.as_deref())
     })?;
     let failed = validation_summary(&areas);
     if let Some(s) = &failed
@@ -591,7 +593,7 @@ pub fn run(req: &MeshRequest) -> Result<Value, PipelineError> {
                     super::projection_input(req, source_hdf.as_deref(), &src, replace)?;
 
                 // 4: stage outputs.
-                let st = prepare_staging(req, source_hdf.as_deref())?;
+                let st = prepare_staging(req, &inputs)?;
                 let _tw = super::prof::Timer::new("write_hdf (incl. read-back)");
                 let hdf_info = match write_hdf(
                     &areas,
@@ -663,10 +665,6 @@ pub fn run(req: &MeshRequest) -> Result<Value, PipelineError> {
         unchanged_res?;
         // Derived conceptual meshes (face_centric from 7.x geometry), for audit
         // and for re-running with --conceptual.
-        let inputs: Vec<&Path> = std::iter::once(req.geometry.as_path())
-            .chain(source_hdf.as_deref())
-            .chain(req.conceptual.iter().map(|c| c.path.as_path()))
-            .collect();
         let mut derived_paths: Vec<Option<PathBuf>> = vec![None; areas.len()];
         for (i, a) in areas.iter().enumerate() {
             if let Some(d) = &a.derived_conceptual {

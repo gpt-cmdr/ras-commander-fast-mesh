@@ -36,6 +36,8 @@ use super::input::{
     ArcRules, ArcSpec, FaceCentricInput, NodeSpec, Options, RegionSpec, RegionType, SCHEMA_V0,
 };
 use super::predicates::winding_inside;
+use super::tagmap::{self, FaceClass, Role, TagOptions};
+use super::tags::TagError;
 use crate::geom::{self, Point};
 use crate::settings::{BreaklineSettings, LegacyMeshSettings, RefinementRegion, Setting, Source};
 use serde_json::{Value, json};
@@ -97,6 +99,9 @@ pub struct DeriveOptions {
     pub fix_tolerance: f64,
     /// Unit label recorded in the input (informational).
     pub units: Option<String>,
+    /// Mesh tags (`rascmdr-7x`, `docs/mesh-tags.md`). `None` is the v1
+    /// mapping, unchanged; names are not read.
+    pub tags: Option<TagOptions>,
 }
 
 impl Default for DeriveOptions {
@@ -105,9 +110,13 @@ impl Default for DeriveOptions {
             region_type: AreaRegionType::TrianglePaver,
             fix_tolerance: fix::RAS2025_TOLERANCE,
             units: None,
+            tags: None,
         }
     }
 }
+
+/// Name of the tag mapping, recorded with the tags.
+pub const TAG_MAPPING: &str = "fast-mesh rascmdr-7x tag mapping v0";
 
 /// Why an area could not be derived.
 #[derive(Debug, Clone, PartialEq)]
@@ -118,6 +127,8 @@ pub enum DeriveError {
     Input(String),
     /// The conceptual mesh could not be made planar.
     Topology(String),
+    /// A malformed or inconsistent mesh tag (`rascmdr-7x`).
+    Tag(TagError),
 }
 
 impl fmt::Display for DeriveError {
@@ -126,6 +137,7 @@ impl fmt::Display for DeriveError {
             Self::Unsupported { feature, detail } => write!(f, "unsupported {feature}: {detail}"),
             Self::Input(s) => write!(f, "{s}"),
             Self::Topology(s) => write!(f, "derived conceptual mesh: {s}"),
+            Self::Tag(e) => write!(f, "mesh tag {e}"),
         }
     }
 }
@@ -408,8 +420,227 @@ fn max_offset(line: &[Point], onto: &[Vec<Point>], snap: f64, closed: bool) -> O
     Some(worst)
 }
 
+/// Cover each source segment with the union of the target's tolerance capsules.
+/// Each capsule is a rectangle along a target segment and a disk at each end.
+fn continuously_covered(line: &[Point], target: &[Point], snap: f64) -> bool {
+    let sub = |a: Point, b: Point| [a[0] - b[0], a[1] - b[1]];
+    let dot = |a: Point, b: Point| a[0] * b[0] + a[1] * b[1];
+    line.windows(2).all(|source| {
+        let start = source[0];
+        let delta = sub(source[1], start);
+        let length = geom::distance(start, source[1]);
+        let axis = [delta[0] / length, delta[1] / length];
+        let mut intervals = Vec::new();
+        for edge in target.windows(2) {
+            let v = sub(edge[1], edge[0]);
+            let len = geom::distance(edge[0], edge[1]);
+            if len > 0.0 {
+                let unit = [v[0] / len, v[1] / len];
+                let normal = [-unit[1], unit[0]];
+                let rel = sub(start, edge[0]);
+                let mut span = (0.0f64, length);
+                for (dir, lo, hi) in [(unit, 0.0, len), (normal, -snap, snap)] {
+                    let offset = dot(rel, dir);
+                    let speed = dot(axis, dir);
+                    if speed == 0.0 {
+                        if offset < lo || offset > hi {
+                            span.1 = f64::NEG_INFINITY;
+                        }
+                    } else {
+                        let a = (lo - offset) / speed;
+                        let b = (hi - offset) / speed;
+                        span = (span.0.max(a.min(b)), span.1.min(a.max(b)));
+                    }
+                }
+                if span.0 <= span.1 {
+                    intervals.push(span);
+                }
+            }
+        }
+        for &point in target {
+            let rel = sub(point, start);
+            let perpendicular = dot(rel, [-axis[1], axis[0]]).abs();
+            if perpendicular <= snap {
+                let center = dot(rel, axis);
+                let radius = ((snap - perpendicular) * (snap + perpendicular)).sqrt();
+                intervals.push((center - radius, center + radius));
+            }
+        }
+        intervals.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let mut covered = 0.0f64;
+        for (start, end) in intervals {
+            if start > covered {
+                break;
+            }
+            covered = covered.max(end);
+            if covered >= length {
+                return true;
+            }
+        }
+        false
+    })
+}
+
 fn refinement_size(r: &RefinementRegion) -> f64 {
     r.spacing_dx.min(r.spacing_dy)
+}
+
+/// A quad face is refused when a bank side runs farther than this multiple of
+/// its widest end from the other bank.
+pub const WANDER_RATIO: f64 = 3.0;
+
+/// Which cross runs of tagged quads get a spacing instead of fixed counts.
+///
+/// The generator matches face counts on each quad's longer pair of sides. When
+/// the cross runs are that pair, every run in a chain linked by shared arcs and
+/// by matched pairs must reach one count. Fixed integer counts (`n` or the
+/// number of pieces, whichever is larger) can only do that if they already
+/// agree, so a chain whose totals differ is made adjustable as a whole. The
+/// adjustability spreads to every run that shares an arc with the chain; all
+/// other runs keep integer counts. `across` gives a corridor's cross count, or
+/// `None` for a cross spacing.
+fn adjustable_cross_runs(
+    quads: &[(usize, Vec<Vec<usize>>, bool)],
+    across: impl Fn(usize) -> Option<u32>,
+) -> Vec<Vec<bool>> {
+    fn find(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    fn union(parent: &mut [usize], a: usize, b: usize) {
+        let (ra, rb) = (find(parent, a), find(parent, b));
+        if ra != rb {
+            parent[ra.max(rb)] = ra.min(rb);
+        }
+    }
+    let runs: Vec<(usize, usize)> = quads
+        .iter()
+        .enumerate()
+        .flat_map(|(q, (_, cross, _))| (0..cross.len()).map(move |r| (q, r)))
+        .collect();
+    let mut parent: Vec<usize> = (0..runs.len()).collect();
+    // Matched pairs: the cross runs of a quad whose cross runs are its longer sides.
+    let mut first = 0;
+    for (_, cross, along) in quads {
+        if *along {
+            for r in 1..cross.len() {
+                union(&mut parent, first, first + r);
+            }
+        }
+        first += cross.len();
+    }
+    // Shared arcs: the same run seen from two neighbouring faces.
+    let mut owner: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    for (k, &(q, r)) in runs.iter().enumerate() {
+        for &a in &quads[q].1[r] {
+            match owner.get(&a) {
+                Some(&o) => union(&mut parent, o, k),
+                None => {
+                    owner.insert(a, k);
+                }
+            }
+        }
+    }
+    // Fixed totals of the matched runs in each chain: (first total, totals differ).
+    let mut totals: std::collections::BTreeMap<usize, (u32, bool)> =
+        std::collections::BTreeMap::new();
+    for (k, &(q, r)) in runs.iter().enumerate() {
+        let (corridor, cross, along) = &quads[q];
+        let (true, Some(n)) = (*along, across(*corridor)) else {
+            continue;
+        };
+        let total = n.max(cross[r].len() as u32);
+        let root = find(&mut parent, k);
+        let e = totals.entry(root).or_insert((total, false));
+        e.1 |= e.0 != total;
+    }
+    let mut out: Vec<Vec<bool>> = quads.iter().map(|(_, c, _)| vec![false; c.len()]).collect();
+    for (k, &(q, r)) in runs.iter().enumerate() {
+        let root = find(&mut parent, k);
+        out[q][r] = totals.get(&root).is_some_and(|t| t.1);
+    }
+    out
+}
+
+fn quad_wanders(geoms: &[ArcGeom], cross_runs: &[Vec<usize>], bank_runs: &[Vec<usize>]) -> bool {
+    if bank_runs.len() != 2 {
+        return false;
+    }
+    let pts = |run: &[usize]| -> Vec<Point> {
+        run.iter()
+            .flat_map(|&a| geoms[a].points.iter().copied())
+            .collect()
+    };
+    let width = cross_runs
+        .iter()
+        .map(|r| {
+            let p = pts(r);
+            let mut w = 0.0f64;
+            for i in 0..p.len() {
+                for j in i + 1..p.len() {
+                    w = w.max(geom::distance(p[i], p[j]));
+                }
+            }
+            w
+        })
+        .fold(0.0f64, f64::max);
+    if width <= 0.0 {
+        return false;
+    }
+    let dist_to_run = |q: Point, run: &[usize]| {
+        run.iter()
+            .map(|&a| tagmap::dist_to_polyline(q, &geoms[a].points))
+            .fold(f64::INFINITY, f64::min)
+    };
+    (0..2).any(|s| {
+        pts(&bank_runs[s])
+            .into_iter()
+            .any(|q| dist_to_run(q, &bank_runs[1 - s]) > WANDER_RATIO * width)
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    static ARC_POLYLINE_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Arc polylines of a planar input in the coordinates `generate` uses
+/// (translated to the lowest node): (origin, node points, arcs).
+fn planar_geoms(planar: &FaceCentricInput) -> (Point, Vec<Point>, Vec<ArcGeom>) {
+    #[cfg(test)]
+    ARC_POLYLINE_BUILDS.set(ARC_POLYLINE_BUILDS.get() + 1);
+    let origin = planar
+        .nodes
+        .iter()
+        .fold([f64::MAX, f64::MAX], |m, n| [m[0].min(n.x), m[1].min(n.y)]);
+    let tr = |p: Point| [p[0] - origin[0], p[1] - origin[1]];
+    let index: std::collections::HashMap<u32, usize> = planar
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.id, i))
+        .collect();
+    let nodes: Vec<Point> = planar.nodes.iter().map(|n| tr([n.x, n.y])).collect();
+    let geoms = planar
+        .arcs
+        .iter()
+        .map(|a| {
+            let (from, to) = (index[&a.from], index[&a.to]);
+            let mut points = vec![nodes[from]];
+            points.extend(a.vertices.iter().map(|&v| tr(v)));
+            points.push(nodes[to]);
+            ArcGeom {
+                id: a.id,
+                from,
+                to,
+                points,
+            }
+        })
+        .collect();
+    (origin, nodes, geoms)
 }
 
 /// Derive the conceptual mesh of one 7.x area.
@@ -437,7 +668,33 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
         )));
     }
     let mut approximations: Vec<Value> = Vec::new();
-    if dx != dy {
+    let mut topo = Topo {
+        nodes: Vec::new(),
+        arcs: Vec::new(),
+    };
+    let plan = match &opts.tags {
+        Some(t) => Some(
+            tagmap::plan(
+                area.name,
+                &s.breaklines,
+                &s.refinement_regions,
+                [dx, dy],
+                &rings,
+                t,
+            )
+            .map_err(DeriveError::Tag)?,
+        ),
+        None => None,
+    };
+    let mut arc_roles = plan
+        .as_ref()
+        .filter(|p| !p.lines.is_empty())
+        .map(|_| fix::ArcRoles::new());
+    let has_corridors = plan.as_ref().is_some_and(|p| !p.corridors.is_empty());
+    let area_use = plan
+        .as_ref()
+        .map_or(tagmap::RegionUse::Default, |p| p.area_use);
+    if dx != dy && !matches!(area_use, tagmap::RegionUse::Cart { .. }) {
         approx(
             &mut approximations,
             "2D area",
@@ -448,16 +705,27 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
             ),
         );
     }
-    let mut topo = Topo {
-        nodes: Vec::new(),
-        arcs: Vec::new(),
+    let perimeter_spacing = match area_use {
+        tagmap::RegionUse::Tri { dx, .. } | tagmap::RegionUse::Cart { dx, .. } => dx,
+        _ => h,
     };
     let mut features: Vec<Value> = Vec::new();
     for (k, r) in rings.iter().enumerate() {
-        let arcs = topo.ring_split(r, h);
+        let arcs = topo.ring_split(r, perimeter_spacing);
+        if has_corridors && let Some(roles) = &mut arc_roles {
+            for &id in &arcs {
+                roles.insert(
+                    id,
+                    fix::ArcRole {
+                        role: &Role::Perimeter,
+                        tag: None,
+                    },
+                );
+            }
+        }
         features.push(json!({
             "feature": "perimeter", "name": area.name, "ring": k, "points": r.len(),
-            "arcs": arcs, "face_length": h,
+            "arcs": arcs, "face_length": perimeter_spacing,
         }));
     }
     // Breakline and connection parts. A part that lies on another line part,
@@ -472,6 +740,8 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
         merged_into: Option<usize>,
         on_perimeter: bool,
         offset: f64,
+        /// A tag-plan line (`rascmdr-7x`): never merged away, keeps its size.
+        planned: Option<usize>,
     }
     let mut parts: Vec<Part> = Vec::new();
     let mut part_features: Vec<(&'static str, &BreaklineSettings, usize)> = Vec::new();
@@ -479,7 +749,13 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
         ("breakline", &s.breaklines),
         ("connection", &s.connection_lines),
     ] {
-        for b in list {
+        for (bi, b) in list.iter().enumerate() {
+            if kind == "breakline"
+                && let Some(p) = &plan
+                && p.line_use[bi] != tagmap::LineUse::Default
+            {
+                continue;
+            }
             let fi = part_features.len();
             let mut degenerate = 0usize;
             for &(start, count) in &b.parts {
@@ -499,19 +775,59 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                     merged_into: None,
                     on_perimeter: false,
                     offset: 0.0,
+                    planned: None,
                 });
             }
             part_features.push((kind, b, degenerate));
         }
     }
+    let first_planned = parts.len();
+    if let Some(p) = &plan {
+        for (li, l) in p.lines.iter().enumerate() {
+            parts.push(Part {
+                feature: usize::MAX,
+                line: l.points.clone(),
+                spacing: l.spacing.unwrap_or(f64::INFINITY),
+                merged_into: None,
+                on_perimeter: false,
+                offset: 0.0,
+                planned: Some(li),
+            });
+        }
+    }
     for k in 0..parts.len() {
+        if parts[k].planned.is_some() {
+            continue;
+        }
         if let Some(d) = max_offset(&parts[k].line, &rings, PERIMETER_SNAP_FRACTION * h, true) {
             parts[k].on_perimeter = true;
             parts[k].offset = d;
             continue;
         }
+        let tagged_target = parts[first_planned..]
+            .iter()
+            .enumerate()
+            .find_map(|(i, target)| {
+                max_offset(
+                    &parts[k].line,
+                    std::slice::from_ref(&target.line),
+                    snap,
+                    false,
+                )
+                .filter(|_| continuously_covered(&parts[k].line, &target.line, snap))
+                .map(|offset| (first_planned + i, offset))
+            });
+        if let Some((m, offset)) = tagged_target {
+            parts[k].offset = offset;
+            parts[k].merged_into = Some(m);
+            continue;
+        }
         for m in 0..parts.len() {
-            if m == k || parts[m].merged_into.is_some() || parts[m].on_perimeter {
+            if m == k
+                || parts[m].planned.is_some()
+                || parts[m].merged_into.is_some()
+                || parts[m].on_perimeter
+            {
                 continue;
             }
             // Mutually covering parts: the later one merges into the earlier.
@@ -532,7 +848,7 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                 parts[k].merged_into = Some(m);
                 parts[k].offset = d;
                 let sp = parts[k].spacing;
-                if sp < parts[m].spacing {
+                if parts[m].planned.is_none() && sp < parts[m].spacing {
                     parts[m].spacing = sp;
                 }
                 break;
@@ -549,11 +865,38 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
     let mut part_arcs: Vec<Option<u32>> = vec![None; parts.len()];
     for (k, p) in parts.iter().enumerate() {
         if p.merged_into.is_none() && !p.on_perimeter {
-            part_arcs[k] = Some(topo.line(&p.line, p.spacing));
+            let id = topo.line(&p.line, p.spacing);
+            part_arcs[k] = Some(id);
+            if let (Some(li), Some(pl)) = (p.planned, &plan) {
+                let l = &pl.lines[li];
+                let a = &mut topo.arcs[id as usize - 1];
+                a.spacing = l.spacing;
+                a.count = l.count;
+                a.follow_exactly = Some(l.follow_exactly);
+                arc_roles.as_mut().expect("tagged arc roles").insert(
+                    id,
+                    fix::ArcRole {
+                        role: &l.role,
+                        tag: Some(&l.label),
+                    },
+                );
+            }
         }
     }
+    let label_of = |p: &Part| -> String {
+        match (p.planned, &plan) {
+            (Some(li), Some(pl)) => format!("tagged line {:?}", pl.lines[li].label),
+            _ => {
+                let (qk, qb, _) = part_features[p.feature];
+                format!("{qk} {:?}", qb.name)
+            }
+        }
+    };
     let mut merges: Vec<Value> = Vec::new();
     for (k, p) in parts.iter().enumerate() {
+        if p.planned.is_some() {
+            continue;
+        }
         let (kind, b, _) = part_features[p.feature];
         if p.on_perimeter {
             merges.push(json!({"feature": kind, "name": b.name, "onto": "perimeter", "max_offset": p.offset}));
@@ -571,9 +914,8 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
             }
         } else if p.merged_into.is_some() {
             let q = &parts[kept_of(k)];
-            let (qk, qb, _) = part_features[q.feature];
             merges.push(json!({
-                "feature": kind, "name": b.name, "onto": format!("{qk} {:?}", qb.name),
+                "feature": kind, "name": b.name, "onto": label_of(q),
                 "max_offset": p.offset, "face_length": q.spacing,
             }));
         }
@@ -603,6 +945,14 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                 "area {:?}: refinement region {:?} has no positive cell size",
                 area.name, r.name
             )));
+        }
+        if plan
+            .as_ref()
+            .is_some_and(|p| p.region_use[ri] == tagmap::RegionUse::Skip)
+        {
+            features
+                .push(json!({"feature": "refinement_region", "name": r.name, "skipped": "[skip]"}));
+            continue;
         }
         let mut arcs = Vec::new();
         for ring in r.rings() {
@@ -684,40 +1034,75 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
     };
     raw.validate()
         .map_err(|e| DeriveError::Topology(e.to_string()))?;
-    let (mut planar, fix_report) = fix::fix_conceptual(&raw, opts.fix_tolerance)
-        .map_err(|e| DeriveError::Topology(e.to_string()))?;
+    let (mut planar, fix_report) =
+        fix::fix_with_roles(&raw, opts.fix_tolerance, arc_roles.as_mut()).map_err(|e| match e {
+            super::FcError::Tag(e) => DeriveError::Tag(e),
+            e => DeriveError::Topology(e.to_string()),
+        })?;
+    let role_of = |id: u32| {
+        arc_roles
+            .as_ref()
+            .and_then(|roles| roles.get(&id))
+            .map_or(&Role::Other, |r| r.role)
+    };
+    // Tags: untagged line pieces that end inside a channel corridor would be
+    // internal arcs of a quad region; remove them (recorded) until none is left.
+    let mut pruned: Vec<Value> = Vec::new();
+    if let Some(p) = plan.as_ref().filter(|_| has_corridors) {
+        for _ in 0..32 {
+            let (o, ns, gs) = planar_geoms(&planar);
+            let Ok(ar) = arrangement::build(&ns, &gs) else {
+                break;
+            };
+            let mut drop = std::collections::BTreeSet::new();
+            for face in &ar.faces {
+                let Some(q) = interior_point(&face.outer, &face.holes) else {
+                    continue;
+                };
+                let qg = [q[0] + o[0], q[1] + o[1]];
+                if !p
+                    .corridors
+                    .iter()
+                    .any(|c| winding_inside(qg, &c.ring) == Some(true))
+                {
+                    continue;
+                }
+                for cycle in std::iter::once(&face.outer_cycle).chain(&face.hole_cycles) {
+                    let mut seen = std::collections::HashSet::new();
+                    for &h in cycle {
+                        let a = h / 2;
+                        if *role_of(planar.arcs[a].id) == Role::Other && !seen.insert(a) {
+                            drop.insert(a);
+                        }
+                    }
+                }
+            }
+            if drop.is_empty() {
+                break;
+            }
+            for &a in &drop {
+                pruned.push(json!({
+                    "feature": "line piece", "arc": planar.arcs[a].id,
+                    "length": tagmap::polyline_length(&gs[a].points),
+                    "reason": "ends inside a channel corridor; removed",
+                }));
+            }
+            let mut k = 0;
+            planar.arcs.retain(|_| {
+                k += 1;
+                !drop.contains(&(k - 1))
+            });
+            let used: std::collections::HashSet<u32> =
+                planar.arcs.iter().flat_map(|a| [a.from, a.to]).collect();
+            planar.nodes.retain(|n| used.contains(&n.id));
+        }
+    }
 
     // One region per planar face, classified at an interior point. The
     // arrangement is built in the coordinates `generate` uses (translated
     // to the lowest node), so the seeds locate the same faces there.
-    let origin = planar
-        .nodes
-        .iter()
-        .fold([f64::MAX, f64::MAX], |m, n| [m[0].min(n.x), m[1].min(n.y)]);
+    let (origin, nodes, geoms) = planar_geoms(&planar);
     let tr = |p: Point| [p[0] - origin[0], p[1] - origin[1]];
-    let index: std::collections::HashMap<u32, usize> = planar
-        .nodes
-        .iter()
-        .enumerate()
-        .map(|(i, n)| (n.id, i))
-        .collect();
-    let nodes: Vec<Point> = planar.nodes.iter().map(|n| tr([n.x, n.y])).collect();
-    let geoms: Vec<ArcGeom> = planar
-        .arcs
-        .iter()
-        .map(|a| {
-            let (from, to) = (index[&a.from], index[&a.to]);
-            let mut points = vec![nodes[from]];
-            points.extend(a.vertices.iter().map(|&v| tr(v)));
-            points.push(nodes[to]);
-            ArcGeom {
-                id: a.id,
-                from,
-                to,
-                points,
-            }
-        })
-        .collect();
     arrangement::check_planar(&geoms, false).map_err(|e| DeriveError::Topology(e.to_string()))?;
     let ar =
         arrangement::build(&nodes, &geoms).map_err(|e| DeriveError::Topology(e.to_string()))?;
@@ -725,12 +1110,190 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
     let mut regions: Vec<RegionSpec> = Vec::with_capacity(ar.faces.len());
     let mut region_info: Vec<Value> = Vec::new();
     let mut holes = 0usize;
+    // Across sizes for cross-run arcs of quad faces: arc index -> (spacing, count).
+    let mut cross_size: std::collections::BTreeMap<usize, (Option<f64>, Option<u32>)> =
+        std::collections::BTreeMap::new();
+    // Cross runs of each quad face: (corridor, runs, runs are the matched pair).
+    let mut quad_cross: Vec<(usize, Vec<Vec<usize>>, bool)> = Vec::new();
+    let mut tag_record = plan.as_ref().map(|p| {
+        let mut r = p.record.clone();
+        r.rejected.extend(pruned.iter().cloned());
+        r
+    });
     for (f, face) in ar.faces.iter().enumerate() {
         let q = interior_point(&face.outer, &face.holes).ok_or_else(|| {
             DeriveError::Topology(format!("planar face {f} is degenerate (no interior point)"))
         })?;
         let qg = [q[0] + origin[0], q[1] + origin[1]];
         let in_area = rings.iter().any(|r| inside(qg, r));
+        // Corridor faces (rascmdr-7x).
+        if in_area && let Some(p) = &plan {
+            let members: Vec<usize> = (0..p.corridors.len())
+                .filter(|&c| inside(qg, &p.corridors[c].ring))
+                .collect();
+            if !members.is_empty() {
+                let in_hole = |s: Point| face.holes.iter().any(|hr| inside(s, hr));
+                let in_seed = p.junction_seeds.iter().any(|(sd, _, _)| {
+                    let st = tr(*sd);
+                    inside(st, &face.outer) && !in_hole(st)
+                });
+                let class = tagmap::classify_face(
+                    &face.outer_cycle,
+                    !face.holes.is_empty(),
+                    |h| arrangement::he_tail(&geoms, h),
+                    |a| role_of(planar.arcs[a].id).clone(),
+                    &members,
+                    in_seed,
+                );
+                // A bank side that wanders far from the other bank (a bank that
+                // loops out and back) gives a folded harmonic map: patch instead.
+                let class = match class {
+                    FaceClass::Quad {
+                        ref cross_runs,
+                        ref bank_runs,
+                        ..
+                    } if quad_wanders(&geoms, cross_runs, bank_runs) => FaceClass::Patch {
+                        corridors: members.clone(),
+                        rule: 3,
+                        reason: format!(
+                            "a bank side runs more than {WANDER_RATIO} times the corridor end width from the other bank"
+                        ),
+                    },
+                    c => c,
+                };
+                let rec = tag_record.as_mut().expect("tag record");
+                match class {
+                    FaceClass::Quad {
+                        corridor,
+                        corners,
+                        cross_runs,
+                        bank_runs,
+                    } => {
+                        let c = &p.corridors[corridor];
+                        let run_length = |run: &[usize]| -> f64 {
+                            run.iter()
+                                .map(|&a| tagmap::polyline_length(&geoms[a].points))
+                                .sum()
+                        };
+                        // The generator matches counts on the longer pair of sides;
+                        // remember whether that pair is the cross runs.
+                        let along = cross_runs.iter().map(|r| run_length(r)).sum::<f64>()
+                            > bank_runs.iter().map(|r| run_length(r)).sum::<f64>();
+                        quad_cross.push((corridor, cross_runs, along));
+                        *rec.quads.entry(corridor).or_default() += 1;
+                        let name = format!("{} quad {}", area.name, c.label);
+                        region_info.push(json!({
+                            "name": name, "type": "quad", "cell_size": c.dl, "secondary_size": c.across_size(),
+                            "seed": qg, "from": c.label, "face_area": face.outer_area,
+                        }));
+                        regions.push(RegionSpec {
+                            name: Some(name),
+                            seed: qg,
+                            kind: RegionType::Quad,
+                            max_size: Some(c.dl),
+                            growth: None,
+                            dx: None,
+                            dy: Some(c.across_size()),
+                            rotation_deg: None,
+                            origin: None,
+                            buffer: None,
+                            corners: Some(corners.map(|i| planar.nodes[i].id).to_vec()),
+                            multipoint: None,
+                            size_tolerance: None,
+                        });
+                    }
+                    FaceClass::Patch {
+                        corridors,
+                        rule,
+                        reason,
+                    } => {
+                        let mut size = corridors
+                            .iter()
+                            .map(|&c| p.corridors[c].dl)
+                            .fold(f64::INFINITY, f64::min);
+                        if rule == 2 {
+                            size = p
+                                .junction_seeds
+                                .iter()
+                                .filter(|(sd, _, _)| inside(tr(*sd), &face.outer))
+                                .map(|x| x.2)
+                                .fold(size, f64::min);
+                        }
+                        let labels: Vec<&str> = corridors
+                            .iter()
+                            .map(|&c| p.corridors[c].label.as_str())
+                            .collect();
+                        rec.patches.push(json!({
+                            "corridors": labels, "rule": rule, "reason": reason, "seed": qg, "cell_size": size,
+                        }));
+                        let name = format!("{} junction patch", area.name);
+                        region_info.push(json!({
+                            "name": name, "type": "triangle_paver", "cell_size": size, "seed": qg,
+                            "from": format!("junction patch (rule {rule}): {reason}"), "face_area": face.outer_area,
+                        }));
+                        regions.push(RegionSpec {
+                            name: Some(name),
+                            seed: qg,
+                            kind: RegionType::Triangular,
+                            max_size: Some(size),
+                            growth: Some(RAS2025_TRIANGLE_STRETCH),
+                            dx: None,
+                            dy: None,
+                            rotation_deg: None,
+                            origin: None,
+                            buffer: None,
+                            corners: None,
+                            multipoint: None,
+                            size_tolerance: None,
+                        });
+                    }
+                }
+                continue;
+            }
+        }
+        // Region tags of refinement regions and the area (rascmdr-7x).
+        let tagged_use = if !in_area {
+            tagmap::RegionUse::Default
+        } else if let Some(p) = &plan {
+            refinement
+                .iter()
+                .filter(|(_, ring, _)| inside(qg, ring))
+                .min_by(|a, b| {
+                    geom::signed_area(&a.1)
+                        .abs()
+                        .total_cmp(&geom::signed_area(&b.1).abs())
+                })
+                .map_or(p.area_use, |(ri, _, _)| p.region_use[*ri])
+        } else {
+            tagmap::RegionUse::Default
+        };
+        if let tagmap::RegionUse::Cart { dx, dy, rot } = tagged_use {
+            let name = format!("{} cartesian", area.name);
+            region_info.push(json!({
+                "name": name, "type": "cartesian", "dx": dx, "dy": dy, "rotation_deg": rot,
+                "seed": qg, "from": "[cart] tag", "face_area": face.outer_area,
+            }));
+            regions.push(RegionSpec {
+                name: Some(name),
+                seed: qg,
+                kind: RegionType::Cartesian,
+                max_size: None,
+                growth: None,
+                dx: Some(dx),
+                dy: Some(dy),
+                rotation_deg: Some(rot),
+                origin: None,
+                buffer: None,
+                corners: None,
+                multipoint: None,
+                size_tolerance: None,
+            });
+            continue;
+        }
+        let tri_override = match tagged_use {
+            tagmap::RegionUse::Tri { dx, g } => Some((dx, g)),
+            _ => None,
+        };
         let (name, kind, size, from) = if !in_area {
             holes += 1;
             (
@@ -763,6 +1326,13 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                 "2D area".to_string(),
             )
         };
+        let (size, growth) = match tri_override {
+            Some((dx, g)) => (Some(dx), Some(g)),
+            None => (
+                size,
+                (kind != RegionType::Hole).then_some(RAS2025_TRIANGLE_STRETCH),
+            ),
+        };
         region_info.push(json!({
             "name": name, "type": if kind == RegionType::Hole { "hole" } else { opts.region_type.as_str() },
             "cell_size": size, "seed": qg, "from": from, "face_area": face.outer_area,
@@ -772,7 +1342,7 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
             seed: qg,
             kind,
             max_size: size,
-            growth: (kind != RegionType::Hole).then_some(RAS2025_TRIANGLE_STRETCH),
+            growth,
             dx: None,
             dy: None,
             rotation_deg: None,
@@ -789,6 +1359,87 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
             area.name
         )));
     }
+    if let (Some(rec), Some(p)) = (tag_record.as_mut(), &plan) {
+        let adjustable = adjustable_cross_runs(&quad_cross, |c| match p.corridors[c].across {
+            tagmap::Across::Count(n) => Some(n),
+            tagmap::Across::Spacing(_) => None,
+        });
+        for (q, (corridor, cross_runs, _)) in quad_cross.iter().enumerate() {
+            let c = &p.corridors[*corridor];
+            for (r, run) in cross_runs.iter().enumerate() {
+                let mut pieces: Vec<_> = run.to_vec();
+                // Neighbors traverse the same run in opposite directions.
+                if pieces.first() > pieces.last() {
+                    pieces.reverse();
+                }
+                let lengths: Vec<_> = pieces
+                    .iter()
+                    .map(|&a| tagmap::polyline_length(&geoms[a].points))
+                    .collect();
+                let length: f64 = lengths.iter().sum();
+                let mut distance = 0.0;
+                let mut assigned = 0;
+                for (i, (a, piece_len)) in pieces.into_iter().zip(lengths).enumerate() {
+                    let want = match c.across {
+                        tagmap::Across::Count(n) if adjustable[q][r] => {
+                            (Some(length / f64::from(n.max(1))), None)
+                        }
+                        tagmap::Across::Count(n) => {
+                            // Use cumulative rounded positions, leaving one face
+                            // for each remaining piece. If n is too small, give
+                            // each piece one face.
+                            let total = n.max(run.len() as u32);
+                            let remaining = (run.len() - i - 1) as u32;
+                            distance += piece_len;
+                            let ideal = (distance / length * f64::from(total)).round() as u32;
+                            let end = if remaining == 0 {
+                                total
+                            } else {
+                                ideal.clamp(assigned + 1, total - remaining)
+                            };
+                            let count = end - assigned;
+                            assigned = end;
+                            (None, Some(count))
+                        }
+                        tagmap::Across::Spacing(d) => (Some(d), None),
+                    };
+                    if *role_of(planar.arcs[a].id) == Role::Constraint {
+                        let arc = &planar.arcs[a];
+                        if (arc.spacing, arc.count) != want {
+                            rec.cross_conflicts += 1;
+                        }
+                        continue;
+                    }
+                    match cross_size.get(&a) {
+                        Some(old) if *old != want => rec.cross_conflicts += 1,
+                        Some(_) => {}
+                        None => {
+                            cross_size.insert(a, want);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(rec) = tag_record.as_mut() {
+        for (&a, &(spacing, count)) in &cross_size {
+            let arc = &mut planar.arcs[a];
+            if arc.spacing != spacing || arc.count != count {
+                rec.cross_resized += 1;
+            }
+            arc.spacing = spacing;
+            arc.count = count;
+            arc.bias = None;
+        }
+    }
+    let tags_json = match (&tag_record, &plan) {
+        (Some(rec), Some(p)) => {
+            let mut v = rec.json(&p.corridors);
+            v["mapping"] = json!(TAG_MAPPING);
+            v
+        }
+        _ => Value::Null,
+    };
     let provenance = json!({
         "schema": DERIVATION_SCHEMA,
         "mapping": MAPPING,
@@ -819,6 +1470,10 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
             "lateral and inline structures: not enforced, as RAS Mapper 7.0.1 enforces only SA/2D connection centerlines",
         ],
     });
+    let mut provenance = provenance;
+    if !tags_json.is_null() {
+        provenance["tags"] = tags_json;
+    }
     planar.regions = regions;
     planar.derivation = Some(provenance.clone());
     planar
@@ -1199,6 +1854,310 @@ mod tests {
             serde_json::to_string(&plain.input).unwrap(),
             serde_json::to_string(&same.input).unwrap()
         );
+    }
+
+    // ---- rascmdr-7x mesh tags ----
+
+    fn tagged() -> DeriveOptions {
+        DeriveOptions {
+            tags: Some(TagOptions::default()),
+            ..DeriveOptions::default()
+        }
+    }
+
+    fn wide(s: &LegacyMeshSettings) -> Area701<'_> {
+        Area701 {
+            name: "A",
+            perimeter: vec![vec![
+                [0.0, 0.0],
+                [2000.0, 0.0],
+                [2000.0, 1000.0],
+                [0.0, 1000.0],
+            ]],
+            settings: s,
+        }
+    }
+
+    fn line(name: &str, pts: Vec<Point>) -> BreaklineSettings {
+        breakline(name, pts, 50.0, 50.0, 0)
+    }
+
+    fn structured(m: &face_centric::FaceCentricMesh) -> usize {
+        m.cell_kind
+            .iter()
+            .filter(|k| **k == face_centric::cells::CellKind::Structured)
+            .count()
+    }
+
+    fn kinds(d: &Derived) -> Vec<RegionType> {
+        d.input.regions.iter().map(|r| r.kind).collect()
+    }
+
+    #[test]
+    fn untagged_geometry_derives_identically_with_tags_enabled() {
+        let mut s = settings(50.0);
+        s.breaklines
+            .push(line("Road [old]", vec![[100.0, 100.0], [900.0, 400.0]]));
+        ARC_POLYLINE_BUILDS.set(0);
+        let a = derive(&wide(&s), &DeriveOptions::default()).unwrap();
+        assert_eq!(ARC_POLYLINE_BUILDS.replace(0), 1);
+        let b = derive(&wide(&s), &tagged()).unwrap();
+        assert_eq!(ARC_POLYLINE_BUILDS.get(), 1);
+        let strip = |d: &Derived| {
+            let mut i = d.input.clone();
+            i.derivation = None;
+            serde_json::to_string(&i).unwrap()
+        };
+        assert_eq!(strip(&a), strip(&b));
+        assert!(
+            b.provenance["tags"]["parsed"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(b.provenance["tags"]["ignored_brackets"][0]["text"], "[old]");
+        assert!(a.provenance.get("tags").is_none());
+        let (ma, mb) = (
+            face_centric::generate(&a.input).unwrap(),
+            face_centric::generate(&b.input).unwrap(),
+        );
+        assert_eq!(ma.topology, mb.topology);
+    }
+
+    #[test]
+    fn straight_channel_becomes_one_quad_region() {
+        let mut s = settings(50.0);
+        s.breaklines.push(line(
+            "North [ch:A dl=25 nt=4]",
+            vec![[200.0, 550.0], [1800.0, 550.0]],
+        ));
+        // Drawn the other way: the mapping reverses it.
+        s.breaklines
+            .push(line("South [ch:A]", vec![[1800.0, 450.0], [200.0, 450.0]]));
+        let d = derive(&wide(&s), &tagged()).unwrap();
+        // 64 dl long: one segment cut (every 40 dl) gives two quad regions.
+        assert_eq!(
+            kinds(&d).iter().filter(|k| **k == RegionType::Quad).count(),
+            2,
+            "{:?}",
+            d.provenance["regions"]
+        );
+        let t = &d.provenance["tags"];
+        assert_eq!(t["channels"][0]["quad_regions"], 2);
+        assert_eq!(
+            t["inferred_arcs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|a| a["kind"] == "segment_cut")
+                .count(),
+            1
+        );
+        assert_eq!(t["channels"][0]["reversed_bank"], 2);
+        assert_eq!(
+            t["inferred_arcs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|a| a["kind"] == "end_arc")
+                .count(),
+            2
+        );
+        let q = d
+            .input
+            .regions
+            .iter()
+            .find(|r| r.kind == RegionType::Quad)
+            .unwrap();
+        assert_eq!((q.max_size, q.dy), (Some(25.0), Some(25.0)));
+        let m = face_centric::generate(&d.input).unwrap();
+        // 64 along x 4 across.
+        assert_eq!(structured(&m), 256, "stats {:?}", m.stats);
+    }
+
+    #[test]
+    fn meandering_channel_meshes_quads() {
+        let mut s = settings(50.0);
+        let bank = |y0: f64| -> Vec<Point> {
+            (0..=40)
+                .map(|i| {
+                    let x = 200.0 + 40.0 * i as f64;
+                    [x, y0 + 120.0 * (std::f64::consts::PI * x / 800.0).sin()]
+                })
+                .collect()
+        };
+        s.breaklines.push(line("L [ch:M dl=30 dt=20]", bank(560.0)));
+        s.breaklines.push(line("R [ch:M]", bank(440.0)));
+        let d = derive(&wide(&s), &tagged()).unwrap();
+        assert!(kinds(&d).contains(&RegionType::Quad));
+        let m = face_centric::generate(&d.input).unwrap();
+        assert!(structured(&m) > 200, "{}", structured(&m));
+    }
+
+    #[test]
+    fn confluence_gets_a_junction_patch() {
+        let mut s = settings(50.0);
+        s.breaklines.push(line(
+            "Main N [ch:M dl=25 nt=4]",
+            vec![[100.0, 550.0], [1900.0, 550.0]],
+        ));
+        s.breaklines
+            .push(line("Main S [ch:M]", vec![[100.0, 450.0], [1900.0, 450.0]]));
+        // Tributary from the north, ending 5 ft short of the main north bank.
+        s.breaklines.push(line(
+            "Trib W [ch:T dl=25 nt=3]",
+            vec![[900.0, 950.0], [900.0, 555.0]],
+        ));
+        s.breaklines
+            .push(line("Trib E [ch:T]", vec![[980.0, 950.0], [980.0, 555.0]]));
+        let d = derive(&wide(&s), &tagged()).unwrap();
+        let t = &d.provenance["tags"];
+        let patches = t["junction_patches"].as_array().unwrap();
+        assert_eq!(patches.len(), 1, "{t}");
+        assert_eq!(patches[0]["rule"], 2);
+        assert_eq!(
+            kinds(&d).iter().filter(|k| **k == RegionType::Quad).count(),
+            3,
+            "{}",
+            d.provenance["regions"]
+        );
+        assert_eq!(
+            t["inferred_arcs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|a| a["kind"] == "junction_cross")
+                .count(),
+            2
+        );
+        let m = face_centric::generate(&d.input).unwrap();
+        assert!(structured(&m) > 250, "{}", structured(&m));
+    }
+
+    #[test]
+    fn levee_with_strips_and_region_tags() {
+        let mut s = settings(50.0);
+        s.breaklines.push(line(
+            "Levee [hg ds=40 rep=2 w=10]",
+            vec![[300.0, 250.0], [1000.0, 300.0], [1700.0, 250.0]],
+        ));
+        s.breaklines.push(line(
+            "Divide [div ds=30]",
+            vec![[300.0, 800.0], [1700.0, 850.0]],
+        ));
+        s.breaklines.push(line(
+            "Ignore me [skip]",
+            vec![[100.0, 600.0], [300.0, 650.0]],
+        ));
+        s.refinement_regions.push(RefinementRegion {
+            name: "Town [cart dx=30 rot=20]".into(),
+            polygon: square(1300.0, 450.0, 250.0),
+            parts: vec![(0, 4)],
+            spacing_dx: 50.0,
+            spacing_dy: 50.0,
+            perimeter_spacing: 30.0,
+            near_repeats: 0,
+            far_spacing: 50.0,
+            protection_radius: false,
+        });
+        let d = derive(&wide(&s), &tagged()).unwrap();
+        let k = kinds(&d);
+        assert_eq!(
+            k.iter().filter(|k| **k == RegionType::Quad).count(),
+            4,
+            "{}",
+            d.provenance["regions"]
+        );
+        assert!(k.contains(&RegionType::Cartesian));
+        let t = &d.provenance["tags"];
+        let effects: Vec<&str> = t["parsed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["effect"].as_str().unwrap())
+            .collect();
+        assert!(effects.contains(&"skipped"), "{effects:?}");
+        assert_eq!(
+            t["inferred_arcs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|a| a["kind"] == "strip_offset")
+                .count(),
+            4
+        );
+        let m = face_centric::generate(&d.input).unwrap();
+        // 4 rows of about 35 quads.
+        assert!(structured(&m) > 120, "{}", structured(&m));
+    }
+
+    #[test]
+    fn strip_rows_cannot_enclose_an_area_hole() {
+        let mut s = settings(50.0);
+        s.breaklines.push(line(
+            "Levee [hg ds=40 rep=1 w=50]",
+            vec![[200.0, 300.0], [1600.0, 300.0]],
+        ));
+        let mut a = wide(&s);
+        a.perimeter.push(square(700.0, 310.0, 20.0));
+        assert!(matches!(
+            derive_meshable(&a, &tagged()),
+            Err(DeriveError::Tag(e)) if e.code == "strip-offset-invalid"
+        ));
+    }
+
+    #[test]
+    fn strip_offsets_cannot_cross_a_thin_area_hole() {
+        // The hole crosses every offset, but none of its vertices lies inside a row,
+        // so only the offset-level containment check can reject it.
+        let mut s = settings(50.0);
+        s.breaklines.push(line(
+            "Levee [hg ds=40 rep=1 w=50]",
+            vec![[200.0, 300.0], [1600.0, 300.0]],
+        ));
+        let mut a = wide(&s);
+        a.perimeter.push(vec![
+            [700.0, 200.0],
+            [710.0, 200.0],
+            [710.0, 400.0],
+            [700.0, 400.0],
+        ]);
+        assert!(matches!(
+            derive_meshable(&a, &tagged()),
+            Err(DeriveError::Tag(e)) if e.code == "strip-offset-invalid"
+        ));
+    }
+
+    #[test]
+    fn tag_errors_are_typed() {
+        let code = |s: &LegacyMeshSettings| match derive(&wide(s), &tagged()) {
+            Err(DeriveError::Tag(e)) => e.code,
+            other => panic!("{other:?}"),
+        };
+        let mut s = settings(50.0);
+        s.breaklines
+            .push(line("N [ch:A]", vec![[200.0, 550.0], [1800.0, 550.0]]));
+        assert_eq!(code(&s), "channel-unpaired");
+        s.breaklines.push(line(
+            "S [ch:A dl=20]",
+            vec![[200.0, 450.0], [1800.0, 650.0]],
+        ));
+        assert_eq!(code(&s), "channel-banks-cross");
+        s.breaklines[1] = line("S [ch:A nt=3]", vec![[200.0, 450.0], [1800.0, 450.0]]);
+        s.breaklines[0] = line("N [ch:A dt=10]", vec![[200.0, 550.0], [1800.0, 550.0]]);
+        assert_eq!(code(&s), "tag-conflict");
+        let mut s = settings(50.0);
+        s.breaklines
+            .push(line("bad [hg ds=x]", vec![[200.0, 550.0], [1800.0, 550.0]]));
+        assert_eq!(code(&s), "tag-syntax");
+        let mut s = settings(50.0);
+        s.breaklines.push(line(
+            "Levee [hg ds=40 rep=3 w=200]",
+            vec![[300.0, 250.0], [1700.0, 250.0]],
+        ));
+        assert_eq!(code(&s), "strip-offset-invalid");
+        // Without tags enabled, the same names are ignored.
+        assert!(derive(&wide(&s), &DeriveOptions::default()).is_ok());
     }
 
     #[test]

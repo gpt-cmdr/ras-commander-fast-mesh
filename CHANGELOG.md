@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- `mesh --profile rascmdr-7x` is available (`face_centric`). It reads
+  [mesh tags](docs/mesh-tags.md) in 7.x breakline and refinement-region
+  names and in an optional `<geometry>.fastmesh.json` sidecar (`--tags`). It
+  maps channel banks to quad corridors (end arcs, segment cuts, junction
+  patches), high ground and divides to constant arcs with optional thin quad
+  strips, and refinement regions or the area to triangle or Cartesian regions.
+  Label: "RAS2025-type mesh for HEC-RAS 7.x, not an official equivalent".
+  Untagged runs match `ras2025-exact` when both use the same effective geometry features.
+- Mesh tags preserve independent channels and tagged constraints, validate whole strip
+  rows, and use the area X spacing for Cartesian defaults. Sidecars override malformed
+  name tags and reject duplicate or unmatched feature keys.
+
 ## 0.1.1
 
 ### Threading

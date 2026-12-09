@@ -29,6 +29,8 @@
 use super::FcError;
 use super::arrangement::{self, ArcGeom};
 use super::input::{ArcSpec, FaceCentricInput, NodeSpec};
+use super::tagmap::Role;
+use super::tags::TagError;
 use crate::geom::Point;
 use std::collections::HashMap;
 
@@ -154,6 +156,15 @@ fn project(p: Point, a: Point, b: Point) -> (f64, f64) {
 /// Most passes of steps 1 to 4 (see [`fix_conceptual`]).
 pub const MAX_PASSES: usize = 8;
 
+/// The role and tag label of a derived arc. Split pieces inherit both.
+#[derive(Clone, Copy)]
+pub(crate) struct ArcRole<'a> {
+    pub role: &'a Role,
+    pub tag: Option<&'a str>,
+}
+
+pub(crate) type ArcRoles<'a> = HashMap<u32, ArcRole<'a>>;
+
 /// Run the fix on `input` with tolerance `tol`.
 ///
 /// Steps 1 to 4 are repeated until a pass changes nothing (at most
@@ -164,12 +175,20 @@ pub fn fix_conceptual(
     input: &FaceCentricInput,
     tol: f64,
 ) -> Result<(FaceCentricInput, FixReport), FcError> {
+    fix_with_roles(input, tol, None)
+}
+
+pub(crate) fn fix_with_roles(
+    input: &FaceCentricInput,
+    tol: f64,
+    mut roles: Option<&mut ArcRoles<'_>>,
+) -> Result<(FaceCentricInput, FixReport), FcError> {
     let mut rep = FixReport {
         tolerance: tol,
         arcs_in: input.arcs.len(),
         ..Default::default()
     };
-    let mut out = fix_pass(input, tol, &mut rep);
+    let mut out = fix_pass(input, tol, &mut rep, roles.as_deref_mut())?;
     rep.passes = 1;
     let shape = |i: &FaceCentricInput| {
         (
@@ -192,7 +211,7 @@ pub fn fix_conceptual(
     };
     while rep.passes < MAX_PASSES {
         let before = rep.clone();
-        let next = fix_pass(&out, tol, &mut rep);
+        let next = fix_pass(&out, tol, &mut rep, roles.as_deref_mut())?;
         rep.passes += 1;
         if shape(&next) == shape(&out) {
             // A pass that changes nothing adds nothing to the report.
@@ -254,7 +273,12 @@ pub fn fix_conceptual(
 }
 
 /// Steps 1 to 4 once.
-fn fix_pass(input: &FaceCentricInput, tol: f64, rep: &mut FixReport) -> FaceCentricInput {
+fn fix_pass(
+    input: &FaceCentricInput,
+    tol: f64,
+    rep: &mut FixReport,
+    roles: Option<&mut ArcRoles<'_>>,
+) -> Result<FaceCentricInput, FcError> {
     let mut reg = Registry::new(tol);
     // 1. Nodes, in input order; a node within the tolerance of an earlier one
     //    merges into it.
@@ -509,8 +533,40 @@ fn fix_pass(input: &FaceCentricInput, tol: f64, rep: &mut FixReport) -> FaceCent
                 && close_to(&pieces[j].pts, &pieces[i].pts)
                 && close_to(&pieces[i].pts, &pieces[j].pts)
             {
-                keep[j] = false;
                 rep.duplicate_pieces += 1;
+                if let Some(roles) = &roles {
+                    let a = &input.arcs[pieces[i].arc];
+                    let b = &input.arcs[pieces[j].arc];
+                    let lhs = roles
+                        .get(&a.id)
+                        .and_then(|r| r.tag.map(|name| (r.role, name)));
+                    let rhs = roles
+                        .get(&b.id)
+                        .and_then(|r| r.tag.map(|name| (r.role, name)));
+                    match (lhs, rhs) {
+                        (None, Some(_)) => {
+                            keep[i] = false;
+                            break;
+                        }
+                        (Some((role_a, name_a)), Some((role_b, name_b)))
+                            if role_a != role_b
+                                || a.spacing != b.spacing
+                                || a.count != b.count
+                                || a.follow_exactly != b.follow_exactly =>
+                        {
+                            return Err(FcError::Tag(TagError::new(
+                                "tag-conflict",
+                                "line",
+                                name_a,
+                                format!(
+                                    "overlapping tagged arc {name_b:?} has incompatible controls or role"
+                                ),
+                            )));
+                        }
+                        _ => {}
+                    }
+                }
+                keep[j] = false;
             }
         }
     }
@@ -535,6 +591,7 @@ fn fix_pass(input: &FaceCentricInput, tol: f64, rep: &mut FixReport) -> FaceCent
         .collect();
     let line_of: HashMap<usize, usize> =
         lines.iter().enumerate().map(|(i, l)| (l.arc, i)).collect();
+    let mut next_roles = roles.as_ref().map(|_| ArcRoles::new());
     let mut arcs: Vec<ArcSpec> = Vec::new();
     for (p, k) in pieces.iter().zip(&keep) {
         if !k {
@@ -547,6 +604,11 @@ fn fix_pass(input: &FaceCentricInput, tol: f64, rep: &mut FixReport) -> FaceCent
             max_arc += 1;
             max_arc
         };
+        if let Some(next) = &mut next_roles
+            && let Some(role) = roles.as_ref().and_then(|roles| roles.get(&src.id))
+        {
+            next.insert(id, *role);
+        }
         let total = arc_len[line_of[&p.arc]];
         let mut a = src.clone();
         a.id = id;
@@ -574,7 +636,10 @@ fn fix_pass(input: &FaceCentricInput, tol: f64, rep: &mut FixReport) -> FaceCent
     out.options.fix_conceptual = false;
     out.nodes = nodes;
     out.arcs = arcs;
-    out
+    if let (Some(roles), Some(next)) = (roles, next_roles) {
+        *roles = next;
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

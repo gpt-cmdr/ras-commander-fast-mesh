@@ -41,6 +41,8 @@ pub mod ras;
 #[cfg(feature = "hdf5")]
 pub mod ras2025_project;
 pub mod structured;
+pub mod tagmap;
+pub mod tags;
 
 use crate::geom::{self, Point};
 use crate::topology::{MeshTopology, TopologyError};
@@ -56,6 +58,7 @@ use std::fmt;
 pub enum FcError {
     Json(String),
     InvalidInput(String),
+    Tag(tags::TagError),
     NonFinite {
         what: &'static str,
         id: u32,

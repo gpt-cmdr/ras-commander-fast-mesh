@@ -112,6 +112,11 @@ fn run_face_centric(path: &str, rest: &[String]) -> Result<bool, CliError> {
         }
     }
     let profile = profile.unwrap_or(pipeline::Profile::Ras2025Exact);
+    if profile == pipeline::Profile::Rascmdr7x {
+        return Err(CliError::usage(
+            "--profile rascmdr-7x reads mesh tags from a HEC-RAS 7.x geometry; use mesh <geometry.g##> --profile rascmdr-7x",
+        ));
+    }
     if profile.mode() != pipeline::Mode::FaceCentric {
         return Err(CliError::usage(format!(
             "--profile {} is for mesh with --mode legacy_701",

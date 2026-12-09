@@ -163,16 +163,14 @@ impl Profile {
             Self::Ras2025Exact => "Official equivalent: RAS2025 (build 0.1.0.5048)",
             Self::Hec701Fast => "Fast, 7.0.1 type (not official-equivalent)",
             Self::Ras2025Fast => "Fast, RAS2025 type (not official-equivalent)",
-            Self::Rascmdr7x => "RAS Commander mesher for HEC-RAS 7.x",
+            Self::Rascmdr7x => "RAS2025-type mesh for HEC-RAS 7.x, not an official equivalent",
         }
     }
 
     pub fn mode(self) -> Mode {
         match self {
-            Self::Hec701Exact | Self::Hec702Exact | Self::Hec701Fast | Self::Rascmdr7x => {
-                Mode::Legacy701
-            }
-            Self::Ras2025Exact | Self::Ras2025Fast => Mode::FaceCentric,
+            Self::Hec701Exact | Self::Hec702Exact | Self::Hec701Fast => Mode::Legacy701,
+            Self::Ras2025Exact | Self::Ras2025Fast | Self::Rascmdr7x => Mode::FaceCentric,
         }
     }
 
@@ -187,6 +185,7 @@ impl Profile {
         }
     }
 
+    /// Only the exact profiles can claim equivalence; `rascmdr-7x` never does.
     pub fn official_equivalent(self) -> bool {
         matches!(
             self,
@@ -195,7 +194,7 @@ impl Profile {
     }
 
     pub fn available(self) -> bool {
-        self.official_equivalent()
+        self.official_equivalent() || self == Self::Rascmdr7x
     }
 }
 
@@ -258,6 +257,9 @@ pub struct MeshRequest {
     /// geometry (`face_centric` without `--conceptual` for the area). `None`
     /// is the default, `triangle_paver` ([`face_centric::from701`]).
     pub region_type: Option<String>,
+    /// `--tags <file>` (`rascmdr-7x` only): the mesh-tag sidecar. Default:
+    /// `<geometry>.fastmesh.json` next to the geometry when it exists.
+    pub tags: Option<PathBuf>,
     /// `--create-area`: a named `--conceptual <area>=…` input whose area is not
     /// in the geometry text creates that 2D area (a block with HEC-RAS 7.0.1's
     /// default keys) instead of failing. Without it a missing area is an error.
@@ -313,6 +315,7 @@ impl MeshRequest {
             seeds: SeedSource::Generated,
             conceptual: Vec::new(),
             region_type: None,
+            tags: None,
             create_areas: false,
             enforce_breaklines: true,
             seed_rules: seeds::SeedRules::default(),
@@ -350,7 +353,9 @@ impl MeshRequest {
                     controls.push(("--region-type", "face-centric-controls-in-legacy"));
                 }
             }
-            Profile::Ras2025Exact if self.repair.is_some() || !self.enforce_breaklines => {
+            Profile::Ras2025Exact | Profile::Rascmdr7x
+                if self.repair.is_some() || !self.enforce_breaklines =>
+            {
                 controls.push((
                     "--repair (including its budget options) or --no-enforce-breaklines",
                     "legacy-controls-in-face-centric",
@@ -385,6 +390,18 @@ impl MeshRequest {
                 "profile {} is not implemented",
                 profile.as_str()
             )));
+        }
+        if self.tags.is_some() && profile != Profile::Rascmdr7x {
+            return Err(PipelineError::Usage(
+                "--tags applies to --profile rascmdr-7x (mesh tags are read only by that profile)"
+                    .into(),
+            ));
+        }
+        if profile == Profile::Rascmdr7x && !self.conceptual.is_empty() {
+            return Err(PipelineError::Usage(
+                "--profile rascmdr-7x derives from 7.x geometry and does not accept --conceptual"
+                    .into(),
+            ));
         }
         if profile.mode() != self.mode {
             return Err(PipelineError::Unsupported(format!(
@@ -544,7 +561,9 @@ fn derive_area(
     g: &GeometryText,
     a: &TextArea,
     req: &MeshRequest,
-    src: &lines::SourceFeatures,
+    enforced: lines::AreaLines,
+    source_unavailable: Option<&str>,
+    tags: Option<&face_centric::tagmap::TagOptions>,
 ) -> Result<(face_centric::from701::Derived, Vec<String>), PipelineError> {
     use face_centric::from701::{self, AreaRegionType, DeriveError, DeriveOptions};
     let name = a.name.clone();
@@ -558,7 +577,6 @@ fn derive_area(
         })?,
     };
     let perimeter = ccw_closed(&a.perimeter);
-    let enforced = lines::area_lines_for(g, &perimeter, src, legacy::TargetHost::RasExe);
     let bls: Vec<&gtext::TextBreakline> = enforced.text_breaklines.iter().collect();
     let settings_err = |e: crate::settings::SettingsError| PipelineError::Settings {
         area: name.clone(),
@@ -597,9 +615,11 @@ fn derive_area(
     let opts = DeriveOptions {
         region_type,
         units: req.units.map(|u| u.hdf_name().to_string()),
+        tags: tags.cloned(),
         ..DeriveOptions::default()
     };
     let mut derived = from701::derive_meshable(&area, &opts).map_err(|e| match e {
+        DeriveError::Tag(_) => PipelineError::Input(format!("area {name:?}: {e}")),
         DeriveError::Unsupported { .. } => {
             PipelineError::Unsupported(format!("area {name:?}: {e}"))
         }
@@ -633,7 +653,7 @@ fn derive_area(
         .iter()
         .map(|w| format!("area {name:?}: {w}"))
         .collect();
-    if let Some(r) = &src.unavailable {
+    if let Some(r) = source_unavailable {
         warnings.push(format!(
             "area {name:?}: the source geometry HDF was not read ({r}); refinement regions and \
              SA/2D connection lines are not in the derived conceptual mesh"
@@ -705,6 +725,39 @@ fn stored_seed_cell_size(a: &TextArea) -> Option<f64> {
     let area = geom::signed_area(&a.perimeter).abs();
     let h = (area / a.seeds.len() as f64).sqrt();
     (!a.seeds.is_empty() && h.is_finite() && h > 0.0).then_some(h)
+}
+
+/// The mesh-tag sidecar for `rascmdr-7x` (`docs/mesh-tags.md`): `--tags`, else
+/// `<geometry>.fastmesh.json` when it exists.
+fn tag_sidecar_path(req: &MeshRequest) -> Option<PathBuf> {
+    if req.resolved_profile() != Profile::Rascmdr7x {
+        return None;
+    }
+    match &req.tags {
+        Some(p) => Some(p.clone()),
+        None => {
+            let mut s = req.geometry.as_os_str().to_owned();
+            s.push(".fastmesh.json");
+            let p = PathBuf::from(s);
+            p.is_file().then_some(p)
+        }
+    }
+}
+
+fn load_tags(path: Option<&Path>) -> Result<face_centric::tagmap::TagOptions, PipelineError> {
+    use face_centric::tags;
+    let Some(path) = path else {
+        return Ok(face_centric::tagmap::TagOptions::default());
+    };
+    let raw = std::fs::read(path)
+        .map_err(|e| PipelineError::Input(format!("sidecar-io: {}: {e}", path.display())))?;
+    let sha = fsx::sha256_bytes(&raw);
+    let text = String::from_utf8(raw)
+        .map_err(|e| PipelineError::Input(format!("sidecar-io: {}: {e}", path.display())))?;
+    let record = json!({"path": path.display().to_string(), "sha256": sha});
+    let sc = tags::parse_sidecar(&text, record)
+        .map_err(|e| PipelineError::Input(format!("mesh tag {e} ({})", path.display())))?;
+    Ok(face_centric::tagmap::TagOptions { sidecar: Some(sc) })
 }
 
 /// Perimeter as a counter-clockwise ring with a closing duplicate, the way
@@ -1484,6 +1537,16 @@ pub fn mesh_geometry(
     req: &MeshRequest,
     src: &lines::SourceFeatures,
 ) -> Result<Vec<MeshedArea>, PipelineError> {
+    let sidecar = tag_sidecar_path(req);
+    mesh_geometry_with_sidecar(g, req, src, sidecar.as_deref())
+}
+
+fn mesh_geometry_with_sidecar(
+    g: &GeometryText,
+    req: &MeshRequest,
+    src: &lines::SourceFeatures,
+    sidecar: Option<&Path>,
+) -> Result<Vec<MeshedArea>, PipelineError> {
     req.check_profile()?;
     let all_2d: Vec<&TextArea> = g.areas.iter().filter(|a| a.is_2d == Some(true)).collect();
     // `--create-area`: named conceptual areas the text does not have yet.
@@ -1596,6 +1659,52 @@ pub fn mesh_geometry(
                         .into(),
                 ));
             }
+            let area_lines = |a: &TextArea| {
+                lines::area_lines_for(
+                    g,
+                    &ccw_closed(&a.perimeter),
+                    src,
+                    legacy::TargetHost::RasExe,
+                )
+            };
+            let tags = (req.resolved_profile() == Profile::Rascmdr7x)
+                .then(|| load_tags(sidecar))
+                .transpose()?;
+            // A sidecar name can match in any selected area's effective features.
+            // Reuse the same feature sets for derivation.
+            let mut tagged_lines = if let Some(sc) = tags.as_ref().and_then(|t| t.sidecar.as_ref())
+            {
+                let features: Vec<_> = selected.iter().map(|a| area_lines(a)).collect();
+                for (feature, name) in sc.names() {
+                    use face_centric::tags::Feature;
+                    let known = match feature {
+                        Feature::Area => selected.iter().any(|a| a.name.trim() == name),
+                        Feature::Breakline => features
+                            .iter()
+                            .any(|f| f.text_breaklines.iter().any(|b| b.name.trim() == name)),
+                        Feature::RefinementRegion => features.iter().any(|f| {
+                            f.inputs.refinement_regions.iter().any(|r| {
+                                r.attributes
+                                    .get("Name")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .trim()
+                                    == name
+                            })
+                        }),
+                    };
+                    if !known {
+                        return Err(PipelineError::Input(format!(
+                            "mesh tag sidecar-unknown-name: {} {name:?} in {} matches no feature in the selected areas",
+                            feature.as_str(),
+                            sc.record["path"]
+                        )));
+                    }
+                }
+                features.into_iter()
+            } else {
+                Vec::new().into_iter()
+            };
             selected
                 .iter()
                 .map(|a| {
@@ -1622,7 +1731,15 @@ pub fn mesh_geometry(
                         // No JSON for this area: derive its conceptual mesh
                         // from the 7.x geometry (fast-mesh's own mapping).
                         None => {
-                            let (d, w) = derive_area(g, a, req, src)?;
+                            let lines = tagged_lines.next().unwrap_or_else(|| area_lines(a));
+                            let (d, w) = derive_area(
+                                g,
+                                a,
+                                req,
+                                lines,
+                                src.unavailable.as_deref(),
+                                tags.as_ref(),
+                            )?;
                             face_centric_area(g, a, ConceptualSource::Derived(Box::new(d)), w, req)
                         }
                     }
@@ -2529,6 +2646,57 @@ mod tests {
             let e = mesh_geometry(&g, &req, &NO_HDF).unwrap_err();
             assert!(matches!(e, PipelineError::Usage(_)), "{e}");
         }
+    }
+
+    /// `rascmdr-7x` on a geometry without tags meshes exactly as `ras2025-exact`,
+    /// never claims equivalence, records an empty tag section, and refuses a
+    /// sidecar that names no feature.
+    #[test]
+    fn rascmdr_7x_without_tags_matches_ras2025_exact() {
+        let g = gtext::parse(G).unwrap();
+        let mut exact = MeshRequest::new("x.g01", Output::DryRun);
+        exact.mode = Mode::FaceCentric;
+        exact.profile = Some(Profile::Ras2025Exact);
+        let mut tagged = exact.clone();
+        tagged.profile = Some(Profile::Rascmdr7x);
+        tagged.check_profile().unwrap();
+        let a = mesh_geometry(&g, &exact, &NO_HDF).unwrap();
+        let b = mesh_geometry(&g, &tagged, &NO_HDF).unwrap();
+        assert_eq!(a.len(), b.len());
+        for (x, y) in a.iter().zip(&b) {
+            assert_eq!(x.export.mesh.facepoints, y.export.mesh.facepoints);
+            assert_eq!(x.text_edit.seeds, y.text_edit.seeds);
+            assert!(x.info["derivation"].get("tags").is_none());
+            assert_eq!(y.info["derivation"]["tags"]["schema"], "fast-mesh-tags/v0");
+        }
+        let m = manifest_base(&tagged);
+        assert_eq!(m["official_equivalent"], false);
+        assert_eq!(
+            m["label"],
+            "RAS2025-type mesh for HEC-RAS 7.x, not an official equivalent"
+        );
+        // A sidecar naming no feature is a typed input error.
+        let dir = std::env::temp_dir().join(format!("fm-tags-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let side = dir.join("x.fastmesh.json");
+        std::fs::write(
+            &side,
+            r#"{"schema":"fast-mesh-tags/v0","breaklines":{"No such line":"[hg]"}}"#,
+        )
+        .unwrap();
+        tagged.tags = Some(side.clone());
+        let e = mesh_geometry(&g, &tagged, &NO_HDF).unwrap_err();
+        assert!(
+            matches!(&e, PipelineError::Input(m) if m.contains("sidecar-unknown-name")),
+            "{e}"
+        );
+        // --tags with another profile is a usage error.
+        exact.tags = Some(side);
+        assert!(matches!(
+            exact.check_profile(),
+            Err(PipelineError::Usage(_))
+        ));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// `face_centric` without `--conceptual`: the conceptual mesh is derived
