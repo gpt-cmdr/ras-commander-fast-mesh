@@ -190,16 +190,21 @@ pub fn is_within(inner: &Path, outer: &Path) -> Result<bool, PipelineError> {
 /// itself is never touched.
 pub fn make_writable(path: &Path) -> std::io::Result<()> {
     let mut perm = std::fs::metadata(path)?.permissions();
-    if !perm.readonly() {
-        return Ok(());
-    }
     #[cfg(unix)]
     {
+        // `readonly()` is false when any write bit is set (e.g. 0464), so test
+        // the owner-write bit directly.
         use std::os::unix::fs::PermissionsExt;
+        if perm.mode() & 0o200 != 0 {
+            return Ok(());
+        }
         perm.set_mode(perm.mode() | 0o200);
     }
     #[cfg(not(unix))]
     {
+        if !perm.readonly() {
+            return Ok(());
+        }
         // Windows: clears FILE_ATTRIBUTE_READONLY only (no ACL change).
         #[allow(clippy::permissions_set_readonly_false)]
         perm.set_readonly(false);
@@ -400,5 +405,20 @@ mod tests {
         make_writable(&copy).unwrap(); // already writable: no-op
         set_readonly(&f, false);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Group-write without owner-write (0464) is not `readonly()`, but the
+    /// owner still cannot write; make_writable must add owner-write.
+    #[cfg(unix)]
+    #[test]
+    fn make_writable_adds_owner_write_when_only_group_can_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = std::env::temp_dir().join(format!("fm-fsx-0464-{}", std::process::id()));
+        std::fs::write(&f, b"bytes").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o464)).unwrap();
+        make_writable(&f).unwrap();
+        let mode = std::fs::metadata(&f).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o664);
+        let _ = std::fs::remove_file(&f);
     }
 }
