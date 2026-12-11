@@ -589,10 +589,20 @@ Results:
 
 ## Evidence and method
 
-- **Qualification.** Every rule is checked against meshes that HEC-RAS 7.0.1 or RAS Mapper
-  7.0.1 wrote.
-  - Where the reading and the output disagreed, the output decided; see the region-boundary
-    correction below.
+- **How the rules were found.** Some rules were identified by inspecting HEC-RAS program
+  files and its behavior while running, then checked against HEC-RAS results. The programs
+  inspected were HEC-RAS 7.x, mainly its RAS Mapper library. For some rules our records
+  don't say how they were found. This repository contains no HEC program code or listings,
+  and HEC did not review, approve or endorse this work.
+- **Qualification.** The mesher's output is checked against meshes that HEC-RAS 7.0.1 or RAS
+  Mapper 7.0.1 wrote. These rules came from inspection and no HEC-RAS result fully confirms them:
+  - the upper limit of 0.25 on the Min Face Length Ratio, and widening that ratio from
+    single precision before use (both assumptions);
+  - the floating-point state HEC-RAS programs leave for .NET's `Math.Pow` (assumption);
+  - that the mesher did not change from HEC-RAS 7.0.1 to 7.0.2 (partly confirmed, on one
+    geometry).
+- **Refuted rules.** Where the inspection and the output disagreed, the output decided; see
+  the region-boundary correction below.
 - **Direct check of the order.** HEC-RAS writes each cell's faces in construction order
   (`Cells Face and Orientation Values`). It writes each face's creating cell as that face's
   first cell (`Faces Cell Indexes[:, 0]`). From these, the fixture gives HEC's face 0 of every
