@@ -98,8 +98,9 @@ On Windows, stored-seed runs match all 15 mesh tables for 32 of the 34 corpus ar
 Linux, one of those areas (the 1,511,766-cell public eBFE area) has been checked, and it also
 matches all 15. The rest of the corpus has not been run on Linux, from stored or generated
 seeds. A last-bit difference usually changes nothing, but it can change which cells and faces
-form. Its effect on computed water surfaces has not been measured. Use Windows when you
-need the HEC-RAS mesh exactly. The measurements, including the worst case, are in
+form. Its effect on computed water surfaces has not been measured. Use Windows, on a
+processor with FMA3, when you need the HEC-RAS mesh exactly. The measurements, including the
+worst case, are in
 [known gap L701-18](docs/known-gaps.md#l701-18).
 
 ## Threading and performance
