@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Docs: the last-bit `Math.Pow` difference between Windows and native Linux is recorded as an
+  accepted limitation, with its measured effect on meshes and what has not been measured. See
+  [known gap L701-18](docs/known-gaps.md#l701-18) and the README equivalence section.
 - `mesh --hdf replace` and `--out-dir` work with read-only source files (#16).
   `std::fs::copy` carried a read-only `.g##.hdf` source's permissions to the
   staged copy, so HDF5 could not open the copy for writing (`hdf5: open
