@@ -77,13 +77,30 @@ issue per gap (label `known-gap`).
 
 - **Generated seeds (`--seeds generated`):** generates cell-center seeds directly from the
   geometry text following RAS Mapper 7.0.1's rules, with optional `--repair` (porting RAS
-  Commander's seed and perimeter repairs). Exact equivalence with HEC-RAS 7.0.1 requires the
-  bundled Windows x86 `netpow32.exe` helper; on Linux and other non-Windows hosts where
-  `netpow32.exe` cannot run, `fast-mesh` falls back to 64-bit IEEE `pow()` and withholds the
-  `official_equivalent` label whenever x86 helper calls are needed.
+  Commander's seed and perimeter repairs).
 - **Stored seeds (`--seeds stored`):** reuses the cell centers already stored in an existing
-  geometry HDF (or geometry text cell centers). On qualified inputs, stored-seed runs match all
-  15 native HEC-RAS 7.0.1 geometry HDF mesh tables byte for byte on both Windows and Linux.
+  geometry HDF (or geometry text cell centers). On qualified inputs, stored-seed runs on
+  Windows match all 15 native HEC-RAS 7.0.1 geometry HDF mesh tables byte for byte.
+
+### Windows and Linux equivalence
+
+HEC-RAS takes squares and square roots with .NET Framework's `Math.Pow`, which is not always
+the correctly rounded result. On about 0.1-0.2% of typical arguments it differs, by exactly
+1 ulp (the last bit of the number).
+
+- **Windows** asks the installed .NET Framework runtime for those values, so it uses the same
+  arithmetic as HEC-RAS. The x86 values need the bundled `netpow32.exe` helper.
+- **Native Linux**, and any other host without that runtime, uses the correctly rounded value.
+  When a run needed a runtime value it could not get, the manifest reports
+  `official_equivalent: false` and gives the reason. The mesh can still be identical.
+
+On Windows, stored-seed runs match all 15 mesh tables for 32 of the 34 corpus areas. On native
+Linux, one of those areas (the 1,511,766-cell public eBFE area) has been checked, and it also
+matches all 15. The rest of the corpus has not been run on Linux, from stored or generated
+seeds. A last-bit difference usually changes nothing, but it can change which cells and faces
+form. Its effect on computed water surfaces has not been measured. Use Windows when you
+need the HEC-RAS mesh exactly. The measurements, including the worst case, are in
+[known gap L701-18](docs/known-gaps.md#l701-18).
 
 ## Threading and performance
 

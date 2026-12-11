@@ -332,11 +332,22 @@ Area: legacy_701 (HEC-RAS 7.0.1 mesher) · Severity: **limit** · Issue: [#37](h
 
 Area: legacy_701 (HEC-RAS 7.0.1 mesher) · Severity: **parity** · Issue: [#38](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/38)
 
-- **Description.** For 0.7% of calls the .NET Framework `Math.Pow` value cannot be derived from the correctly rounded one, so fast-mesh calls the runtime itself: `ucrtbase_clr0400.dll` in process (x64) or `netpow32.exe` (x86; installed next to the engine by the Windows wheel, or `FAST_MESH_NETPOW32`). Without it (other platforms, `FAST_MESH_NETPOW=off`, a missing helper) the correctly rounded value is used and `legacy-compare` counts the call as unresolved.
-- **Evidence.** On Muncie g04, 2,541 of 329,250 x86 calls fall in the band and 56 differ. The Windows wheel ships the pinned `netpow32.exe` next to the engine, so a default install resolves the band. The smoke test checks a band geometry: 232 of 8,853 x86 calls are unresolved by the engine alone and 0 with the installed helper. On Muncie g04 generated seeds, 24 calls are unresolved without the helper and 0 with it. The Linux wheel has no helper (the x86 runtime is Windows-only).
-- **Ruled out.** Modelling the runtime's error (it is a deterministic but irregular function the measurements do not determine).
-- **Suspected cause.** The C runtime's `pow` is not correctly rounded.
-- **Next step.** Report unresolved band calls in the `mesh` manifest so a Linux run states when byte identity is not guaranteed.
+- **Status.** Accepted limitation (2026-12-11). The difference is documented, and no change to the arithmetic is planned.
+- **Description.** HEC-RAS takes squares and square roots with .NET Framework's `Math.Pow`, which is not correctly rounded. For about 0.7% of calls the value lies too close to a rounding midpoint to be derived from the correctly rounded one, so fast-mesh asks the installed runtime: `ucrtbase_clr0400.dll` in process (x64) or `netpow32.exe` (x86; installed next to the engine by the Windows wheel, or `FAST_MESH_NETPOW32`). Without it (native Linux and other platforms, `FAST_MESH_NETPOW=off`, a missing helper) the correctly rounded value is used, the call is counted as unresolved, and the `mesh` manifest reports `official_equivalent: false` with the reason.
+- **Size of the difference.** Where the runtime and the correctly rounded value differ, they differ by exactly 1 ulp. For arguments with log-uniform magnitudes from 1e-4 to 1e8, that is 0.11% of calls for x86 and 0.19-0.20% for x64. Of the 234,703 distinct x86 arguments the 36 public fixtures produce, 300 differ (0.13%).
+- **Mesh tables, Windows and Linux.** On Windows, stored-seed runs match all 15 HEC-RAS 7.0.1 mesh tables for 32 of the 34 corpus areas. The other two are below 15 / 15 for separate reasons ([L701-01](#l701-01), [L701-21](#l701-21)). On native Linux, only the 1,511,766-cell public eBFE area has been checked; it matches all 15 tables from stored seeds.
+- **How much one bit can change a mesh.** The x64 runtime routine itself gives two slightly different sets of answers, depending on whether the processor supports FMA3. They differ by 1 ulp on 1,449 of the 1,146,260 distinct x64 arguments the fixtures produce (0.13%). The 36 fixtures were meshed with each set of answers (two host models and two seed modes, so 144 runs per set). This shows how sensitive a mesh is to differences of this size:
+
+  | Result with the non-FMA3 answers | Runs |
+  |---|---|
+  | Same comparison report as with the FMA3 answers | 141 |
+  | Cummins2D low detail (191,810 cells), stored seeds: 4 facepoint coordinate rows differ in the last bit; 14 / 15 tables | 2 |
+  | Chippewa_2D `v3b_region_props` (1,744 cells), stored seeds: 1,637 rows differ, including face and cell topology; 9 / 15 tables | 1 |
+
+  The Chippewa case is the unfavourable one: last-bit differences gave a different mesh, not only different coordinates. With the FMA3 answers, all three of these runs match HEC-RAS in all 15 tables. This compares the two sets of runtime answers with each other. It does not compare native Linux with HEC-RAS.
+- **Not measured.** Apart from that one area, native-Linux meshes have not been compared with HEC-RAS across the corpus, from stored or generated seeds ([INFRA-09](#infra-09)). The effect of these differences on computed water surfaces has not been measured, so nothing here shows that they are hydraulically negligible. No run was made on a processor without FMA3, and the manifest does not record whether the processor has it.
+- **Evidence.** On Muncie g04, 2,541 of 329,250 x86 calls fall in the band and 56 differ. The smoke test checks a band geometry: 232 of 8,853 x86 calls are unresolved by the engine alone and 0 with the installed helper. On Muncie g04 generated seeds, 24 calls are unresolved without the helper and 0 with it.
+- **What to do.** Use Windows, on a processor with FMA3, when the mesh must match HEC-RAS exactly. On native Linux, check `official_equivalent` and its reasons in the manifest, and review the mesh before you use it.
 - **Detail.** [legacy-mesher: Math.Pow emulation](legacy-mesher.md#mathpow-emulation-legacynetpow).
 
 ### L701-19
@@ -813,7 +824,7 @@ Area: Infrastructure and release · Severity: **infra** · Issue: [#71](https://
 
 Area: Infrastructure and release · Severity: **infra** · Issue: [#72](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/72)
 
-- **Description.** The manylinux_2_28 wheel is built with `maturin --zig` and smoke-tested in CI. No corpus, parity or acceptance run has been made on Linux, and the `Math.Pow` helper is Windows-only (L701-18).
+- **Description.** The manylinux_2_28 wheel is built with `maturin --zig` and smoke-tested in CI. The expanded corpus has not been run on Linux; only its 1,511,766-cell public eBFE area has been checked there (stored seeds, 15 / 15 tables). No acceptance run has been made on Linux, and the `Math.Pow` helper is Windows-only (L701-18).
 - **Evidence.** integration.md, Open items before the API lands.
 - **Ruled out.** –
 - **Suspected cause.** HEC-RAS 7.0.1 acceptance needs Windows.

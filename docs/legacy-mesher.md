@@ -420,7 +420,9 @@ it, so it is not modelled. Instead:
      Build it with the .NET Framework `csc` (see the file) and put it next to the executable,
      or point `FAST_MESH_NETPOW32` at it.
 3. Without the routine (other platforms, or `FAST_MESH_NETPOW=off`), the correctly rounded
-   value is used. `legacy-compare` reports such calls as unresolved.
+   value is used. `legacy-compare` reports such calls as unresolved, and the `mesh` manifest
+   withholds `official_equivalent`. This is an accepted limitation; its measured effect on
+   meshes is in [known gap L701-18](known-gaps.md#l701-18).
 
 The TIN arithmetic selects the host: double for x64, x87 for x86. `tin_geometry` (distance,
 `UnitVector`, `Extent.DeltaXY`) and `mesh_tin` (the squares in the circumcircle tests) go
