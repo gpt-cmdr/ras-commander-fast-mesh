@@ -32,4 +32,4 @@ The current Mapper guide documents an exported mesh HDF imported as locked geome
 - https://www.hec.usace.army.mil/confluence/rasdocs/rmum/latest/geometry-data/importing-a-hec-ras-2025-mesh-to-hec-ras-6
 - Public fixture candidate: https://www.hec.usace.army.mil/confluence/hecras/latest/tutorials/mesh-development-for-hec-ras-6-x
 
-No complete writer schema was established, no reference meshes downloaded, no vendor source inspected, and no HEC software executed in this research pass. Record a specific RAS2025 build before parity comparisons because the beta evolves. Linked manuals are references, not runtime dependencies.
+No complete writer schema was established, no reference meshes downloaded, no vendor source inspected, and no HEC software executed in this research pass. Later work did inspect HEC-RAS 7.x and HEC-RAS 2025 program files and run both programs; see [face-centric.md](face-centric.md#how-the-rules-were-found) and [legacy-mesher.md](legacy-mesher.md#evidence-and-method). Record a specific RAS2025 build before parity comparisons because the beta evolves. Linked manuals are references, not runtime dependencies.

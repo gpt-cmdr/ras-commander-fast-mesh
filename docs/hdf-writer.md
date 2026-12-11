@@ -56,6 +56,9 @@ source file: replace mode refuses a destination that resolves to the source.
 
 The sources of truth are HEC-RAS 7.0.1 output (BaldEagle g06/g10 and Muncie g04 copies,
 preprocessed by the corpus run and by this work) and meshes RAS Mapper 7.0.1 wrote.
+Some rules were identified by inspecting HEC-RAS program files and its behavior while
+running, then checked against HEC-RAS results. For the writer, that covers the HEC-RAS
+7.0.1 layout and the lock key.
 
 **Root attributes.** HEC-RAS 7.0.1 writes these root attributes:
 

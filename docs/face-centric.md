@@ -1,12 +1,13 @@
 # Face-centric mesher (`face_centric`)
 
-`face_centric` independently implements the conceptual-mesh *behavior* of HEC-RAS
-2025 (RAS2025). Its output is the shared [`MeshTopology`](../src/topology.rs),
-targeting **HEC-RAS 7.x** meshes. RAS2025 is an algorithm reference only, never an
+`face_centric` reimplements in Rust the conceptual-mesh *behavior* of HEC-RAS
+2025 (RAS2025). Some of its rules were identified by inspecting RAS2025 program files; see
+[How the rules were found](#how-the-rules-were-found). Its output is the shared
+[`MeshTopology`](../src/topology.rs), targeting **HEC-RAS 7.x** meshes. RAS2025 is an algorithm reference only, never an
 output target, and nothing from it is used at runtime.
 
-Status: **v5** (2026-11-21). Triangular regions are meshed by an independent
-implementation of RAS2025's own algorithm (paver, TIN, size function and default
+Status: **v5** (2026-11-21). Triangular regions are meshed by a Rust
+reimplementation of RAS2025's own algorithm (paver, TIN, size function and default
 recipe; see [Triangular regions](#triangular-regions)). On every triangular
 isolation reference the facepoints match RAS2025 **bit for bit**, raw or with
 `recipe: "Default()"`, and faces and centers match too. Arc facepoints are bit-exact on every arc
@@ -28,17 +29,43 @@ mapping, since RAS2025 has none) or reads it from a native RAS2025 project, then
 geometry text and HDF, locked. See
 [Meshing HEC-RAS 7.0.1 projects directly](#meshing-hec-ras-701-projects-directly).
 
-**How the reference is checked.** RAS2025 is run on our own conceptual inputs and its
-outputs are measured. Every rule below that is labeled "RAS2025" describes observed
-behaviour and was verified against RAS2025 output from our inputs (the isolation
-references), mostly bit for bit.
+## How the rules were found
 
-v5 applied the same discipline to RAS2025's quad-region mesher.
+Some rules were identified by inspecting HEC-RAS program files and its behavior while
+running, then checked against HEC-RAS results. The programs inspected were
+HEC-RAS 2025 (build 0.1.0.5048) for this mesher and HEC-RAS 7.x for the `legacy_701`
+mesher, whose rules are described in [legacy-mesher.md](legacy-mesher.md).
 
-"Documented" means HEC states it. "Observed" means we measured it on RAS2025
-output from our inputs. "RAS2025 (v4)" and "RAS2025 (v5)" are the reference
-behavior as read and verified for that version. "v5" (and earlier versions) is
-what this implementation does.
+For this mesher:
+
+- **v1 to v3.** As far as our records show, the rules came from public HEC documentation,
+  listed under [Sources](#sources), and from reference runs: RAS2025 was run on our own
+  conceptual inputs and its output files were measured.
+- **v4 and v5.** Rules were identified by inspecting RAS2025 program files. They cover the
+  region outlines, arc sizes, the triangular paver and its triangulation, quad and
+  Cartesian regions, the post-processing recipes and the computational centers.
+
+A rule found by inspection is a hypothesis until RAS2025 output confirms it. The rules were
+compared with RAS2025 output from our inputs (the isolation references), and many match
+bit for bit. The status of a rule is one of these:
+
+- **Confirmed:** the output comparison is given with the rule or under
+  [Parity against RAS2025](#parity-against-ras2025).
+- **Not confirmed, or known to differ:** treat these as assumptions. They are listed
+  among FC-01 to FC-18 in [known-gaps.md](known-gaps.md) and under
+  [Not implemented](#not-implemented-v5). They include some quad and arc configurations
+  with no reference run, non-default recipes, and Fix Conceptual Mesh. All references
+  come from one beta build, so agreement with any other build is also an assumption.
+- **Refuted:** the v3 rule that smoothing updates all points at once. It is kept, marked
+  as superseded, under [Post-processing recipes](#post-processing-recipes).
+
+This repository contains no HEC program code or listings. fast-mesh is an
+independent open-source project. HEC did not review, approve or endorse this work.
+
+**Labels.** "Documented" means HEC states it. "Observed" means we measured it on RAS2025
+output from our inputs. "RAS2025 (v4)" and "RAS2025 (v5)" mark behavior identified by
+inspecting RAS2025 program files for that version of this mesher. "v5" (and earlier
+versions) is what this implementation does.
 
 ## Sources
 

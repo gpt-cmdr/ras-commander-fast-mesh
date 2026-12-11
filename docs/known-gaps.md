@@ -627,7 +627,7 @@ Area: face_centric (RAS2025 mesher) · Severity: **parity** · Issue: [#55](http
 
 Area: face_centric (RAS2025 mesher) · Severity: **parity** · Issue: [#56](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/56)
 
-- **Description.** Every RAS2025 rule was verified against HEC-RAS 2025 beta 0.1.0.5048-dev (31 Aug 2026). The roadmap's milestone 1 (freeze a specific RAS2025 build) still says the build is not selected, and HEC's documentation mixes statements from several builds.
+- **Description.** The RAS2025 rules were checked against HEC-RAS 2025 beta 0.1.0.5048-dev (31 Aug 2026), except where this register says a behaviour is not checked or differs (for example FC-04, FC-05, FC-09 and FC-18). The roadmap's milestone 1 (freeze a specific RAS2025 build) still says the build is not selected, and HEC's documentation mixes statements from several builds.
 - **Evidence.** face-centric.md, Sources; roadmap.md milestone 1.
 - **Ruled out.** –
 - **Suspected cause.** RAS2025 is pre-release.
