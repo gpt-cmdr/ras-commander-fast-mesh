@@ -144,7 +144,7 @@ fn sweep(its: &[usize]) -> Vec<(Vec<P>, Vec<P>)> {
 
 /// RAS Mapper 7.0.1's verdict on 383 of the 2500 draws, among the first
 /// 4000, that hold a disconnected cell: `MeshCompletionState` and
-/// `BadIndexes`. `true`:
+/// reference routine. `true`:
 /// `FacePerimeterConnectionError`; `false`: `CellAreaTotalError`.
 const SWEEP: &[(usize, bool, &[u32])] = &[
     (0, true, &[85, 104, 124, 141, 160]),

@@ -800,7 +800,7 @@ fn repair_legacy_inner(
                     | LegacyError::PinchedCell { .. }
                     | LegacyError::EmptyCell { .. }
                     | LegacyError::FacePerimeterConnection { .. } => {
-                        // HEC-RAS's BadIndexes: every named cell at once.
+                        // As HEC-RAS reports them: every named cell at once.
                         let mut cells: Vec<usize> = match e {
                             LegacyError::FacePerimeterConnection { cells } => {
                                 cells.iter().map(|&c| c as usize).collect()

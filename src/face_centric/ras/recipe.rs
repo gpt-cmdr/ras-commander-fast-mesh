@@ -110,7 +110,7 @@ impl Constraint {
 
 /// The region mesh after paving.
 #[derive(Debug, Clone)]
-pub struct SlidingMesh {
+pub struct EditMesh {
     pub pts: Vec<Point>,
     pub node_deleted: Vec<bool>,
     pub node_state: Vec<isize>,
@@ -134,12 +134,12 @@ pub struct ArcConstraint {
     pub slide: bool,
 }
 
-impl SlidingMesh {
+impl EditMesh {
     /// Build from the paver TIN (RAS2025 "CopyToDynMesh", "ConstrainMesh",
     /// "AnnotateScale").
     pub fn from_tin(tin: &Tin, arcs: &[ArcConstraint], sf: &SizeFunction) -> Result<Self, String> {
         let n = tin.pts.len();
-        let mut m = SlidingMesh {
+        let mut m = EditMesh {
             pts: tin.pts.clone(),
             node_deleted: (0..n).map(|i| i < super::tin::SUPER).collect(),
             node_state: vec![FREE; n],
@@ -566,7 +566,7 @@ impl SlidingMesh {
         Ok(Some([x, y]))
     }
 
-    fn set_face_node(&mut self, f: usize, k: usize, node: usize) {
+    fn set_face_end(&mut self, f: usize, k: usize, node: usize) {
         let old = self.face_nodes[f][k];
         if let Some(i) = self.node_faces[old].iter().position(|&x| x == f) {
             self.node_faces[old].remove(i);
@@ -642,8 +642,8 @@ impl SlidingMesh {
         let (Some(h2), Some(h4)) = (self.next_by_cell(h1), self.next_by_cell(h3)) else {
             return false;
         };
-        self.set_face_node(f, 0, c);
-        self.set_face_node(f, 1, d);
+        self.set_face_end(f, 0, c);
+        self.set_face_end(f, 1, d);
         self.face_cells[h2.0][h2.1] = cb as isize;
         self.face_cells[h4.0][h4.1] = ca as isize;
         // Both cells are triangles: rewrite their rings in place.

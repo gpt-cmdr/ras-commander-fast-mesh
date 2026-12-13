@@ -393,7 +393,7 @@ pub enum QuadNode {
 
 /// Elliptic (Laplace/Winslow) quad patch with curvilinear faces.
 #[derive(Debug, Clone, Default)]
-pub struct QuadPatch {
+pub struct QuadBlock {
     pub points: Vec<Point>,
     /// Counter-clockwise cells (quads and transition/split triangles).
     pub cells: Vec<Vec<QuadNode>>,
@@ -923,7 +923,7 @@ pub fn elliptic_quad(
     top: &[Vec<Point>],
     left: &[Vec<Point>],
     ep: &EllipticParams,
-) -> Result<QuadPatch, String> {
+) -> Result<QuadBlock, String> {
     let n = bottom.len();
     let (ml, mr) = (left.len(), right.len());
     if n == 0 || ml == 0 || mr == 0 || top.len() != n {
@@ -965,7 +965,7 @@ pub fn elliptic_quad(
         let v = ml as f64 + (mr as f64 - ml as f64) * k as f64 / n as f64;
         (v.round() as usize).clamp(ml.min(mr), ml.max(mr))
     };
-    let mut patch = QuadPatch {
+    let mut patch = QuadBlock {
         iterations,
         ..Default::default()
     };

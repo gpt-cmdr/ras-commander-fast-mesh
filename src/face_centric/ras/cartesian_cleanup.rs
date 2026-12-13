@@ -305,7 +305,7 @@ impl DMesh {
         }
     }
 
-    fn node_face_length_error(&self, n: usize) -> f32 {
+    fn node_length_misfit(&self, n: usize) -> f32 {
         let mut acc = 0.0f32;
         let mut k = 0u32;
         for &f in &self.node_edges[n] {
@@ -334,13 +334,13 @@ impl DMesh {
                 l += (self.cell_skew(c as usize) as f64).powf(3.0);
             }
         }
-        let e = self.node_face_length_error(n);
+        let e = self.node_length_misfit(n);
         l += 0.1 * e as f64;
         self.pts[n] = saved;
         l
     }
 
-    fn cost_before_collapse(&self, spokes: &[He]) -> f64 {
+    fn collapse_cost(&self, spokes: &[He]) -> f64 {
         let mut s = 0.0f64;
         for &h in spokes {
             let c = self.cell_of(h);
@@ -455,7 +455,7 @@ impl DMesh {
     fn op_cost(&self, h: He) -> (f64, Option<Preflight>, Option<usize>) {
         if h.1 < 2 {
             let e = self.back(h);
-            let before = self.cost_before_collapse(&self.sorted_spokes(e, h));
+            let before = self.collapse_cost(&self.sorted_spokes(e, h));
             if self.is_fixed(e) {
                 return (MAXD - before, None, None);
             }
@@ -519,7 +519,7 @@ impl DMesh {
         }
     }
 
-    fn set_face_node(&mut self, f: usize, o: usize, n: usize) {
+    fn set_face_end(&mut self, f: usize, o: usize, n: usize) {
         let old = self.fnodes[f][o];
         if let Some(k) = self.node_edges[old].iter().position(|&g| g == f) {
             self.node_edges[old].remove(k);
@@ -528,7 +528,7 @@ impl DMesh {
         self.node_edges[n].push(f);
     }
 
-    fn cell_remove_face(&mut self, c: usize, f: usize) {
+    fn remove_cell_face(&mut self, c: usize, f: usize) {
         if let Some(k) = self.cfaces[c].iter().position(|q| q.0 == f) {
             let q = self.cfaces[c].remove(k);
             if self.fcells[f][q.1] == c as isize {
@@ -581,15 +581,15 @@ impl DMesh {
             if self.fwd(s) == b {
                 let c = self.cell_of(s);
                 if c >= 0 {
-                    self.cell_remove_face(c as usize, s.0);
+                    self.remove_cell_face(c as usize, s.0);
                 }
                 let c = self.opp_cell(s);
                 if c >= 0 {
-                    self.cell_remove_face(c as usize, s.0);
+                    self.remove_cell_face(c as usize, s.0);
                 }
                 continue;
             }
-            self.set_face_node(s.0, s.1, b);
+            self.set_face_end(s.0, s.1, b);
             if Some(s) == pf.add_to {
                 let mut pl = pf.pline_ae.clone().unwrap_or_default();
                 if s.1 == 0 {
@@ -1010,7 +1010,7 @@ fn update_moves(
     }
 }
 
-fn optimize_adaptive(m: &mut DMesh, nodes: &[usize], max_ops: usize, stats: &mut CartStats) {
+fn improve_by_cost(m: &mut DMesh, nodes: &[usize], max_ops: usize, stats: &mut CartStats) {
     if max_ops == 0 {
         return;
     }
@@ -1103,7 +1103,7 @@ pub fn clean_perimeter(
             }
         }
     }
-    optimize_adaptive(m, &s1, 4 * s1.len(), stats);
+    improve_by_cost(m, &s1, 4 * s1.len(), stats);
     let s2: Vec<usize> = (node_count..m.pts.len())
         .filter(|&i| !m.node_del[i] && !m.is_fixed(i))
         .collect();
@@ -1127,7 +1127,7 @@ pub fn clean_perimeter(
             break;
         }
     }
-    optimize_adaptive(m, &s2, 5 * s2.len(), stats);
+    improve_by_cost(m, &s2, 5 * s2.len(), stats);
     let _ = segs_meet;
     Ok(())
 }

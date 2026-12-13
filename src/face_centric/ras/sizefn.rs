@@ -39,7 +39,7 @@ pub struct SfRegion {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ArcSize {
-    /// Constant cell size (`lengthScale`) with bias.
+    /// Constant cell size with bias.
     Constant {
         h: f64,
         bias: f64,
@@ -777,7 +777,7 @@ pub(crate) fn interior_fill(tin: &mut Tin, ptsp: &dyn Fn(Point) -> Params) -> Re
         }
         let [a, b, c] = tin.tri_pts(t);
         let pt = super::tin::circumcenter(a, b, c).ok_or("collinear triangle in the size TIN")?;
-        if !find_constrained_insertion(tin, pt, &mut t)? {
+        if !locate_insertion_triangle(tin, pt, &mut t)? {
             continue;
         }
         let (p, _) = tin.insert(pt, &mut t)?;
@@ -796,7 +796,7 @@ pub(crate) fn interior_fill(tin: &mut Tin, ptsp: &dyn Fn(Point) -> Params) -> Re
     Ok(())
 }
 
-fn find_constrained_insertion(tin: &Tin, pt: Point, tri: &mut usize) -> Result<bool, String> {
+fn locate_insertion_triangle(tin: &Tin, pt: Point, tri: &mut usize) -> Result<bool, String> {
     for _ in 0..tin.tris.len() {
         let w = tin.weights(*tri, pt);
         let mut next: isize = -1;
