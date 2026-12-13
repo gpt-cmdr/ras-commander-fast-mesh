@@ -63,7 +63,7 @@ on RAS Mapper's mesher. The first matching rule is applied, in RAS Commander's o
 | Mesher result | HEC-RAS `MeshStatus` | Action | Fix tag (RAS Commander's) |
 |---|---|---|---|
 | no cell above 8 faces, every cell polygon simple | `Complete` | stop | – |
-| `DuplicatePoints { seeds }`: HEC's TIN rejects seeds within the filter tolerance of an earlier point (`mesh_tin::hec_duplicates`, every one in index order; RAS Mapper's `BadIndexes`) | `DuplicatePoints` | drop those seeds in one round, keeping the order | `DuplicatePoints:bad-index-removal(-n pts)` |
+| `DuplicatePoints { seeds }`: HEC's TIN rejects seeds within the filter tolerance of an earlier point (`mesh_tin::hec_duplicates`, every one in index order; the bad indexes RAS Mapper reports) | `DuplicatePoints` | drop those seeds in one round, keeping the order | `DuplicatePoints:bad-index-removal(-n pts)` |
 | `DuplicateSeed` (exact repeats, found before the TIN) | `DuplicatePoints` | drop every exact repeat; the first occurrence is kept | `DuplicatePoints:dedupe(-n pts,tol=0)` |
 | `SeedOutsidePerimeter` | `PointsOutsidePerimeter` | drop every seed the mesher's ring test puts outside | `PointsOutsidePerimeter:seed-removal(-n pts)` |
 | `DisconnectedCell`, `PinchedCell` (and v5's `FacePerimeterConnection { cells }`) | `FacePerimeterConnectionError` | drop the named cells' seeds, within the budget | `FacePerimeterConnectionError:native-seed-removal(-n pts)` |
@@ -115,7 +115,7 @@ through `set_2d_flow_area_settings`.
 
 ### Identified-seed removal (PR #809, `GeomMeshRepair.plan_native_seed_removal`)
 
-RAS Mapper reports `FacePerimeterConnectionError` with `BadIndexes`, the cells whose faces
+`FacePerimeterConnectionError`) with bad indexes, the cells whose faces
 cannot be joined to the perimeter. facepoint construction collects three kinds of cell:
 - a cell whose facepoint chain does not reach the perimeter;
 - both cells of every face at a perimeter facepoint that does not have exactly 3 faces;
@@ -266,11 +266,11 @@ by reading the same decision from fast-mesh's own mesher.
 | `GeomMesh.generate` fix loop (`GeomMesh.py` 5927–6734) | mesh; first matching state rule (table above) | `max_iterations` 8 | `MeshResult.fixes_applied` | all below | **ported**: rule order, tags, bounds |
 | pre-mesh containment gate `_audit_domain_containment_hdf` | breaklines and SA/2D structures must lie inside the one-cell inward buffer | – | `domain_containment` | – (a RAS Commander policy) | **not ported**: it refuses rather than repairs (see the findings) |
 | outside/boundary seed filter (`generate`, 6297–6308) | RAS Mapper seeds; drop seeds not strictly inside | – | `removed_n_outside_or_boundary_seeds` | `PointsOutsidePerimeter` | **ported** (generated seeds) |
-| `_dedupe_seed_points` and `BadIndexes` removal | grid bucketing at a tolerance ladder from `max(cell·1e-8, 1e-6)` to `max(cell·1e-4, 1e-2)` | the ladder index never resets | `DuplicatePoints:…` | `DuplicatePoints` | **partly**: exact duplicates only (fast-mesh's mesher rejects only exact ones) |
-| `_seed_indexes_outside_perimeter` | `covers` fallback when `BadIndexes` is empty | – | `PointsOutsidePerimeter:seed-removal` | `PointsOutsidePerimeter` | **ported** with the mesher's ring test |
+| `_dedupe_seed_points` and bad-index removal | grid bucketing at a tolerance ladder from `max(cell·1e-8, 1e-6)` to `max(cell·1e-4, 1e-2)` | the ladder index never resets | `DuplicatePoints:…` | `DuplicatePoints` | **partly**: exact duplicates only (fast-mesh's mesher rejects only exact ones) |
+| `_seed_indexes_outside_perimeter` | `covers` fallback when RAS Mapper reports no bad indexes | – | `PointsOutsidePerimeter:seed-removal` | `PointsOutsidePerimeter` | **ported** with the mesher's ring test |
 | `_autofix_max_faces` + `_inset_perimeter_midpoint` | above | 2 per cell, 5 rounds | `MaxFaces:midpoints`, `perimeter-inset` | `MaxFacesPerCellExceeded` | **ported**; adds text rounding and the exact-repeat skip |
 | ratio escalation | `min_face_length_ratio` → 0.05, 0.10, 0.15, 0.25 | the ladder | `Ratio:a->b` | any state without a specific fix | **ported**; the ratio is persisted |
-| PR #809 `native_seed_removal_budget` | `BadIndexes` cells, identity-checked | cumulative budget | `MeshResult.native_seed_repairs` | `FacePerimeterConnectionError`, `CellMinFaceError` | **ported** (on main, one per round; on v5, all at once) |
+| PR #809 `native_seed_removal_budget` | cells RAS Mapper reports as bad indexes, identity-checked | cumulative budget | `MeshResult.native_seed_repairs` | `FacePerimeterConnectionError`, `CellMinFaceError` | **ported** (on main, one per round; on v5, all at once) |
 | `generate_computation_points(repair_generated_points=True)` + `plan_native_seed_removal` | bootstrap preview without breaklines; identified-seed removal | 5 removals | `Bootstrap:native-generated-seed-removal` | as above | **covered** by the same rule on the real mesh; fast-mesh generates its own seeds |
 | `plan_compiled_polygon_seed_removal` (with `diagnose_mesh_cell_polygons`) | compiled cells with `no_polygon` / `multiple_polygons` | 32 | `ras-compiled-polygon-seed-repair/v1` | none (HEC-RAS accepts the cells) | **ported** as the cell-polygon rule |
 | `_autofix_perimeter` → `apply_perimeter_repair` (persisted, ~1991, 2119–2198) | `ConsecutiveNearbyPointsIndices(1e-6)`; write the text, recompile with `Ras.exe`, regenerate the seeds | iteration bound | `perimeter_repairs` (hashes, displacement, area change, backup) | `FacePerimeterConnectionError`, `PerimeterPolygonError` | **ported**, without `Ras.exe` or reseeding |

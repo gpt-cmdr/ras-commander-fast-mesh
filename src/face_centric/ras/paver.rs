@@ -130,7 +130,7 @@ fn intersects(a: Point, b: Point, c: Point, d: Point) -> bool {
 pub struct Paver<'a> {
     pub tin: Tin,
     sf: &'a dyn SizeQuery,
-    bias_rebay: f64,
+    stretch_bias: f64,
     state: Vec<St>,
     queue: Heap<([usize; 3], usize)>,
     /// Number of TIN points before paving (octagon + boundary).
@@ -178,7 +178,7 @@ impl<'a> Paver<'a> {
                 tin.z[v] = s / *n as f64;
             }
         }
-        let bias_rebay = if (stretch as f64) > 0.0 {
+        let stretch_bias = if (stretch as f64) > 0.0 {
             nmax(0.1, 1.1 * stretch as f64)
         } else {
             0.0
@@ -187,7 +187,7 @@ impl<'a> Paver<'a> {
         Ok(Paver {
             tin,
             sf,
-            bias_rebay,
+            stretch_bias,
             state: Vec::new(),
             queue: Heap::new(),
             boundary_points,
@@ -219,7 +219,7 @@ impl<'a> Paver<'a> {
         for &v in &self.tin.tris[t].p {
             let z = self.tin.z[v];
             if z.is_finite() {
-                let k = 1.0 / (1.0 + self.bias_rebay);
+                let k = 1.0 / (1.0 + self.stretch_bias);
                 let dd = dist(p, self.tin.pts[v]) * (1.0 - k);
                 lo = nmax(lo, z - dd);
                 hi = nmin(hi, z + dd);

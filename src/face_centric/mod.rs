@@ -1260,7 +1260,7 @@ fn ras_pave_face(
             })
         })
         .collect::<Result<_, String>>()?;
-    let mut sm = ras::recipe::SlidingMesh::from_tin(&paver.tin, &arcs, sf)?;
+    let mut sm = ras::recipe::EditMesh::from_tin(&paver.tin, &arcs, sf)?;
     sm.default_recipe()?;
     Ok(PavedRegion {
         points: sm.pts.clone(),
@@ -2605,7 +2605,7 @@ fn generate_impl(input: &FaceCentricInput, probe: bool) -> Result<Generated, FcE
             }
             v
         };
-        let mut psides: Vec<ras::quadpatch::PatchSide> = Vec::new();
+        let mut psides: Vec<ras::quadpatch::Side> = Vec::new();
         let mut ok = true;
         for side in sides.iter() {
             let (mut smooth, mut nodes): (Vec<Point>, Vec<Point>) = (Vec::new(), Vec::new());
@@ -2621,7 +2621,7 @@ fn generate_impl(input: &FaceCentricInput, probe: bool) -> Result<Generated, FcE
                 smooth.extend(oriented(h, &arc_line(input, h / 2)));
                 nodes.extend(oriented(h, ex));
             }
-            psides.push(ras::quadpatch::PatchSide { smooth, nodes });
+            psides.push(ras::quadpatch::Side { smooth, nodes });
         }
         if !ok {
             continue;
@@ -2640,7 +2640,7 @@ fn generate_impl(input: &FaceCentricInput, probe: bool) -> Result<Generated, FcE
         if let Some(start) = (0..hes.len()).min_by_key(|&i| hes[i] / 2) {
             ring.rotate_left(start);
         }
-        let Ok(psides) = <[ras::quadpatch::PatchSide; 4]>::try_from(psides) else {
+        let Ok(psides) = <[ras::quadpatch::Side; 4]>::try_from(psides) else {
             continue;
         };
         let tol = input.regions[*ri].size_tolerance.unwrap_or(0.3) as f32;

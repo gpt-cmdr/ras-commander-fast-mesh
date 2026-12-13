@@ -287,7 +287,7 @@ impl<'a> Side<'a> {
     }
 
     /// RAS2025 `FindPiece`: the piece of `pop` and the local pop.
-    fn find_piece(&self, pop: &Pop, left_of: bool) -> (usize, usize, f64) {
+    fn locate_piece(&self, pop: &Pop, left_of: bool) -> (usize, usize, f64) {
         let mut k = pop.seg;
         let mut i = 0;
         let mut c = 0usize;
@@ -314,7 +314,7 @@ impl<'a> Side<'a> {
 
     /// Target spacing and float32 growth rate following (or preceding) `pop`.
     fn scale(&self, pop: &Pop, following: bool) -> (f64, f32) {
-        let (i, mut k, mut frac) = self.find_piece(pop, !following);
+        let (i, mut k, mut frac) = self.locate_piece(pop, !following);
         let pc = &self.pieces[i];
         let mut fwd = following;
         if pc.reversed {

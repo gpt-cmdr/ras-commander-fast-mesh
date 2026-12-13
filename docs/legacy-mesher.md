@@ -283,8 +283,8 @@ It had been checked against a 32-bit .NET evaluation written as one method.
   state read back). Random slot sweep: xorshift64, seed 12345. Each draw sets the slot's
   width (8–58 ft), position and depth, then jitters a 50 ft lattice by up to 20 ft and drops
   5% of its points. 2500 of the first 4000 draws hold a disconnected cell. On 383 of them,
-  the 81 the sweep logged and every eighth of the rest, verdict and `BadIndexes` equal v5's
-  (`disconnected_cells_match_ras_mapper_on_the_slot_sweep`).
+  the 81 the sweep logged and every eighth of the rest, the verdict and the cells it names
+  equal v5's (`disconnected_cells_match_ras_mapper_on_the_slot_sweep`).
 - **Holes and parts** (`tests/legacy_parts.rs`). The hole mesh is pinned by a SHA-256 over
   RAS Mapper's facepoints, faces and centres, in table order.
 - **Cummins2D 1.5 M.** RAS Mapper's preview of the 1,510,440 seeds the v3 generator produced

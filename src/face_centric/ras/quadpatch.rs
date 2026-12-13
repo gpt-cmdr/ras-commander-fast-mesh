@@ -21,7 +21,7 @@ use std::collections::HashMap;
 /// One side of the patch, in ring direction (S west to east, E south to
 /// north, N east to west, W north to south).
 #[derive(Debug, Clone)]
-pub struct PatchSide {
+pub struct Side {
     /// Raw polyline (the side's arcs joined).
     pub smooth: Vec<Point>,
     /// Node string (the side's facepoints).
@@ -40,15 +40,15 @@ pub struct RingArc {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct DivCount {
+struct Divisions {
     fraction: f64,
     count: usize,
     fractional: f64,
 }
 
-impl DivCount {
+impl Divisions {
     fn new(fraction: f64, count: usize, fractional: f64) -> Self {
-        DivCount {
+        Divisions {
             fraction,
             count,
             fractional: if fractional > 0.0 {
@@ -148,7 +148,7 @@ fn ad(p: Point, q: Point) -> Point {
 }
 
 impl<'a> PatchMap<'a> {
-    pub fn new(map: &'a QuadMap, sides: &[PatchSide; 4]) -> Result<Self, String> {
+    pub fn new(map: &'a QuadMap, sides: &[Side; 4]) -> Result<Self, String> {
         let batch = |pts: &[Point]| -> Result<Vec<Point>, String> {
             let mut st = 0usize;
             pts.iter().map(|&p| map.reverse(p, &mut st)).collect()
@@ -263,7 +263,7 @@ impl SizeTin {
 }
 
 /// RAS2025 `FractionalCountBySizeFunction` (straight distances).
-fn fractional_count(poly: &[Point], sf: &SizeTin) -> Result<f64, String> {
+fn size_scaled_node_count(poly: &[Point], sf: &SizeTin) -> Result<f64, String> {
     let n = poly.len();
     let mut cum = Vec::with_capacity(n);
     let mut acc = 0.0;
@@ -306,7 +306,7 @@ fn fractional_count(poly: &[Point], sf: &SizeTin) -> Result<f64, String> {
     Err("fractional count did not terminate".into())
 }
 
-fn filter_transitions(list: &mut [DivCount], filter: f64) {
+fn smooth_division_counts(list: &mut [Divisions], filter: f64) {
     let n = list.len();
     if n < 4 {
         return;
@@ -348,9 +348,9 @@ fn counts_by_scale(
     nom: usize,
     x_aligned: bool,
     filter: f64,
-) -> Result<Vec<DivCount>, String> {
+) -> Result<Vec<Divisions>, String> {
     let m = fa.max(fb);
-    let mut l: Vec<DivCount> = Vec::with_capacity(nom + 1);
+    let mut l: Vec<Divisions> = Vec::with_capacity(nom + 1);
     for i in 0..nom {
         let s = i as f64 / (nom - 1) as f64;
         let mut poly = Vec::with_capacity(m);
@@ -358,18 +358,18 @@ fn counts_by_scale(
             let t = j as f64 / (m - 1) as f64;
             poly.push(pm.full(if x_aligned { [t, s] } else { [s, t] })?);
         }
-        let fc = fractional_count(&poly, sf)?;
-        l.push(DivCount::new(
+        let fc = size_scaled_node_count(&poly, sf)?;
+        l.push(Divisions::new(
             s,
             (fc.round_ties_even() as i64).max(2) as usize,
             fc.max(1.51),
         ));
     }
     l[0].count = fa;
-    l[nom - 1] = DivCount::new(0.9999, fb, 0.0);
-    l.push(DivCount::new(1.01, fb, 0.0));
+    l[nom - 1] = Divisions::new(0.9999, fb, 0.0);
+    l.push(Divisions::new(1.01, fb, 0.0));
     if filter > 0.0 {
-        filter_transitions(&mut l, filter);
+        smooth_division_counts(&mut l, filter);
     }
     let mut out = Vec::new();
     for k in 0..l.len() {
@@ -546,7 +546,7 @@ impl QuadMesh {
             .collect()
     }
 
-    fn add_cartesian(&mut self, nx: usize, ny: usize, ll: Point, ur: Point) -> Grid {
+    fn add_grid(&mut self, nx: usize, ny: usize, ll: Point, ur: Point) -> Grid {
         let mut ids = Vec::with_capacity(nx * ny);
         for p in 0..nx {
             let s = p as f64 / (nx.saturating_sub(1)).max(1) as f64;
@@ -659,7 +659,7 @@ impl QuadMesh {
                 i += 1;
             } else if !ok_l {
                 j += 1;
-            } else if in_circle_native(a, c, d, b)? {
+            } else if in_circle_dotnet(a, c, d, b)? {
                 i += 1;
             } else {
                 j += 1;
@@ -786,7 +786,7 @@ pub fn compute_center(a: Point, b: Point, c: Point) -> Result<Point, String> {
     ])
 }
 
-fn in_circle_native(p0: Point, p1: Point, p2: Point, q: Point) -> Result<bool, String> {
+fn in_circle_dotnet(p0: Point, p1: Point, p2: Point, q: Point) -> Result<bool, String> {
     let cc = compute_center(p0, p1, p2)?;
     Ok(dist(q, cc) <= dist(p0, cc))
 }
@@ -915,7 +915,7 @@ pub struct Patch {
 /// Generate the interior of a quad region (raw, before any recipe).
 pub fn generate(
     map: &QuadMap,
-    sides: &[PatchSide; 4],
+    sides: &[Side; 4],
     ring: &[RingArc],
     size_tolerance: f32,
 ) -> Result<Patch, String> {
@@ -993,7 +993,7 @@ pub fn generate(
                 (a0 as f64 / na as f64, a1 as f64 / na as f64)
             };
             let first = mesh.pts.len();
-            let g = mesh.add_cartesian(
+            let g = mesh.add_grid(
                 (a1 - a0 + 1) as usize,
                 (b1 - b0 + 1) as usize,
                 [llx, lly],
@@ -1075,22 +1075,22 @@ pub fn generate(
     })
 }
 
-fn div_counts(a: usize, b: usize) -> Vec<DivCount> {
-    let mut l = vec![DivCount::new(0.0, a, 0.0)];
+fn div_counts(a: usize, b: usize) -> Vec<Divisions> {
+    let mut l = vec![Divisions::new(0.0, a, 0.0)];
     let (d, s) = if b >= a {
         (b - a, 1i64)
     } else {
         (a - b, -1i64)
     };
     for i in 1..=d {
-        l.push(DivCount::new(
+        l.push(Divisions::new(
             i as f64 / (d as f64 + 1.0),
             (a as i64 + s * i as i64) as usize,
             0.0,
         ));
     }
     if l[0].count == 1 {
-        let e = DivCount::new(1e-6, 2, 0.0);
+        let e = Divisions::new(1e-6, 2, 0.0);
         if l.len() > 1 && l[1].count == 2 {
             l[1] = e;
         } else {
@@ -1098,9 +1098,9 @@ fn div_counts(a: usize, b: usize) -> Vec<DivCount> {
         }
     } else if l.last().unwrap().count == 1 {
         let k = l.len() - 1;
-        l[k] = DivCount::new(1.0 - 1e-6, 1, 0.0);
+        l[k] = Divisions::new(1.0 - 1e-6, 1, 0.0);
     }
-    l.push(DivCount::new(1.01, b, 0.0));
+    l.push(Divisions::new(1.01, b, 0.0));
     l
 }
 
@@ -1424,11 +1424,7 @@ impl QuadMesh {
 
 /// Target face lengths from the unit coordinates (RAS2025
 /// `SetTargetLengths`), float32.
-fn target_lengths(
-    pm: &PatchMap,
-    mesh: &QuadMesh,
-    sides: &[PatchSide; 4],
-) -> Result<Vec<f32>, String> {
+fn target_lengths(pm: &PatchMap, mesh: &QuadMesh, sides: &[Side; 4]) -> Result<Vec<f32>, String> {
     let cnt = |k: usize| sides[k].nodes.len();
     let half = |a: usize, b: usize| (0.5 * (a + b) as f64) as usize;
     let nx = half(cnt(0), cnt(2));
@@ -1694,7 +1690,7 @@ pub type FaceLines = Vec<((usize, usize), Vec<Point>)>;
 /// sides), keyed by their end nodes `(a, b)` in face direction.
 pub fn interior_face_lines(
     map: &QuadMap,
-    sides: &[PatchSide; 4],
+    sides: &[Side; 4],
     patch: &Patch,
 ) -> Result<FaceLines, String> {
     let pm = PatchMap::new(map, sides)?;
@@ -1711,11 +1707,7 @@ pub fn interior_face_lines(
 
 /// RAS2025's default recipe for a quad region: `Smooth(10)` of the interior
 /// nodes with the patch's target lengths, then `Split(0.25)`.
-pub fn default_recipe(
-    map: &QuadMap,
-    sides: &[PatchSide; 4],
-    patch: &mut Patch,
-) -> Result<(), String> {
+pub fn default_recipe(map: &QuadMap, sides: &[Side; 4], patch: &mut Patch) -> Result<(), String> {
     let pm = PatchMap::new(map, sides)?;
     let target = target_lengths(&pm, &patch.mesh, sides)?;
     patch.mesh.smooth(&target, 10);

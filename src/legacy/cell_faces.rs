@@ -292,7 +292,7 @@ pub(crate) fn replay(
                 continue;
             }
             list.clear();
-            for (before, q, after) in tin.tri_edge_tri(v, t as u32) {
+            for (before, q, after) in tin.fan_steps(v, t as u32) {
                 let d = q as i32 - sup;
                 if d < 0 {
                     continue;

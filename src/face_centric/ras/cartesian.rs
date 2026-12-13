@@ -221,7 +221,7 @@ fn rotate(p: Point, o: Point, s: f64, c: f64) -> Point {
 }
 
 // ------------------------------------------------------------------------
-// The region mesh ("SlidingMesh" subset).
+// The region mesh (the subset of RAS2025's editable region mesh used here).
 
 #[derive(Debug, Clone)]
 pub struct Constraint {
@@ -357,7 +357,7 @@ impl DMesh {
         self.cfaces.len() - 1
     }
 
-    pub fn cell_add_face(&mut self, c: usize, f: usize, o: usize) {
+    pub fn add_cell_face(&mut self, c: usize, f: usize, o: usize) {
         self.fcells[f][o] = c as isize;
         self.cfaces[c].push((f, o));
     }
@@ -395,7 +395,7 @@ impl DMesh {
     }
 
     /// Delete `f` and its cells; return every face of those cells.
-    pub fn delete_face_cascade(&mut self, f: usize) -> Vec<usize> {
+    pub fn delete_face_and_dependents(&mut self, f: usize) -> Vec<usize> {
         let mut exposed = Vec::new();
         for side in 0..2 {
             let c = self.fcells[f][side];
@@ -409,7 +409,7 @@ impl DMesh {
         exposed
     }
 
-    pub fn delete_naked_nodes(&mut self) {
+    pub fn delete_unused_nodes(&mut self) {
         for n in 0..self.pts.len() {
             if !self.node_del[n] && self.node_edges[n].is_empty() {
                 self.node_del[n] = true;
@@ -517,10 +517,10 @@ pub fn oversized_grid(
     for mm in (1..2 * nx - 1).step_by(2) {
         for n in (1..2 * ny - 1).step_by(2) {
             let c = m.add_cell();
-            m.cell_add_face(c, ids[mm - 1][n], 1);
-            m.cell_add_face(c, ids[mm][n - 1], 0);
-            m.cell_add_face(c, ids[mm + 1][n], 0);
-            m.cell_add_face(c, ids[mm][n + 1], 1);
+            m.add_cell_face(c, ids[mm - 1][n], 1);
+            m.add_cell_face(c, ids[mm][n - 1], 0);
+            m.add_cell_face(c, ids[mm + 1][n], 0);
+            m.add_cell_face(c, ids[mm][n + 1], 1);
         }
     }
     (m, nx, ny)
@@ -926,7 +926,7 @@ fn clip_ragged(m: &mut DMesh, lines: &[(Vec<Point>, bool)], index: &FaceIndex) {
     }
     for f in to_delete {
         if !m.fdel[f] && m.fcons[f] < 0 {
-            m.delete_face_cascade(f);
+            m.delete_face_and_dependents(f);
         }
     }
     let rings: Vec<&Vec<Point>> = lines.iter().filter(|l| l.1).map(|l| &l.0).collect();
@@ -969,7 +969,7 @@ fn clip_ragged(m: &mut DMesh, lines: &[(Vec<Point>, bool)], index: &FaceIndex) {
             for n in comp {
                 let faces = m.node_edges[n].clone();
                 for f in faces {
-                    m.delete_face_cascade(f);
+                    m.delete_face_and_dependents(f);
                 }
                 m.node_del[n] = true;
             }
@@ -983,7 +983,7 @@ fn clip_ragged(m: &mut DMesh, lines: &[(Vec<Point>, bool)], index: &FaceIndex) {
             m.delete_face(f);
         }
     }
-    m.delete_naked_nodes();
+    m.delete_unused_nodes();
 }
 
 // ------------------------------------------------------------------------
@@ -1083,11 +1083,11 @@ fn clip_clearance(
             bad = clearance(tin, a, b, &mut cursor) < len * factor;
         }
         if bad {
-            let exposed = m.delete_face_cascade(f);
+            let exposed = m.delete_face_and_dependents(f);
             stack.extend(exposed);
         }
     }
-    m.delete_naked_nodes();
+    m.delete_unused_nodes();
     Ok(())
 }
 
@@ -1351,9 +1351,9 @@ fn gaps(m: &DMesh, perim: &HashSet<usize>) -> Vec<Vec<Vec<usize>>> {
 }
 
 /// `use_scale`: RAS2025 paves the gaps with their size function only when
-/// the region has a stretch rate; otherwise (`sizeFunction = Const(1e10)`,
-/// `deltaAccept < 0`) every triangle is accepted and a gap is the plain
-/// constrained triangulation of its rings.
+/// the region has a stretch rate; otherwise (a constant size of 1e10 and a
+/// negative acceptance margin) every triangle is accepted and a gap is the
+/// plain constrained triangulation of its rings.
 fn fill_gaps(
     m: &mut DMesh,
     perim: &HashSet<usize>,
@@ -1493,7 +1493,7 @@ fn fill_gaps(
                         m.ftarget[f] = 0.5f32 * (m.ftarget[f] + pt);
                     }
                 }
-                m.cell_add_face(c, f, o);
+                m.add_cell_face(c, f, o);
             }
             stats.gap_cells += 1;
         }

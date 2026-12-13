@@ -290,7 +290,7 @@ impl TinTris {
     /// the triangle-edge walk: the fan of `v` from triangle `t` as
     /// `(triangle clockwise of the edge, neighbour vertex, triangle
     /// counter-clockwise of it)`, counter-clockwise.
-    pub fn tri_edge_tri(&self, v: u32, t: u32) -> Vec<(u32, u32, u32)> {
+    pub fn fan_steps(&self, v: u32, t: u32) -> Vec<(u32, u32, u32)> {
         let mut out = Vec::with_capacity(8);
         let mut cur = t as i32;
         loop {
@@ -1967,7 +1967,7 @@ pub fn hec_order_with(
 /// the triangle it falls in), in index order. Each rejected seed is left out
 /// and the insertion goes on, so a seed close to one already rejected is
 /// tested against the TIN without it. This is the list RAS Mapper reports as
-/// `DuplicatePoints` `BadIndexes`, which RAS Commander's `GeomMesh.generate`
+/// reports for duplicate points, which RAS Commander's `GeomMesh.generate`
 /// removes (`DuplicatePoints:bad-index-removal`).
 pub fn hec_duplicates(
     seeds: &[Point],
