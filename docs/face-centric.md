@@ -1199,7 +1199,7 @@ uses RAS2025's defaults for a newly drawn region and arc:
 | 2D area perimeter (`Storage Area Surface Line`) | one closed arc, face length = area cell size |
 | keyhole perimeter (a slit walked out and back) | split at its repeated vertices; the doubled slit is removed and the inner ring becomes a hole region |
 | area cell size (`Point Generation Data` dx, dy) | one triangle-paver region (RAS2025's default region type), size = min(dx, dy) |
-| no positive `Spacing dx` (imported seeds; LWI Mermentau `0,0,0,0`) | the area cell size is inferred from the stored seeds: `sqrt(perimeter area / stored seeds)`, the mean stored cell as a square; `spacing_dx`/`spacing_dy` sources read `inferred` and `derivation.approximations` records it. Without stored seeds the derivation stops with the typed error below |
+| no positive `Spacing dx` (imported seeds; regional-watershed Mermentau `0,0,0,0`) | the area cell size is inferred from the stored seeds: `sqrt(perimeter area / stored seeds)`, the mean stored cell as a square; `spacing_dx`/`spacing_dy` sources read `inferred` and `derivation.approximations` records it. Without stored seeds the derivation stops with the typed error below |
 | breakline, each part (HDF rows when they pair with the text) | an arc, face length = its near spacing (blank, 0 or NaN: the area cell size) |
 | SA/2D connection centerline, each part | an arc, face length = its near spacing |
 | refinement region, each ring (source HDF) | a closed arc at its perimeter spacing around a triangle-paver region of size min(dx, dy) |
@@ -1259,9 +1259,9 @@ Three BaldEagle geometries (`g03`, `g09`, `g13`) carry a breakline drawn on an S
 the merge rule these near-coincident arcs left crossings that Fix Conceptual Mesh could not
 resolve, and slivers that RAS2025 rejects ("Discretized region 1 is invalid ... Area=0").
 
-**Production eBFE/BLE models: making the derivation meshable.** The seven organized eBFE/BLE
+**Production BLE models: making the derivation meshable.** The seven organized BLE
 models of the [expanded corpus](corpus-expanded.md) (San Gabriel LBSG_501, 503, 504 and 505;
-Brazos DMF2, DMF3 and DMF4; 1,200 to 2,000 breaklines each, cell size 200 ft) all stopped
+Brazos TXB2, TXB3 and TXB4; 1,200 to 2,000 breaklines each, cell size 200 ft) all stopped
 before meshing in v1. Three causes were found, each on every model:
 
 1. **Breaklines that share an interior vertex.** BLE breakline networks are digitized with
@@ -1296,7 +1296,7 @@ tolerance, rounds, and each refined piece with its face length before and after)
 Conceptual Mesh counts under `derivation.fix`. The label stays `derived-7x-conceptual-input`.
 This is still fast-mesh's own mapping, not a RAS2025 rule.
 
-A breakline with no vertices (DMF4 has three, `BreakLine Polyline= 0`) is skipped by the source
+A breakline with no vertices (TXB4 has three, `BreakLine Polyline= 0`) is skipped by the source
 HDF reader as having "fewer than 2 distinct feature vertices". `ras2025-exact` accepts that skip
 for breakline rows only, since the mapping has nothing to derive from such a line (the label still
 carries `source-hdf-features-skipped`); `hec701-exact` still refuses it. A reader that keeps such a
@@ -1304,7 +1304,7 @@ row with no points gives the same mesh: the mapping drops parts with fewer than 
 counts them as `degenerate_parts`.
 
 Measured results (`mesh --profile ras2025-exact --source-hdf ... --hdf replace`, release build
-with `--features hdf5`, 2026-11-25; inputs copied from the organized eBFE folders). Crossing pairs
+with `--features hdf5`, 2026-11-25; inputs copied from the organized BLE folders). Crossing pairs
 are the chord-pair and lens findings before the join, after it, then the number of refinement
 rounds and refined arc pieces. Breakline coverage is the fraction of breakline length inside the
 area traced by mesh faces (both facepoints within max(0.01 ft, 0.1% of the cell size) of the
@@ -1317,9 +1317,9 @@ HDF.
 | LBSG_503 `1207020503` | 211,680 | 318,531 | 0 / 64 | 42, 21; 3; 42 | 510, 513, 3, 3 | 93.6% | 81.6% |
 | LBSG_504 `1207020504` | 862,404 | 1,296,027 | 0 / 252 | 62, 41; 5; 76 | 3,187, 1,769, 6, 4 | 94.5% | 75.5% |
 | LBSG_505 `1207020505` | 575,115 | 864,617 | 0 / 138 | 52, 31; 4; 62 | 1,312, 896, 10, 3 | 95.6% | 84.1% |
-| DMF2 `DMF2_Mesh` | 1,120,502 | 1,682,850 | 0 / 68 | 7, 1; 1; 2 | 107, 270, 15, 8 | 99.4% | 95.2% |
-| DMF3 `DMF_3` | 1,046,199 | 1,570,832 | 0 / 62 | 10, 1; 1; 2 | 54, 294, 36, 8 | 99.5% | 96.1% |
-| DMF4 `DMF4_Mesh` | 1,217,396 | 1,828,087 | 0 / 137 | 27, 15; 5; 30 | 251, 723, 121, 8 | 98.9% | 92.5% |
+| TXB2 `TXB2_Mesh` | 1,120,502 | 1,682,850 | 0 / 68 | 7, 1; 1; 2 | 107, 270, 15, 8 | 99.4% | 95.2% |
+| TXB3 `TXB_3` | 1,046,199 | 1,570,832 | 0 / 62 | 10, 1; 1; 2 | 54, 294, 36, 8 | 99.5% | 96.1% |
+| TXB4 `TXB4_Mesh` | 1,217,396 | 1,828,087 | 0 / 137 | 27, 15; 5; 30 | 251, 723, 121, 8 | 98.9% | 92.5% |
 
 The RAS2025 GUI caps a mesh at 600,000 real cells, so four of these meshes could not be checked
 against a RAS2025 export of the same derived JSON. The three Brazos meshes are the slowest cases

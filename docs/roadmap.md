@@ -20,7 +20,7 @@ generation and `mesh --repair` are merged and requalified on the corpus
   LBSG_503 (13 / 15).
 - End to end from geometry (`--seeds generated --repair`, and `--numbering rasmapper` for
   RAS Mapper references): byte-identical to HEC-RAS 7.0.1's stored mesh on all 15 areas whose
-  seeds came from RAS Commander's `GeomMesh.generate`, including both eBFE Cummins2D builds.
+  seeds came from RAS Commander's `GeomMesh.generate`, including both BLE Cummins2D builds.
   The seeds equal HEC-RAS's.
 - Closed the same day: HEC-RAS's text read, in-memory repair seeds with centre-based text,
   RAS Mapper numbering, float32 cell sizes, multi-part breaklines from the HDF, RAS Mapper's
@@ -32,7 +32,7 @@ Status 2026-11-21 (legacy_701 v5): the inputs v4 refused are built as HEC-RAS 7.
 them.
 - Disconnected clipped cells: HEC's single face list, its perimeter checks replayed on its
   own TIN, and its error returned. HEC-RAS always rejects such meshes; verdict and cells
-  equal RAS Mapper 7.0.1's on 383 sweep draws and three `Ras.exe` runs. eBFE Cummins2D at
+  equal RAS Mapper 7.0.1's on 383 sweep draws and three `Ras.exe` runs. BLE Cummins2D at
   1.5 M cells from generated seeds gives HEC's error and cell.
 - Holes and multi-part perimeters (`generate_with_parts`): a hole mesh equals RAS Mapper's
   bit for bit; disjoint parts give HEC's `DisconnectedGraphs`.
@@ -60,7 +60,7 @@ Status 2026-11-21 (legacy_701 v3): milestone 4 is complete for single-part perim
 - HEC-RAS 7.0.1's triangulation order is emulated, so facepoint creation, magnetization, the perimeter split and the collapse selection follow HEC's order. All 29 v2 reference areas are exact from stored seeds.
 - Refinement-region boundaries are not enforced mesh lines in HEC-RAS's saved-point compile; RAS Mapper's own behavior is kept as an option.
 - Newly qualified with HEC-RAS 7.0.1 runs: non-default region settings, RAS Mapper's region-ring enforcement, a RAS Mapper regeneration of g11 Upper 2D Area, and Ras.exe's compile from text.
-- Corpus beyond the HEC examples: eBFE-derived HUC 12090301 areas of 191,810 and 1,511,766 cells are exact.
+- Corpus beyond the HEC examples: BLE-derived HUC 12090301 areas of 191,810 and 1,511,766 cells are exact.
 - Milestone 8: perimeter queries are indexed and mesher time grows about linearly (28 s and 2.8 GB peak for 1.5M cells, end to end).
 - Implemented but not qualified: SA/2D connection lines and the hexagon option in seed generation, and multi-part refinement regions.
 - Open: multi-part breaklines (no authoring API), holes, multi-part perimeters, disconnected clipped cells. See [legacy-mesher.md](legacy-mesher.md).

@@ -1,9 +1,9 @@
 //! A Voronoi edge that leaves the area, comes back in through a perimeter
 //! notch and leaves again. HEC-RAS 7.0.1 makes one face per TIN edge: the face
 //! ends at the first crossing, and the strip beyond it belongs to the
-//! neighbouring cell whose perimeter face runs round it. Found on LWI Mermentau
+//! neighbouring cell whose perimeter face runs round it. Found on regional-watershed Mermentau
 //! (`CellAreaTotal { cell: Some(11105) }` before the fix); see
-//! `docs/corpus-expanded.md`, LWI defect 1, and `docs/legacy-mesher.md`.
+//! `docs/corpus-expanded.md`, regional-watershed defect 1, and `docs/legacy-mesher.md`.
 //!
 //! The geometry is synthetic. `Ras.exe` 7.0.1 (through RAS Commander:
 //! `GeomStorage.set_2d_flow_area_perimeter`, `GeomMesh.write_computation_points`,

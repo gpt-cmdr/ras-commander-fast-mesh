@@ -1,7 +1,39 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
+### Profiles
+
+- **`mesh --profile hec702-exact`** (alias `legacy_702`) writes the HEC-RAS 7.0.2
+  geometry HDF envelope: root `File Version "HEC-RAS 7.0.2 October 2026"`, with the
+  same mesher as `hec701-exact` (unchanged). Use it for a standalone `--out-hdf`
+  mesh handed to a 7.0.2 preprocessing chain; HEC-RAS 7.0.2 files also qualify as
+  exact-profile sources. `--out-hdf` now works without `--out-geom`.
+- `Data Date` defaults to the area's stored `PointsPerimeterTime` on stored-seed
+  runs and is written back to the `.g##` when seeds or the perimeter are
+  regenerated; `--data-date` overrides it and is validated as a DSS timestamp.
+  Manifests record the source time, the written date and a mismatch flag.
+  `--hdf replace` with HDF-only output is refused.
+- Unset `f32` attribute fields (`Shift`/`Spacing dx`/`dy`) are written as .NET
+  `Single.NaN` bits `0xFFC00000`, as HEC-RAS 7.0.2 writes them.
+- `hec702-exact` evaluates curved ghost-cell centers with x87 extended-precision
+  intermediates when the TIN host is the 32-bit in-process mesher; every other
+  profile and host keeps its binary64 rule.
+- The authored `2D Face Min Length Ratio` is carried as `f32`, widened to `f64` and
+  clamped to `[0.05, 0.25]` once per area, and the same value reaches the
+  short-face collapse and the written `Min Face Length Ratio` attribute (an
+  authored `0` writes exact `0.05`).
+
+### Fixes, tests and CI
+
+- Linux: the `seeds701` review-counterexample test no longer depends on how the
+  platform's `hypot` rounds a cancelling distance. CI now runs `cargo clippy` and
+  `cargo test` on native Linux (default and `hdf` features) as well as Windows.
+- `serde`, `serde_core` and `serde_derive` move from the yanked 1.0.229 to 1.0.230
+  in `Cargo.lock`, with the license notices regenerated.
+- Docs: validation-corpus models are named generically (public BLE areas and
+  regional watershed areas) rather than by program or project name. Internal
+  development notes are no longer in the repository.
 - Docs: the last-bit `Math.Pow` difference between Windows and native Linux is recorded as an
   accepted limitation, with its measured effect on meshes and what has not been measured. See
   [known gap L701-18](docs/known-gaps.md#l701-18) and the README equivalence section.
@@ -47,9 +79,9 @@
 ### Benchmarks and documentation
 
 - Added the quiet-host
-  [2026-12-03 eBFE thread-scaling and peak-memory benchmark](docs/benchmarks/2026-12-03-ebfe-thread-scaling.md)
+  [2026-12-03 BLE thread-scaling and peak-memory benchmark](docs/benchmarks/2026-12-03-ble-thread-scaling.md)
   comparing `fast-mesh` across `1, 2, 4, 6, 8` threads against HEC-RAS 7.0.1
-  terrain-less preprocessing on five qualifying public Texas eBFE areas
+  terrain-less preprocessing on five qualifying public Texas BLE areas
   (`291k–1.51M` cells) plus `BaldEagle g01` (`87k` cells) — 15/15
   byte-identical to HEC-RAS 7.0.1 and cross-thread deterministic across all 30
   `(area, thread)` pairs.
@@ -78,7 +110,7 @@ regulatory or design use without independent review of every result.
   face crossings as warnings under `validation.accepted`.
 - `ras2025-exact` (`face_centric`) reproduces RAS2025 build 0.1.0.5048 mesh
   output byte for byte on qualified native controls and derives meshable
-  conceptual inputs for eBFE/BLE-scale 7.x geometries (splitting breaklines at
+  conceptual inputs for BLE-scale 7.x geometries (splitting breaklines at
   shared interior vertices, joining near-coincident lines, and refining
   crossing chords, recorded under `derivation`).
 - Imported-seed areas without positive `Spacing dx` fail `--seeds generated`
@@ -138,7 +170,7 @@ regulatory or design use without independent review of every result.
   pass stored- and generated-seed checks (`legacy_matches_reference_topology`).
 - **RAS2025 controls:** 134 native RAS2025 projects read; facepoints match bit
   for bit on 129, with documented exceptions unchanged.
-- **`mesh --repair`:** from generated seeds, the 1.5M-cell eBFE area and its
+- **`mesh --repair`:** from generated seeds, the 1.5M-cell BLE area and its
   low-detail build reproduce all 15 HEC-RAS 7.0.1 tables and seeds; the nine
   BaldEagle and San Gabriel `GeomMesh.generate` areas reproduce RAS Commander's
   repair decisions and final seeds (San Gabriel 505 with
@@ -146,11 +178,11 @@ regulatory or design use without independent review of every result.
   removal).
 - **Expanded corpus (34 areas):**
   - Stored seeds (`hec701-exact`): 32/34 match all 15 native tables; the two
-    documented residuals are LBSG_503 (13/15) and the 1.05M-cell LWI area
+    documented residuals are LBSG_503 (13/15) and the 1.05M-cell regional-watershed area
     (11/15, L701-21).
   - Generated seeds: 4 reproduce HEC-RAS's stored mesh, 28 differ as expected
     where stored seeds were not written by RAS Mapper 7.0.1, and 2 are refused
-    (imported seeds `NoSeedSpacing` and one eBFE/BLE case).
+    (imported seeds `NoSeedSpacing` and one BLE case).
   - `ras2025-exact`: meshes all 32/32 areas under the 600k-cell cap with no
     `source-hdf-skipped`.
   - Output is identical at 1 and default thread counts across all runs.

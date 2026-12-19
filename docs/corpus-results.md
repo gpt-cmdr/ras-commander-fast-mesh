@@ -1,7 +1,7 @@
 # legacy_701 corpus results against HEC-RAS 7.0.1
 
 This page compares `legacy_701` meshes with meshes that HEC-RAS wrote, across every HEC-RAS 7.0
-example geometry with a 2D area and across the organized eBFE models. Timing
+example geometry with a 2D area and across the organized BLE models. Timing
 is in [benchmarks](benchmarks.md).
 
 The first part is the integrated build after its end-to-end gaps were closed (2026-11-22). The
@@ -46,7 +46,7 @@ the fixture's other breaklines too (`d3f0a0a`).
   HEC-RAS 7.0.1's stored meshes.
   - All 15 are byte-identical in all 15 datasets.
   - Their seeds are identical to the seeds in the text HEC-RAS compiled.
-  - The 15 are the eBFE Cummins2D builds (191,810 and 1,511,766 cells), all ten
+  - The 15 are the BLE Cummins2D builds (191,810 and 1,511,766 cells), all ten
     seed-generation qualification runs and the three corpus regenerations.
 - **`--repair` against RAS Commander's gate-bypassed corpus runs:**
   - BaldEagle g01, g02, g03 and g13 and LBSG_501 to 504, with the defaults: the same
@@ -80,7 +80,7 @@ in a local evidence folder, except Cummins 1 m
 | LBSG_503 g04 | 122,457 | 13 / 15 (line point) | 4.4 s |
 | LBSG_504 g05 | 403,801 | 15 / 15 | 22.3 s |
 | LBSG_505 g06 | 291,423 | 15 / 15 | 11.7 s |
-| eBFE Cummins2D 200 ft / 1 m (US) | 1,511,766 | **15 / 15** (was 13) | 62 s |
+| BLE Cummins2D 200 ft / 1 m (US) | 1,511,766 | **15 / 15** (was 13) | 62 s |
 
 The fixture-path table of the first integration pass, below, still holds: every value in it is
 unchanged.
@@ -92,8 +92,8 @@ rasmapper` (`chain.py --match-host`).
 
 | Area | Reference mesh written by | RAS Commander's repairs | fast-mesh's repairs | Seeds (ours / HEC's) | Seeds equal | Tables exact | Mesh time |
 |---|---|---|---|---|---|---|---|
-| eBFE Cummins2D 1 m | `Ras.exe` | −1 (`FacePerimeterConnectionError`), +74 midpoints | the same | 1,511,766 / 1,511,766 | exactly | **15 / 15** (was 12) | 582 s |
-| eBFE Cummins2D low detail (SI) | `Ras.exe` | +1910, +338, +28, +8, +2 midpoints; ratio 0.05 → 0.1; −3 polygon | the same | 191,810 / 191,810 | exactly | **15 / 15** (was 12) | 116 s |
+| BLE Cummins2D 1 m | `Ras.exe` | −1 (`FacePerimeterConnectionError`), +74 midpoints | the same | 1,511,766 / 1,511,766 | exactly | **15 / 15** (was 12) | 582 s |
+| BLE Cummins2D low detail (SI) | `Ras.exe` | +1910, +338, +28, +8, +2 midpoints; ratio 0.05 → 0.1; −3 polygon | the same | 191,810 / 191,810 | exactly | **15 / 15** (was 12) | 116 s |
 | sg_a: SA/2D connection | `Ras.exe` | none | none | 641 / 641 | exactly | 15 / 15 | 0.2 s |
 | sg_b: connection + breakline | `Ras.exe` | none | none | 970 / 970 | exactly | 15 / 15 | 0.2 s |
 | sg_c: two-part region | `Ras.exe` | +2 midpoints | the same | 1,599 / 1,599 | exactly | **15 / 15** (was 13) | 0.3 s |
@@ -214,13 +214,13 @@ corpus fixtures (a local evidence folder).
 | HEC 7.0 example | Chippewa_2D g01 / Perimeter 1 | 354 | fx5 | Ras.exe / stored | 354 / 354 | 15 / 15 |
 | HEC 7.0 example | Davis g02 / area2, DS Channel | 2,705; 11 | fx5 | Ras.exe / stored | all | 15 / 15 each |
 | HEC 7.0 example | Weise_2D g08 / 2DArea (SI) | 2,702 | fx5 | Ras.exe / stored | 2,702 / 2,702 | **15 / 15** (was 5) |
-| eBFE BLE 12070205 | San Gabriel LBSG_501 g01 | 217,472 | fx5 | Ras.exe / stored | 217,472 / 217,472 | **15 / 15** (was 0) |
-| eBFE BLE 12070205 | LBSG_502 g03 | 132,364 | fx5 | Ras.exe / stored | 132,364 / 132,364 | **15 / 15** (was 1) |
-| eBFE BLE 12070205 | LBSG_503 g04 | 122,457 | fx5 | Ras.exe / stored | 122,457 / 122,457 | 13 / 15 (was 0) |
-| eBFE BLE 12070205 | LBSG_504 g05 | 403,801 | fx5 | Ras.exe / stored | 403,801 / 403,801 | **15 / 15** (was 0) |
-| eBFE BLE 12070205 | LBSG_505 g06 | 291,423 | fx5 | Ras.exe / stored | 291,423 / 291,423 | **15 / 15** (was 0) |
-| eBFE 2D build 12090301 | Cummins2D low detail (SI) | 191,810 | corpus | Ras.exe / stored | 191,810 / 191,810 | 15 / 15 |
-| eBFE 2D build 12090301 | Cummins2D 200 ft / 1 m terrain (US) | 1,511,766 | see note | Ras.exe / stored | 1,511,766 / 1,511,766 (connectivity exact) | 13 / 15 (`mesh` path; see note) |
+| BLE 12070205 | San Gabriel LBSG_501 g01 | 217,472 | fx5 | Ras.exe / stored | 217,472 / 217,472 | **15 / 15** (was 0) |
+| BLE 12070205 | LBSG_502 g03 | 132,364 | fx5 | Ras.exe / stored | 132,364 / 132,364 | **15 / 15** (was 1) |
+| BLE 12070205 | LBSG_503 g04 | 122,457 | fx5 | Ras.exe / stored | 122,457 / 122,457 | 13 / 15 (was 0) |
+| BLE 12070205 | LBSG_504 g05 | 403,801 | fx5 | Ras.exe / stored | 403,801 / 403,801 | **15 / 15** (was 0) |
+| BLE 12070205 | LBSG_505 g06 | 291,423 | fx5 | Ras.exe / stored | 291,423 / 291,423 | **15 / 15** (was 0) |
+| BLE 2D build 12090301 | Cummins2D low detail (SI) | 191,810 | corpus | Ras.exe / stored | 191,810 / 191,810 | 15 / 15 |
+| BLE 2D build 12090301 | Cummins2D 200 ft / 1 m terrain (US) | 1,511,766 | see note | Ras.exe / stored | 1,511,766 / 1,511,766 (connectivity exact) | 13 / 15 (`mesh` path; see note) |
 | RAS Mapper 7.0.1 (`GeomMesh.generate`) | Chippewa g01 (33), Davis area2 (2,705), Weise (1,348) | – | corpus (`*.centers.json` for Chippewa and Weise) | RAS Mapper / stored or centres | all | 15 / 15 each |
 
 - **Cummins2D 1 m** has no fixture on disk any more (the JSON is 1.2 GB). It was checked with
@@ -264,8 +264,8 @@ Inputs:
 
 | Area | Reference mesh written by | RAS Commander's repairs | fast-mesh's repairs | Seeds (ours / HEC's) | Seeds equal | Tables exact | Mesh time |
 |---|---|---|---|---|---|---|---|
-| eBFE Cummins2D 1 m | `Ras.exe` | −1 (`FacePerimeterConnectionError`), +74 midpoints | the same | 1,511,766 / 1,511,766 | to 1.0e-7 (74 midpoints) | 12 / 15 (coordinates) | 800 s |
-| eBFE Cummins2D low detail (SI) | `Ras.exe` | +1910, +338, +28, +8, +2; ratio 0.05 → 0.1; −3 | the same | 191,810 / 191,810 | to 2.0e-8 (midpoints) | 12 / 15 (coordinates) | 147 s |
+| BLE Cummins2D 1 m | `Ras.exe` | −1 (`FacePerimeterConnectionError`), +74 midpoints | the same | 1,511,766 / 1,511,766 | to 1.0e-7 (74 midpoints) | 12 / 15 (coordinates) | 800 s |
+| BLE Cummins2D low detail (SI) | `Ras.exe` | +1910, +338, +28, +8, +2; ratio 0.05 → 0.1; −3 | the same | 191,810 / 191,810 | to 2.0e-8 (midpoints) | 12 / 15 (coordinates) | 147 s |
 | sg_a: SA/2D connection | `Ras.exe` | none | none | 641 / 641 | exactly | **15 / 15** | 0.3 s |
 | sg_b: connection + breakline | `Ras.exe` | none | none | 970 / 970 | exactly | **15 / 15** | 0.3 s |
 | sg_c: two-part region | `Ras.exe` | +2 midpoints | the same | 1,599 / 1,599 | to 9.3e-9 | 13 / 15 (1 centre, 5 facepoints) | 0.4 s |
@@ -309,7 +309,7 @@ in order).
 ## Baseline: corpus run of 2026-11-21 (`db147f6`)
 
 This page compares `legacy_701` meshes with meshes that HEC-RAS wrote, across every HEC-RAS 7.0
-example geometry with a 2D area and across the organized eBFE models. Timing
+example geometry with a 2D area and across the organized BLE models. Timing
 is in [benchmarks](benchmarks.md).
 
 Binary: `ras-commander-fast-mesh` at `db147f6` (main, PR #15), release build with `hdf5`, SHA-256
@@ -319,7 +319,7 @@ from seeds that fast-mesh generated with the RAS Mapper 7.0.1 rules (`--seeds ge
 ### Summary (2026-11-21)
 
 - **Stored seeds, 26 areas that HEC-RAS 7.0.1 compiled from text** (19 HEC example areas, 5 San
-  Gabriel BLE areas, 2 Cummins eBFE builds; 11 to 1,511,766 cells):
+  Gabriel BLE areas, 2 Cummins BLE builds; 11 to 1,511,766 cells):
   - **19 areas are byte-identical** in all 15 HDF datasets the comparison reads (connectivity,
     coordinates, normals, perimeter values and centres). Four of them are new in this corpus:
     BaldEagle g02 (28,449 cells), g03 (24,718), g12 (3,439) and Muncie g02 (5,391).
@@ -358,7 +358,7 @@ by `mesh --repair` with RAS Commander's decisions; `DisconnectedCell` is HEC's
 | `TooManySides`: a generated-seed mesh has cells with more than 8 faces; `mesh` refuses to write it | g01 (2 cells), g02 (1), g03 (20), g13 (1), LBSG_501 to 505 (3 to 20), Cummins low detail (397); RAS Mapper experiments s2 (1) and v3c (2) | fast-mesh reproduces RAS Mapper's raw seeds. RAS Mapper's own mesh from those seeds also fails validation, and RAS Commander's `GeomMesh.generate` then adds midpoint seeds (`MaxFaces:midpoints`, s2 +2, v3c +8). fast-mesh has no such repair step. |
 | `FaceCrossing` | Cummins2D low detail, generated seeds (4 faces) | Seen once, together with 397 `too_many_sides` cells. Not localized further. |
 | `DisconnectedCell` | Cummins2D 1,511,766 cells, generated seeds (cell 1,394,915, 2 loops) | Known (v4): one cell's clipped region falls apart. HEC-RAS's behaviour for such a cell is not implemented or qualified. |
-| Generated seeds differ from stored seeds (no reference) | most HEC example areas, all eBFE areas | Not a mesher finding. The stored seeds came from older RAS Mapper versions, RAS Commander repair tiers or edits. The exception is g06 193, where fast-mesh generates all 974 shipped 6.2 seeds plus 3 more; no 7.0.1 reference exists. |
+| Generated seeds differ from stored seeds (no reference) | most HEC example areas, all BLE areas | Not a mesher finding. The stored seeds came from older RAS Mapper versions, RAS Commander repair tiers or edits. The exception is g06 193, where fast-mesh generates all 974 shipped 6.2 seeds plus 3 more; no 7.0.1 reference exists. |
 
 #### LineCrossing
 
@@ -408,7 +408,7 @@ crossing breaklines in a rectangle), compile it with HEC-RAS 7.0.1 through
   backups): BaldEagleCrkMulti2D g01, g02, g03, g06, g08 to g13, Muncie g02 and g04,
   Chippewa_2D g01, Weise_2D g08 and Davis g02. All 16 are covered. Application Guide examples
   23 and 24 have no 2D areas.
-- **eBFE:** a local evidence folder (San Gabriel BLE, 5 projects LBSG_501 to 505, 3
+- **BLE:** a local evidence folder (San Gabriel BLE, 5 projects LBSG_501 to 505, 3
   geometries each). One geometry per project was compiled: within a project the three have the
   same seed count and timestamp. The projects have no terrain on disk, so HEC-RAS wrote the mesh
   tables and reported `Cannot recompute 2D property tables - No terrain is associated`.
@@ -468,13 +468,13 @@ Columns:
 | HEC 7.0 example | Davis g02 / area2 | US | 2,705 | 0 | 0 | 0 | 2,705 / 2,705 | 15 / 15 | 2,705 vs 2,705 (2,705 matched) | valid |
 | HEC 7.0 example | Davis g02 / DS Channel | US | 11 | 0 | 0 | 0 | 11 / 11 | 15 / 15 | 9 vs 11 (0 matched) | valid |
 | HEC 7.0 example | Weise_2D g08 / 2DArea (SI) | SI | 2,702 | 0 | 0 | 0 | 2,702 / 2,702 | 5 / 15 | 2,700 vs 2,702 (2,700 matched) | valid |
-| eBFE BLE 12070205 | San Gabriel LBSG_501 g01 | US | 217,472 | 1967 | 0 | 0 | 217,218 / 217,472 | 0 / 15 | 187,609 vs 217,472 (176,430 matched) | too_many_sides x4 |
-| eBFE BLE 12070205 | San Gabriel LBSG_502 g03 | US | 132,364 | 1546 | 0 | 0 | 132,242 / 132,364 | 1 / 15 | 101,448 vs 132,364 (89,121 matched) | too_many_sides x3 |
-| eBFE BLE 12070205 | San Gabriel LBSG_503 g04 | US | 122,457 | 1436 | 0 | 0 | 122,280 / 122,457 | 0 / 15 | 86,180 vs 122,457 (72,212 matched) | too_many_sides x8 |
-| eBFE BLE 12070205 | San Gabriel LBSG_504 g05 | US | 403,801 | 7733 | 0 | 0 | 403,179 / 403,801 | 0 / 15 | 349,843 vs 403,801 (292,142 matched) | too_many_sides x20 |
-| eBFE BLE 12070205 | San Gabriel LBSG_505 g06 | US | 291,423 | 3135 | 0 | 0 | 291,121 / 291,423 | 0 / 15 | 235,075 vs 291,423 (213,185 matched) | too_many_sides x9 |
-| eBFE 2D build 12090301 | Cummins2D low detail (SI) | SI | 191,810 | 895 | 0 | 0 | 191,810 / 191,810 | 15 / 15 | 189,426 vs 191,810 (189,423 matched) | face_crossing x4, too_many_sides x397 |
-| eBFE 2D build 12090301 | Cummins2D 200 ft / 1 m terrain | US | 1,511,766 | 899 | 0 | 0 | 1,511,766 / 1,511,766 | 15 / 15 | – | DisconnectedCell { cell: 1394915, loops: 2 } |
+| BLE 12070205 | San Gabriel LBSG_501 g01 | US | 217,472 | 1967 | 0 | 0 | 217,218 / 217,472 | 0 / 15 | 187,609 vs 217,472 (176,430 matched) | too_many_sides x4 |
+| BLE 12070205 | San Gabriel LBSG_502 g03 | US | 132,364 | 1546 | 0 | 0 | 132,242 / 132,364 | 1 / 15 | 101,448 vs 132,364 (89,121 matched) | too_many_sides x3 |
+| BLE 12070205 | San Gabriel LBSG_503 g04 | US | 122,457 | 1436 | 0 | 0 | 122,280 / 122,457 | 0 / 15 | 86,180 vs 122,457 (72,212 matched) | too_many_sides x8 |
+| BLE 12070205 | San Gabriel LBSG_504 g05 | US | 403,801 | 7733 | 0 | 0 | 403,179 / 403,801 | 0 / 15 | 349,843 vs 403,801 (292,142 matched) | too_many_sides x20 |
+| BLE 12070205 | San Gabriel LBSG_505 g06 | US | 291,423 | 3135 | 0 | 0 | 291,121 / 291,423 | 0 / 15 | 235,075 vs 291,423 (213,185 matched) | too_many_sides x9 |
+| BLE 2D build 12090301 | Cummins2D low detail (SI) | SI | 191,810 | 895 | 0 | 0 | 191,810 / 191,810 | 15 / 15 | 189,426 vs 191,810 (189,423 matched) | face_crossing x4, too_many_sides x397 |
+| BLE 2D build 12090301 | Cummins2D 200 ft / 1 m terrain | US | 1,511,766 | 899 | 0 | 0 | 1,511,766 / 1,511,766 | 15 / 15 | – | DisconnectedCell { cell: 1394915, loops: 2 } |
 
 #### RAS Mapper 7.0.1 references (generated seeds)
 

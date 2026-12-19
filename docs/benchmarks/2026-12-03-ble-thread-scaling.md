@@ -1,9 +1,9 @@
-# eBFE Thread-Scaling & Peak-Memory Benchmark: fast-mesh 0.1.0 vs HEC-RAS 7.0.1 (2026-12-03)
+# BLE Thread-Scaling & Peak-Memory Benchmark: fast-mesh 0.1.0 vs HEC-RAS 7.0.1 (2026-12-03)
 
 This benchmark measures published **`ras-commander-fast-mesh 0.1.0`** (`a46d6774`, PyPI `win_amd64` wheel)
 across `FAST_MESH_THREADS` = **`1, 2, 4, 6, 8`** against native **HEC-RAS 7.0.1** terrain-less geometry
 preprocessing (launched through RAS Commander's `GeomPreprocessor.run_geometry_preprocessor`) on every
-public FEMA eBFE / TWDB BLE corpus area `>= 100k` cells that reaches **15/15** byte-identical geometry HDF
+public FEMA / TWDB BLE corpus area `>= 100k` cells that reaches **15/15** byte-identical geometry HDF
 mesh tables from stored seeds, plus `BaldEagle g01` (`87,039` cells) as a smaller reference point.
 
 Every one of the **30 `(area, thread count)` combinations** (`180` timed runs total) was verified
@@ -21,13 +21,13 @@ triggered (every `(area, threads)` IQR/median was `<= 5%`).
 | Area (public label) | Provenance | Real cells | HEC-RAS 7.0.1 (1w) | HEC Peak RAM | `fast-mesh` 1T | `fast-mesh` 2T | `fast-mesh` 4T | `fast-mesh` 6T | `fast-mesh` 8T | Speedup vs HEC (1T → 8T) | Scaling vs 1T (4T / 8T) | Efficiency `T₁/(p·Tₚ)` (4T / 8T) | `fast-mesh` Peak RAM (1T → 8T) | Tables |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | BaldEagle g01 | HEC `RasExamples` `BaldEagleCrkMulti2D g01` | 87,039 | 13.99 s | 0.33 GiB | 0.727 s | 0.626 s | 0.494 s | 0.476 s | 0.482 s | 19.2× → 29.0× | 1.47× / 1.51× | 36.8% / 18.8% | 0.08 → 0.09 GiB | 15/15 |
-| Texas eBFE area A | TX HUC8 `12070205` (`LBSG_505 g06`, `1207020505`) | 291,423 | 48.22 s | 0.63 GiB | 4.177 s | 3.383 s | 2.461 s | 2.187 s | 2.105 s | 11.5× → 22.9× | 1.70× / 1.98× | 42.4% / 24.8% | 0.29 → 0.34 GiB | 15/15 |
-| Texas eBFE area B | TX HUC8 `12070205` (`LBSG_504 g05`, `1207020504`) | 403,801 | 70.67 s | 0.80 GiB | 6.101 s | 5.038 s | 3.661 s | 3.300 s | 3.140 s | 11.6× → 22.5× | 1.67× / 1.94× | 41.7% / 24.3% | 0.41 → 0.50 GiB | 15/15 |
-| Texas eBFE area C* | TX HUC8 `12050004` (`DMF3 g01`, `DMF_3`, 1 SA/2D conn.) | 440,086 | 154.95 s | 1.03 GiB | 8.875 s | 7.357 s | 6.142 s | 5.752 s | 5.606 s | 17.5× → 27.6× | 1.44× / 1.58× | 36.1% / 19.8% | 1.19 → 1.19 GiB | 15/15 |
-| Texas eBFE area D* | TX HUC8 `12050004` (`DMF2 g01`, `DMF2_Mesh`, 4 SA/2D conns.) | 460,815 | 180.18 s | 1.00 GiB | 8.240 s | 6.836 s | 5.463 s | 5.082 s | 4.992 s | 21.9× → 36.1× | 1.51× / 1.65× | 37.7% / 20.6% | 0.78 → 0.78 GiB | 15/15 |
-| Cummins2D eBFE | TX HUC8 `12090301` (`Cummins2D 200 ft g01`) | 1,511,766 | 178.28 s | 1.98 GiB | 16.000 s | 12.566 s | 9.024 s | 7.991 s | 7.610 s | 11.1× → 23.4× | 1.77× / 2.10× | 44.3% / 26.3% | 1.16 → 1.37 GiB | 15/15 |
+| Texas BLE area A | TX HUC8 `12070205` (`LBSG_505 g06`, `1207020505`) | 291,423 | 48.22 s | 0.63 GiB | 4.177 s | 3.383 s | 2.461 s | 2.187 s | 2.105 s | 11.5× → 22.9× | 1.70× / 1.98× | 42.4% / 24.8% | 0.29 → 0.34 GiB | 15/15 |
+| Texas BLE area B | TX HUC8 `12070205` (`LBSG_504 g05`, `1207020504`) | 403,801 | 70.67 s | 0.80 GiB | 6.101 s | 5.038 s | 3.661 s | 3.300 s | 3.140 s | 11.6× → 22.5× | 1.67× / 1.94× | 41.7% / 24.3% | 0.41 → 0.50 GiB | 15/15 |
+| Texas BLE area C* | TX HUC8 `12050004` (`TXB3 g01`, `TXB_3`, 1 SA/2D conn.) | 440,086 | 154.95 s | 1.03 GiB | 8.875 s | 7.357 s | 6.142 s | 5.752 s | 5.606 s | 17.5× → 27.6× | 1.44× / 1.58× | 36.1% / 19.8% | 1.19 → 1.19 GiB | 15/15 |
+| Texas BLE area D* | TX HUC8 `12050004` (`TXB2 g01`, `TXB2_Mesh`, 4 SA/2D conns.) | 460,815 | 180.18 s | 1.00 GiB | 8.240 s | 6.836 s | 5.463 s | 5.082 s | 4.992 s | 21.9× → 36.1× | 1.51× / 1.65× | 37.7% / 20.6% | 0.78 → 0.78 GiB | 15/15 |
+| Cummins2D BLE | TX HUC8 `12090301` (`Cummins2D 200 ft g01`) | 1,511,766 | 178.28 s | 1.98 GiB | 16.000 s | 12.566 s | 9.024 s | 7.991 s | 7.610 s | 11.1× → 23.4× | 1.77× / 2.10× | 44.3% / 26.3% | 1.16 → 1.37 GiB | 15/15 |
 
-*\*Areas C (`DMF3`) and D (`DMF2`) include internal SA/2D bridge connections whose centerlines `fast-mesh 0.1.0` reads from a source HDF; running with `--hdf standalone --source-hdf <7.0.1 ref HDF>` yields **15/15** byte-identical tables (closing the text-only gap documented in [2026-11-25-trusted.md](2026-11-25-trusted.md#dmf2-and-dmf3-the-products-differ)).*
+*\*Areas C (`TXB3`) and D (`TXB2`) include internal SA/2D bridge connections whose centerlines `fast-mesh 0.1.0` reads from a source HDF; running with `--hdf standalone --source-hdf <7.0.1 ref HDF>` yields **15/15** byte-identical tables (closing the text-only gap documented in [2026-11-25-trusted.md](2026-11-25-trusted.md#txb2-and-txb3-the-products-differ)).*
 
 ### Key Takeaways
 
@@ -37,13 +37,13 @@ triggered (every `(area, threads)` IQR/median was `<= 5%`).
    - **Triangulation and HDF5 writes are serialized** (chunk precompression runs in parallel across worker threads, but triangulation and the HDF5 library writes run on one thread), limiting further speedups beyond 4 threads alongside geometry text I/O and source-HDF I/O where used.
    - **Mesh-table determinism across threads:** The 15 geometry HDF mesh tables were verified **byte-identical across `1, 2, 4, 6, 8` threads** (`30/30` combinations verified `15/15` and cross-thread deterministic; HDF5 container timestamps such as `Data Date` still vary per run).
 2. **Speedup vs HEC-RAS 7.0.1:** `fast-mesh 0.1.0` is **11.1×–21.9×** faster on 1 thread, **19.3×–33.0×** faster on 4 threads, and **22.5×–36.1×** faster on 8 threads across `87k–1.51M` cells — all with **15/15 byte-identical** mesh tables.
-3. **Thread scaling by area:** `Cummins2D 1.51M` reaches `2.10×` at 8T vs 1T (`44.3%` efficiency at 4T, `26.3%` at 8T), text-only `291k–404k` eBFE areas reach `1.94×–1.98×`, `--source-hdf` `440k–461k` areas reach `1.58×–1.65×`, and `BaldEagle 87k` reaches `1.53×` at 6T (`1.51×` at 8T).
-4. **Peak memory:** `fast-mesh 0.1.0` uses **less peak RAM than HEC-RAS 7.0.1 on 5 of 6 areas** — notably **`1.37 GiB` vs `1.98 GiB` (`-31%`) at `1.51M` cells** and **`0.09 GiB` vs `0.33 GiB` (`-73%`) at `87k` cells** — and `1.19 GiB` vs `1.03 GiB` (`+16%`) on `DMF3` (`--source-hdf`). On text-only runs, peak memory steps up once from `1T → 2T` (`+18%–23%`, overlapped parallel pipeline buffers) and stays flat or slightly declines from `2T → 8T` (`1.43 → 1.37 GiB` on `Cummins2D`). On `--source-hdf` runs (`DMF3`, `DMF2`), peak memory is completely flat from `1T` to `8T`.
+3. **Thread scaling by area:** `Cummins2D 1.51M` reaches `2.10×` at 8T vs 1T (`44.3%` efficiency at 4T, `26.3%` at 8T), text-only `291k–404k` BLE areas reach `1.94×–1.98×`, `--source-hdf` `440k–461k` areas reach `1.58×–1.65×`, and `BaldEagle 87k` reaches `1.53×` at 6T (`1.51×` at 8T).
+4. **Peak memory:** `fast-mesh 0.1.0` uses **less peak RAM than HEC-RAS 7.0.1 on 5 of 6 areas** — notably **`1.37 GiB` vs `1.98 GiB` (`-31%`) at `1.51M` cells** and **`0.09 GiB` vs `0.33 GiB` (`-73%`) at `87k` cells** — and `1.19 GiB` vs `1.03 GiB` (`+16%`) on `TXB3` (`--source-hdf`). On text-only runs, peak memory steps up once from `1T → 2T` (`+18%–23%`, overlapped parallel pipeline buffers) and stays flat or slightly declines from `2T → 8T` (`1.43 → 1.37 GiB` on `Cummins2D`). On `--source-hdf` runs (`TXB3`, `TXB2`), peak memory is completely flat from `1T` to `8T`.
 5. **HEC-RAS native thread setting (`native_worker_threads`):** Allowing `native_worker_threads=8` or `None` (default) instead of RAS Commander's default `1` reduced HEC-RAS 7.0.1 wall time by only **2.2%–3.6%** across `87k`, `404k`, and `1.51M` cells while increasing HEC-RAS peak memory by **4%–14%**.
 
 ## Like-for-Like Caveat
 
-- In all six cases, both engines produce **byte-identical 15/15 geometry HDF mesh tables** from the same stored seeds (with `--source-hdf` supplying internal SA/2D bridge centerlines on `DMF3` and `DMF2`).
+- In all six cases, both engines produce **byte-identical 15/15 geometry HDF mesh tables** from the same stored seeds (with `--source-hdf` supplying internal SA/2D bridge centerlines on `TXB3` and `TXB2`).
 - HEC-RAS 7.0.1 runs **terrain-less** geometry preprocessing (`GeomPreprocessor.run_geometry_preprocessor`) on a staged copy with no terrain attached; it still performs work `fast-mesh` does not: `Ras.exe` process startup and project loading, processing non-mesh geometry elements (connections, boundary lines), attempting property-table checks (which report no terrain), and RAS Commander's plan-flag/HDF validation checks.
 - Terrain-attached HEC-RAS geometry preprocessing also computes 2D property tables from the terrain raster and takes substantially longer; that work is outside `fast-mesh`'s scope and is not compared here.
 
@@ -54,8 +54,8 @@ Measured immediately after Phase 2 in the same quiet-host session (`n = 3` runs 
 | Area | Cells | `nwt = 1` (Phase 2, `n = 5`) | `nwt = 8` (`n = 3`) | `nwt = None` / default (`n = 3`) | Wall Δ (`8w` vs `1w`) | RAM Δ (`8w` vs `1w`) |
 |---|---:|---:|---:|---:|---:|---:|
 | BaldEagle g01 | 87,039 | 13.99 s (`0.333 GiB`) | 13.48 s (`0.363 GiB`) | 13.53 s (`0.381 GiB`) | -3.6% | +9.0% |
-| Texas eBFE area B (`LBSG_504`) | 403,801 | 70.67 s (`0.800 GiB`) | 69.09 s (`0.873 GiB`) | 69.07 s (`0.875 GiB`) | -2.2% | +9.2% |
-| Cummins2D eBFE | 1,511,766 | 178.28 s (`1.981 GiB`) | 172.77 s (`2.066 GiB`) | 172.24 s (`2.067 GiB`) | -3.1% | +4.3% |
+| Texas BLE area B (`LBSG_504`) | 403,801 | 70.67 s (`0.800 GiB`) | 69.09 s (`0.873 GiB`) | 69.07 s (`0.875 GiB`) | -2.2% | +9.2% |
+| Cummins2D BLE | 1,511,766 | 178.28 s (`1.981 GiB`) | 172.77 s (`2.066 GiB`) | 172.24 s (`2.067 GiB`) | -3.1% | +4.3% |
 
 ## Complete Per-Configuration Measurements (`n = 5`)
 
@@ -81,18 +81,18 @@ Peak memory is reported as both `MiB` (`bytes / 1024^2`) and `GiB` (`bytes / 102
 | `sg504_g05` | 403,801 | `fast-mesh` T=4 | 5 | 3.661 | 3.656 | 3.709 | 0.030 | 19.31× | 1.67× | 41.7% | 515.6 | 0.504 | 31.5% | 15/15 |
 | `sg504_g05` | 403,801 | `fast-mesh` T=6 | 5 | 3.300 | 3.286 | 3.408 | 0.010 | 21.41× | 1.85× | 30.8% | 518.4 | 0.506 | 36.2% | 15/15 |
 | `sg504_g05` | 403,801 | `fast-mesh` T=8 | 5 | 3.140 | 3.107 | 3.160 | 0.044 | 22.50× | 1.94× | 24.3% | 514.6 | 0.503 | 37.6% | 15/15 |
-| `dmf3_g01`* | 440,086 | HEC-RAS 7.0.1 (1w) | 5 | 154.945 | 154.177 | 155.466 | 0.549 | 1.00× | — | — | 1,054.1 | 1.029 | 24.6% | 15/15 |
-| `dmf3_g01`* | 440,086 | `fast-mesh` T=1 | 5 | 8.875 | 8.798 | 8.967 | 0.075 | 17.46× | 1.00× | 100.0% | 1,218.0 | 1.189 | 22.1% | 15/15 |
-| `dmf3_g01`* | 440,086 | `fast-mesh` T=2 | 5 | 7.357 | 7.266 | 7.411 | 0.047 | 21.06× | 1.21× | 60.3% | 1,219.1 | 1.191 | 24.5% | 15/15 |
-| `dmf3_g01`* | 440,086 | `fast-mesh` T=4 | 5 | 6.142 | 6.108 | 6.240 | 0.051 | 25.23× | 1.44× | 36.1% | 1,219.2 | 1.191 | 29.5% | 15/15 |
-| `dmf3_g01`* | 440,086 | `fast-mesh` T=6 | 5 | 5.752 | 5.674 | 5.918 | 0.021 | 26.94× | 1.54× | 25.7% | 1,219.2 | 1.191 | 30.7% | 15/15 |
-| `dmf3_g01`* | 440,086 | `fast-mesh` T=8 | 5 | 5.606 | 5.572 | 5.833 | 0.203 | 27.64× | 1.58× | 19.8% | 1,219.1 | 1.191 | 31.9% | 15/15 |
-| `dmf2_g01`* | 460,815 | HEC-RAS 7.0.1 (1w) | 5 | 180.176 | 179.521 | 183.790 | 0.846 | 1.00× | — | — | 1,025.3 | 1.001 | 25.6% | 15/15 |
-| `dmf2_g01`* | 460,815 | `fast-mesh` T=1 | 5 | 8.240 | 8.186 | 9.112 | 0.014 | 21.87× | 1.00× | 100.0% | 796.0 | 0.777 | 22.6% | 15/15 |
-| `dmf2_g01`* | 460,815 | `fast-mesh` T=2 | 5 | 6.836 | 6.640 | 7.020 | 0.319 | 26.36× | 1.21× | 60.3% | 796.8 | 0.778 | 27.6% | 15/15 |
-| `dmf2_g01`* | 460,815 | `fast-mesh` T=4 | 5 | 5.463 | 5.333 | 5.638 | 0.102 | 32.98× | 1.51× | 37.7% | 797.2 | 0.778 | 30.8% | 15/15 |
-| `dmf2_g01`* | 460,815 | `fast-mesh` T=6 | 5 | 5.082 | 5.060 | 5.112 | 0.005 | 35.45× | 1.62× | 27.0% | 797.4 | 0.779 | 32.3% | 15/15 |
-| `dmf2_g01`* | 460,815 | `fast-mesh` T=8 | 5 | 4.992 | 4.906 | 5.180 | 0.138 | 36.10× | 1.65× | 20.6% | 797.3 | 0.779 | 32.8% | 15/15 |
+| `txb3_g01`* | 440,086 | HEC-RAS 7.0.1 (1w) | 5 | 154.945 | 154.177 | 155.466 | 0.549 | 1.00× | — | — | 1,054.1 | 1.029 | 24.6% | 15/15 |
+| `txb3_g01`* | 440,086 | `fast-mesh` T=1 | 5 | 8.875 | 8.798 | 8.967 | 0.075 | 17.46× | 1.00× | 100.0% | 1,218.0 | 1.189 | 22.1% | 15/15 |
+| `txb3_g01`* | 440,086 | `fast-mesh` T=2 | 5 | 7.357 | 7.266 | 7.411 | 0.047 | 21.06× | 1.21× | 60.3% | 1,219.1 | 1.191 | 24.5% | 15/15 |
+| `txb3_g01`* | 440,086 | `fast-mesh` T=4 | 5 | 6.142 | 6.108 | 6.240 | 0.051 | 25.23× | 1.44× | 36.1% | 1,219.2 | 1.191 | 29.5% | 15/15 |
+| `txb3_g01`* | 440,086 | `fast-mesh` T=6 | 5 | 5.752 | 5.674 | 5.918 | 0.021 | 26.94× | 1.54× | 25.7% | 1,219.2 | 1.191 | 30.7% | 15/15 |
+| `txb3_g01`* | 440,086 | `fast-mesh` T=8 | 5 | 5.606 | 5.572 | 5.833 | 0.203 | 27.64× | 1.58× | 19.8% | 1,219.1 | 1.191 | 31.9% | 15/15 |
+| `txb2_g01`* | 460,815 | HEC-RAS 7.0.1 (1w) | 5 | 180.176 | 179.521 | 183.790 | 0.846 | 1.00× | — | — | 1,025.3 | 1.001 | 25.6% | 15/15 |
+| `txb2_g01`* | 460,815 | `fast-mesh` T=1 | 5 | 8.240 | 8.186 | 9.112 | 0.014 | 21.87× | 1.00× | 100.0% | 796.0 | 0.777 | 22.6% | 15/15 |
+| `txb2_g01`* | 460,815 | `fast-mesh` T=2 | 5 | 6.836 | 6.640 | 7.020 | 0.319 | 26.36× | 1.21× | 60.3% | 796.8 | 0.778 | 27.6% | 15/15 |
+| `txb2_g01`* | 460,815 | `fast-mesh` T=4 | 5 | 5.463 | 5.333 | 5.638 | 0.102 | 32.98× | 1.51× | 37.7% | 797.2 | 0.778 | 30.8% | 15/15 |
+| `txb2_g01`* | 460,815 | `fast-mesh` T=6 | 5 | 5.082 | 5.060 | 5.112 | 0.005 | 35.45× | 1.62× | 27.0% | 797.4 | 0.779 | 32.3% | 15/15 |
+| `txb2_g01`* | 460,815 | `fast-mesh` T=8 | 5 | 4.992 | 4.906 | 5.180 | 0.138 | 36.10× | 1.65× | 20.6% | 797.3 | 0.779 | 32.8% | 15/15 |
 | `cummins_g01` | 1,511,766 | HEC-RAS 7.0.1 (1w) | 5 | 178.279 | 176.925 | 179.089 | 1.116 | 1.00× | — | — | 2,028.4 | 1.981 | 24.6% | 15/15 |
 | `cummins_g01` | 1,511,766 | `fast-mesh` T=1 | 5 | 16.000 | 15.924 | 16.494 | 0.201 | 11.14× | 1.00× | 100.0% | 1,191.9 | 1.164 | 22.2% | 15/15 |
 | `cummins_g01` | 1,511,766 | `fast-mesh` T=2 | 5 | 12.566 | 12.529 | 12.886 | 0.014 | 14.19× | 1.27× | 63.7% | 1,462.8 | 1.429 | 25.6% | 15/15 |
@@ -113,11 +113,11 @@ Peak memory is reported as both `MiB` (`bytes / 1024^2`) and `GiB` (`bytes / 102
   - `fast-mesh`: Windows kernel `PeakWorkingSetSize` (`psutil.Process.memory_info().peak_wset` / `GetProcessMemoryInfo`), sampled every 20 ms until process exit.
   - HEC-RAS 7.0.1: simultaneous process-tree working set summed across `Ras.exe` and all spawned child processes every 20 ms from launch until `run_geometry_preprocessor` returned (confirmed equal to peak tree RSS across every run).
 - **Order & verification:** Round 0 warmed OS caches and generated the HEC-RAS 7.0.1 reference HDF per area (discarded from timed medians). Rounds `1–5` interleaved all six areas and rotated thread order `1, 2, 4, 6, 8` each round (`(rnd - 1) mod 5`). Every run staged a fresh copy outside the timer and hashed all 15 per-area geometry HDF mesh tables (`shape`, `dtype`, SHA-256) against the HEC-RAS 7.0.1 reference and across thread counts.
-- **Excluded corpus areas (`>= 100k` cells):** `sg503_g04` (`13/15` documented stored-seed residual), `sg501_g01` (unstable HEC reference), `dmf4_g01` (refused by `--profile hec701-exact` due to 3 empty breaklines), and private/non-eBFE models.
+- **Excluded corpus areas (`>= 100k` cells):** `sg503_g04` (`13/15` documented stored-seed residual), `sg501_g01` (unstable HEC reference), `txb4_g01` (refused by `--profile hec701-exact` due to 3 empty breaklines), and private/non-BLE models.
 - **Input geometry text SHA-256:**
   - `be_g01`: `a6790d0f1867a9f994c2c8e5f8eac0c053d0afc34343ffa1d3f4651a6572eb58`
   - `sg505_g06`: `08b0e1d029a51e4afb9117812d6000dc9eb56a11be09855aeacf1de7e21d8e8a`
   - `sg504_g05`: `e5c31260dd19657110dafebd8d1f545c6492b75a66a69a93d2b718c5c8b53db5`
-  - `dmf3_g01`: `89c8e3766a14d7e71270845c70d454fd4f9b6d35f951bac5e57909b8723c90db`
-  - `dmf2_g01`: `6fa34b65c23bc17fe111fe9600c178f20cbd02d393ed5e0dc242ed3d871dd5fe`
+  - `txb3_g01`: `89c8e3766a14d7e71270845c70d454fd4f9b6d35f951bac5e57909b8723c90db`
+  - `txb2_g01`: `6fa34b65c23bc17fe111fe9600c178f20cbd02d393ed5e0dc242ed3d871dd5fe`
   - `cummins_g01`: `94689079938cd842cc4ed10416735d56a9479f4f758176e22d076790e29f2d53`

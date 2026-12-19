@@ -620,7 +620,7 @@ fn check_real_project(geom: &Path, dir: &Path, expect_exact: bool) -> (Option<St
 #[test]
 
 fn authored_zero_ratio_writes_exact_clamp_floor() {
-    // Native HEC-RAS 7.0.2 (VM154 diagnostic, BE g09): an authored
+    // Native HEC-RAS 7.0.2 (diagnostic rebuild, BE g09): an authored
     // `2D Face Min Length Ratio=0` clamps to exact 0.05_f64, while the
     // default 0.05 (unclamped) keeps the widened f32 bits. One effective
     // value, computed once in the pipeline, must reach the written

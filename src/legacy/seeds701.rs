@@ -186,7 +186,7 @@ struct Line {
 ///   (segment rasterization).
 /// - A point query returns its own cell's list only, so a line that passes
 ///   within 2 near of an end but is filed only in neighbouring cells does not
-///   suppress the end's extra point. Qualified on eBFE Cummins2D 1 m, where it
+///   suppress the end's extra point. Qualified on BLE Cummins2D 1 m, where it
 ///   adds the 14 end points RAS Mapper generated (see `docs/legacy-mesher.md`).
 struct SegmentBins {
     min_x: f64,
@@ -1223,14 +1223,17 @@ mod tests {
         let ix = RingIndex::new(&ring);
         let p = [386_300.05, 12_500.025_400_1];
         assert!(ix.inside(p));
-        // Rust's `hypot` rounds `da` differently from the review's Python: here
-        // `seg_dist` is 0.0259, so this point agrees either way.
-        assert!(seg_dist(ring[2], ring[3], p).0 >= 0.0249);
+        // `seg_dist` cancels on this edge, so its value depends on how the
+        // platform's `hypot` rounds `da`: 0.0259 with the Windows C runtime,
+        // under 0.0249 with glibc, and different again in the review's Python.
+        // The property under test holds whichever way it rounds: the baseline
+        // follows the nearest edge's distance, and `at_least` agrees with it.
+        let d = seg_dist(ring[2], ring[3], p).0;
+        assert_eq!(baseline_at_least(&ix, p, 0.0249), d >= 0.0249, "{d}");
         assert_eq!(
             fast_at_least(&ix, p, 0.0249),
             baseline_at_least(&ix, p, 0.0249)
         );
-        assert!(baseline_at_least(&ix, p, 0.0249));
         // A long edge just below a grid row where `seg_dist` cancels to 0 (found by
         // search; the previous box margin skipped the edge and kept the point).
         let ring = long_edge_ring(2.0e6, 400, 50_000.0 - 1e-4, 50_000.0 - 2e-4, 400_000.0);

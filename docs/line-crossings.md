@@ -97,7 +97,7 @@ later part therefore starts one segment earlier than its first real segment. The
 of the part before it, and every later crossing label, shift with it. A crossing labelled as two
 neighbouring segments of one part is not a crossing.
 
-- **Evidence:** eBFE DMF4 g01 (HUC 12050004, `DMF4_Mesh`, 504,323 cells) has three such
+- **Evidence:** BLE TXB4 g01 (HUC 12050004, `TXB4_Mesh`, 504,323 cells) has three such
   breaklines (Road 162 to 164, table rows 1204 to 1206). With them dropped, as before this rule,
   stored seeds gave 1 / 15 tables. 189 of the 190 breaklines whose face line points differed came
   after row 1206. With the −1 rule, all 15 tables are byte-identical to HEC-RAS 7.0.1's

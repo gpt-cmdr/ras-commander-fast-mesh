@@ -4,7 +4,7 @@ The maintainer requested this implementation on 2026-11-26 after reviewing Vince
 
 ## Repository behavior
 
-Keep all three Windows Rust feature combinations, Windows/Linux wheel builds, installed-wheel smoke tests, SBOM and notice checks. Formatting and the portable acceptance-driver contract tests run on Linux. Windows-specific compilation and behavior remain native. Cargo caches resolve CARGO_HOME instead of assuming ~/.cargo; keys retain OS, compiler/toolchain, feature family and Cargo.lock boundaries. Linux target/CMake outputs remain uncached because they embed job-specific paths. Release tags, manual requests and unknown inputs always retain full validation.
+Keep all three Windows Rust feature combinations, Windows/Linux wheel builds, installed-wheel smoke tests, SBOM and notice checks. Formatting, `cargo test` (default and `hdf` features) and the portable acceptance-driver contract tests run on Linux. Windows-specific compilation and behavior remain native. Cargo caches resolve CARGO_HOME instead of assuming ~/.cargo; keys retain OS, compiler/toolchain, feature family and Cargo.lock boundaries. Linux target/CMake outputs remain uncached because they embed job-specific paths. Release tags, manual requests and unknown inputs always retain full validation.
 
 ## Agent guidance
 
@@ -12,7 +12,7 @@ Run cheap local formatting/lint and focused checks before pushing, then retain t
 
 Use command timing receipts and cache-hit evidence to distinguish setup from useful work. CI timing JSONL files are written under RUNNER_TEMP/ci-receipts and phase summaries appear in job summaries. Linux max_individual_child_rss_mib is a maximum individual child process, not aggregate parallel/container memory. Windows peak memory is explicitly unmeasured. Never shrink memory limits on that metric; qualify actual native peak memory and OOM/swap behavior independently. Shadow an unproven selector against the full suite before allowing it to omit tests.
 
-Compare the same OS/toolchain, revision, selected inventory and warm/cold cache conditions. Track job creation-to-start delay, setup/test time, retries/cancellations and PR feedback time together. Fewer jobs or a smaller green suite alone do not establish savings or coverage. The shared clb-slurm CI usage reporter provides retrospective GitHub receipts; its creation-to-start interval may include workflow admission and is not pure runner wait.
+Compare the same OS/toolchain, revision, selected inventory and warm/cold cache conditions. Track job creation-to-start delay, setup/test time, retries/cancellations and PR feedback time together. Fewer jobs or a smaller green suite alone do not establish savings or coverage. The shared self-hosted CI usage reporter provides retrospective GitHub receipts; its creation-to-start interval may include workflow admission and is not pure runner wait.
 
 No runner cap, guest memory profile, network isolation, credential scope or dedicated/burst policy changes here. Only the dedicated runner hosts are reserved for CI; burst hosts finish active CI before yielding. Revert the workflow/script patch to roll back; retain required check names and inspect repository rules before changing them. Full native CI receipts and owner review remain the promotion gate; local static tests are not a claim that all platform tests passed.
 

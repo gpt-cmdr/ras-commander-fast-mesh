@@ -1,8 +1,8 @@
 {
  "areas": [
   {
-   "label": "lwi_r4_lc_g01",
-   "family": "lwi",
+   "label": "rw_r4_lc_g01",
+   "family": "rw",
    "area": "LCalcRi",
    "real_cells": 132178,
    "units": "US Customary",
@@ -148,8 +148,8 @@
    }
   },
   {
-   "label": "lwi_r2_bw_g01",
-   "family": "lwi",
+   "label": "rw_r2_bw_g01",
+   "family": "rw",
    "area": "ByBarthN",
    "real_cells": 149001,
    "units": "US Customary",
@@ -346,8 +346,8 @@
    }
   },
   {
-   "label": "lwi_r2_bw_g01",
-   "family": "lwi",
+   "label": "rw_r2_bw_g01",
+   "family": "rw",
    "area": "ByBarthN_2",
    "real_cells": 1221,
    "units": "US Customary",
@@ -491,8 +491,8 @@
    }
   },
   {
-   "label": "lwi_r2_bw_g01",
-   "family": "lwi",
+   "label": "rw_r2_bw_g01",
+   "family": "rw",
    "area": "ByBarthN_3",
    "real_cells": 1576,
    "units": "US Customary",
@@ -675,8 +675,8 @@
    }
   },
   {
-   "label": "lwi_r2_bw_g01",
-   "family": "lwi",
+   "label": "rw_r2_bw_g01",
+   "family": "rw",
    "area": "ByBarthS",
    "real_cells": 172329,
    "units": "US Customary",
@@ -810,8 +810,8 @@
    }
   },
   {
-   "label": "lwi_r2_bw_g01",
-   "family": "lwi",
+   "label": "rw_r2_bw_g01",
+   "family": "rw",
    "area": "ByBarthS_2",
    "real_cells": 632,
    "units": "US Customary",
@@ -994,8 +994,8 @@
    }
   },
   {
-   "label": "lwi_r5_me_g01",
-   "family": "lwi",
+   "label": "rw_r5_me_g01",
+   "family": "rw",
    "area": "Mermenta",
    "real_cells": 307151,
    "units": "US Customary",
@@ -1046,8 +1046,8 @@
    }
   },
   {
-   "label": "lwi_r1_lr_g05",
-   "family": "lwi",
+   "label": "rw_r1_lr_g05",
+   "family": "rw",
    "area": "Lower_Red",
    "real_cells": 1047615,
    "units": "US Customary",
@@ -1160,12 +1160,12 @@
  "netpow32": "<local evidence folder>",
  "blocked": [
   {
-   "label": "lwi_r6_wc_g04",
+   "label": "rw_r6_wc_g04",
    "why": "no meshed 2D area in the source HDF (HEC-RAS 7.0.1 June 2026): HEC-RAS 7.0.1 reported 'Error generating Mesh' for the HEC-RAS 6.6 stored seeds and wrote the features without 2D mesh tables, so there is no 7.0.1 reference; see docs/corpus-expanded.md"
   },
   {
-   "label": "lwi_r6_ec_g03",
-   "why": "no meshed 2D area in the source HDF (HEC-RAS 7.0.1 June 2026): HEC-RAS 7.0.1 reported 'Error generating Mesh' for the HEC-RAS 6.5 stored seeds (as for lwi_r6_wc_g04), so there is no 7.0.1 reference; see docs/corpus-expanded.md"
+   "label": "rw_r6_ec_g03",
+   "why": "no meshed 2D area in the source HDF (HEC-RAS 7.0.1 June 2026): HEC-RAS 7.0.1 reported 'Error generating Mesh' for the HEC-RAS 6.5 stored seeds (as for rw_r6_wc_g04), so there is no 7.0.1 reference; see docs/corpus-expanded.md"
   }
  ]
 }

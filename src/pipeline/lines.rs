@@ -458,7 +458,7 @@ impl AreaLines {
 /// `Type` `Connection`, the centerline from `Connection Line=`, `Cell
 /// Spacing Near` / `Far` from `Conn CellSize Min` / `Max` (blank: unset),
 /// `Near Repeats` from `Conn Near Repeats` and `Protection Radius` 1 when
-/// `Conn Protection Radius` is non-zero (checked on eBFE DMF2 and DMF3).
+/// `Conn Protection Radius` is non-zero (checked on BLE TXB2 and TXB3).
 pub fn text_connections(g: &GeometryText) -> Vec<Feature> {
     g.connections
         .iter()
@@ -873,7 +873,7 @@ mod tests {
 
     /// Without a source HDF, SA/2D connection centerlines come from the text
     /// (`Connection Line=`), after the breaklines, as HEC-RAS 7.0.1 enforces
-    /// them (eBFE DMF2 and DMF3 text-only: 15 / 15 tables). With a source HDF
+    /// them (BLE TXB2 and TXB3 text-only: 15 / 15 tables). With a source HDF
     /// its `Geometry/Structures` rows are used instead.
     #[test]
     fn text_connections_are_enforced_without_an_hdf() {

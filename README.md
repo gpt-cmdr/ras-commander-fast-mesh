@@ -33,10 +33,13 @@ See the [RAS Commander Mesh Engine guide](https://rascommander.info/ras/native-e
 and [validation guide](https://rascommander.info/ras/user-guide/fast-mesh-validation/) for
 project-level qualification and approval.
 
-## Profiles and 0.1.0 status
+## Profiles and status
 
-Two profiles share one topology model and one HEC-RAS 7.x export backend:
+The equivalence profiles share one topology model and one HEC-RAS 7.x export backend:
 - `hec701-exact`: reproduces the cell-centric HEC-RAS 7.0.1 mesher and geometry HDF table numbering.
+- `hec702-exact` (new in 0.2.0; alias `legacy_702`): the same mesher, writing the HEC-RAS 7.0.2
+  geometry HDF envelope (root `File Version "HEC-RAS 7.0.2 October 2026"`). Use it for a
+  standalone `--out-hdf` mesh handed to a 7.0.2 preprocessing chain.
 - `ras2025-exact`: reproduces the conceptual/face-centric RAS2025 (build 0.1.0.5048) mesher, targeting **7.x output only** (RAS2025 is an algorithm reference, not an output target).
 
 Neither profile requires HEC-RAS, Python, GDAL, or RAS Commander to generate meshes. The
@@ -46,7 +49,7 @@ subcommand directly (feature `hdf5`), preserve the exported mesh by locking both
 `export --locked` (HDF `Attributes.Locked`) and `set-locked` (text `2D Locked=-1`; see
 [hdf-writer](docs/hdf-writer.md)).
 
-`rascmdr-7x` (unreleased; reads [mesh tags](docs/mesh-tags.md)) is not a HEC-equivalence
+`rascmdr-7x` (new in 0.2.0; reads [mesh tags](docs/mesh-tags.md)) is not a HEC-equivalence
 profile. It makes a RAS2025-type mesh for HEC-RAS 7.x, not an official equivalent, and its
 manifests always report `official_equivalent: false`.
 
@@ -55,7 +58,7 @@ Released **0.1.0** qualification baseline:
   generated-seed checks.
 - **Expanded HEC-RAS 7.0.1 corpus (34 areas, 11 to 1,511,766 cells):** 32 of 34 areas match
   all 15 native geometry HDF mesh tables byte for byte from stored seeds (`hec701-exact`),
-  including the 1,511,766-cell public FEMA eBFE area (`8.1 s` at 8 threads; 15/15 stored-seed
+  including the 1,511,766-cell public FEMA BLE area (`8.1 s` at 8 threads; 15/15 stored-seed
   on Windows and Linux, and 15/15 generated-seed with `--repair` on Windows). Two areas remain
   below 15/15 from stored seeds (one at 13/15 and one 1.05M-cell area at 11/15). All 32 areas
   under the 600k-cell cap mesh with `ras2025-exact`.
@@ -95,7 +98,7 @@ the correctly rounded result. On about 0.1-0.2% of typical arguments it differs,
   `official_equivalent: false` and gives the reason. The mesh can still be identical.
 
 On Windows, stored-seed runs match all 15 mesh tables for 32 of the 34 corpus areas. On native
-Linux, one of those areas (the 1,511,766-cell public eBFE area) has been checked, and it also
+Linux, one of those areas (the 1,511,766-cell public BLE area) has been checked, and it also
 matches all 15. The rest of the corpus has not been run on Linux, from stored or generated
 seeds. A last-bit difference usually changes nothing, but it can change which cells and faces
 form. Its effect on computed water surfaces has not been measured. Use Windows, on a
@@ -116,7 +119,7 @@ still vary per run).
 
 **4 threads is typically the best balance of performance and efficiency** on hosts with 4 or more
 cores (fewer on smaller hosts). This is typical rather than universal, based on the
-[2026-12-03 eBFE benchmark](docs/benchmarks/2026-12-03-ebfe-thread-scaling.md) measured on a quiet
+[2026-12-03 BLE benchmark](docs/benchmarks/2026-12-03-ble-thread-scaling.md) measured on a quiet
 8-core Windows host (`87k–1.51M` cells, 15/15 byte-identical):
 
 - **4 threads deliver 84%–98% of 8-thread speed** (`19.3×–33.0×` vs HEC-RAS 7.0.1 terrain-less

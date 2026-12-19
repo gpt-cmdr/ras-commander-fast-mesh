@@ -672,14 +672,14 @@ fn derive_area(
 }
 
 /// Why `hec701-exact` keeps `face_crossing` as a warning. HEC-RAS 7.0.1 has
-/// no face-crossing check: its own mesh of LWI Lower Red's stored seeds holds
+/// no face-crossing check: its own mesh of regional-watershed Lower Red's stored seeds holds
 /// faces that cross (1876703 crosses 1876425 and 1876734), and fast-mesh
 /// reproduces them. The profile's claim is HEC's construction, whose own
 /// checks are replayed, so it writes what HEC-RAS writes and reports the
 /// crossings. Other profiles keep them as errors.
 pub const HEC701_ACCEPTS_FACE_CROSSINGS: &str = concat!(
     "hec701-exact: HEC-RAS 7.0.1 performs no face-crossing check and writes meshes ",
-    "whose faces cross (LWI Lower Red); reported, not refused"
+    "whose faces cross (regional-watershed Lower Red); reported, not refused"
 );
 
 /// The layout hints a `legacy` mesh is written with. `hec702-exact` evaluates
@@ -2346,7 +2346,7 @@ mod tests {
     /// A 2D area (100 x 60 ft, 10 ft spacing) with a few stored seeds.
     pub(crate) const G: &str = "Geom Title=t\nProgram Version=6.30\nStorage Area=Box,50,30\nStorage Area Surface Line= 5 \n              0.              0.\n              0.             60.\n            100.             60.\n            100.              0.\n              0.              0.\nStorage Area Type= 0 \nStorage Area Is2D=-1\nStorage Area Point Generation Data=,,10,10\nStorage Area 2D Points= 4 \n             25.             15.             75.             15.\n             25.             45.             75.             45.\nStorage Area 2D PointsPerimeterTime=26Dec2019 14:42:44\nStorage Area Mannings=0.05\n2D Cell Volume Filter Tolerance=0.01\n2D Face Min Length Ratio=0.05\n\nStorage Area=Pond\nStorage Area Is2D=0\n";
 
-    /// DMF4 (Brazos BLE) stores three breaklines with no vertices; the reader
+    /// TXB4 (Brazos BLE) stores three breaklines with no vertices; the reader
     /// skips them as degenerate. Only those breakline skips are accepted, and
     /// only by `ras2025-exact` (see `source_features`).
     /// Only `hec702-exact` with an in-process `Ras.exe` mesh (x87 TIN
@@ -2733,7 +2733,7 @@ mod tests {
         assert!((geom::signed_area(&a.export.perimeter) - 6000.0).abs() < 1e-6);
     }
 
-    /// Imported seeds leave `Spacing dx` 0 (LWI Mermentau). The derivation
+    /// Imported seeds leave `Spacing dx` 0 (regional-watershed Mermentau). The derivation
     /// sizes its regions from the stored seeds' mean cell and records that.
     #[test]
     fn face_centric_sizes_regions_from_stored_seeds_without_spacing() {

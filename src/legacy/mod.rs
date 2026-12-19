@@ -2357,7 +2357,7 @@ fn generate_with_parts_inner(
 /// again, those later crossings make no face: the strip beyond them stays
 /// with the neighbouring cell whose perimeter face runs round it.
 ///
-/// Observed on LWI Mermentau (`ME_BACH_011_UG`, HEC-RAS 7.0.1): the edge
+/// Observed on regional-watershed Mermentau (`ME_BACH_011_UG`, HEC-RAS 7.0.1): the edge
 /// between cells 11105 and 11106 crosses a perimeter notch three times. HEC's
 /// face ends at the first crossing, cell 11105 is an ordinary 6-sided cell,
 /// and cell 11106's perimeter face runs round the strip. Clipping kept both

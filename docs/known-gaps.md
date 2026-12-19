@@ -49,7 +49,7 @@ By severity: correctness 2, parity 27, performance 3, limit 13, infra 28.
 | [L701-18](#l701-18) | Math.Pow emulation needs a Windows .NET runtime routine inside the midpoint band | parity | [#38](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/38) |
 | [L701-19](#l701-19) | Reference coverage: generated seeds on most HEC examples and several features have no 7.0.1 reference | parity | [#39](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/39) |
 | [L701-20](#l701-20) | HEC-RAS 7.0.1 plan-run acceptance of legacy_701 meshes covers two areas | parity | [#40](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/40) |
-| [L701-21](#l701-21) | LWI Lower Red: one facepoint on a parallel connection and line points at breakline junctions (11 / 15) | parity | [#129](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/129) |
+| [L701-21](#l701-21) | Regional-watershed Lower Red: one facepoint on a parallel connection and line points at breakline junctions (11 / 15) | parity | [#129](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/129) |
 | [L701-22](#l701-22) | LBSG_501: HEC-RAS 7.0.1's perimeter tables change from run to run at a three-breakline junction | parity | [#130](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/130) |
 | [FC-01](#fc-01) | raw_arc_bias_curve: 8 facepoints and 2 cells differ (exact tie at paver insertion 27) | parity | [#41](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/41) |
 | [FC-02](#fc-02) | Cartesian raw_c_40x25_rot0 (94.4%) and raw_cb_40_rot15_unset (97.9%): mirror-pair optimizer path | parity | [#42](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/42) |
@@ -241,7 +241,7 @@ Area: legacy_701 (HEC-RAS 7.0.1 mesher) · Severity: **infra** · Issue: [#30](h
 
 Area: legacy_701 (HEC-RAS 7.0.1 mesher) · Severity: **performance** · Issue: [#31](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/31)
 
-- **Description.** Each repair round remeshes the whole area. On eBFE Cummins2D 1 m the chain is RAS Mapper meshes for three rounds plus the final `Ras.exe` mesh from the written text, each with HEC's face replay.
+- **Description.** Each repair round remeshes the whole area. On BLE Cummins2D 1 m the chain is RAS Mapper meshes for three rounds plus the final `Ras.exe` mesh from the written text, each with HEC's face replay.
 - **Evidence.** benchmarks.md: `mesh --repair` from generated seeds 657 s (median of 3, 2.21 GB) against 82 s from stored seeds; 91 s for Cummins low detail; 582 s in a single run in corpus-results.md. The host was loaded (see INFRA-10).
 - **Ruled out.** –
 - **Suspected cause.** Whole-area remeshing per round; MaxFaces midpoints and seed removals are local changes.
@@ -307,7 +307,7 @@ Area: legacy_701 (HEC-RAS 7.0.1 mesher) · Severity: **limit** · Issue: [#35](h
 Area: legacy_701 (HEC-RAS 7.0.1 mesher) · Severity: **parity** · Issue: [#36](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/36)
 
 - **Description.** Without a readable source HDF (including the default build without `hdf5`), `mesh` enforces the text breaklines and the SA/2D connection centrelines from the text (`Connection Line=`). Lateral-structure centrelines are not enforced. HEC-RAS 7.x stores them only in the geometry HDF, and often derives them from the river stationing. A text-only `hec701-exact` run with a lateral structure ending in or touching the area reports `official_equivalent: false` with `text-only-structures-unrepresented` ([profiles.md](profiles.md)). Refinement regions are also HDF-only. They shape only generated seeds.
-- **Evidence.** SA/2D connections read from the text give 15 / 15 tables, against 13 / 15 and 1 / 15 before, on eBFE DMF3 (one connection) and DMF2 (four connections). The reference is HEC-RAS 7.0.1's terrain-less compile.
+- **Evidence.** SA/2D connections read from the text give 15 / 15 tables, against 13 / 15 and 1 / 15 before, on BLE TXB3 (one connection) and TXB2 (four connections). The reference is HEC-RAS 7.0.1's terrain-less compile.
 - **Ruled out.** –
 - **Suspected cause.** No lateral-weir centreline derivation from river stationing.
 - **Next step.** Derive lateral-weir centrelines from the river stationing and compare them against the HDF rows on the corpus (Muncie, BaldEagle).
@@ -335,7 +335,7 @@ Area: legacy_701 (HEC-RAS 7.0.1 mesher) · Severity: **parity** · Issue: [#38](
 - **Status.** Accepted limitation (2026-12-11). The difference is documented, and no change to the arithmetic is planned.
 - **Description.** HEC-RAS takes squares and square roots with .NET Framework's `Math.Pow`, which is not correctly rounded. For about 0.7% of calls the value lies too close to a rounding midpoint to be derived from the correctly rounded one, so fast-mesh asks the installed runtime: `ucrtbase_clr0400.dll` in process (x64) or `netpow32.exe` (x86; installed next to the engine by the Windows wheel, or `FAST_MESH_NETPOW32`). Without it (native Linux and other platforms, `FAST_MESH_NETPOW=off`, a missing helper) the correctly rounded value is used, the call is counted as unresolved, and the `mesh` manifest reports `official_equivalent: false` with the reason.
 - **Size of the difference.** Where the runtime and the correctly rounded value differ, they differ by exactly 1 ulp. For arguments with log-uniform magnitudes from 1e-4 to 1e8, that is 0.11% of calls for x86 and 0.19-0.20% for x64. Of the 234,703 distinct x86 arguments the 36 public fixtures produce, 300 differ (0.13%).
-- **Mesh tables, Windows and Linux.** On Windows, stored-seed runs match all 15 HEC-RAS 7.0.1 mesh tables for 32 of the 34 corpus areas. The other two are below 15 / 15 for separate reasons ([L701-01](#l701-01), [L701-21](#l701-21)). On native Linux, only the 1,511,766-cell public eBFE area has been checked; it matches all 15 tables from stored seeds.
+- **Mesh tables, Windows and Linux.** On Windows, stored-seed runs match all 15 HEC-RAS 7.0.1 mesh tables for 32 of the 34 corpus areas. The other two are below 15 / 15 for separate reasons ([L701-01](#l701-01), [L701-21](#l701-21)). On native Linux, only the 1,511,766-cell public BLE area has been checked; it matches all 15 tables from stored seeds.
 - **How much one bit can change a mesh.** The x64 runtime routine itself gives two slightly different sets of answers, depending on whether the processor supports FMA3. They differ by 1 ulp on 1,449 of the 1,146,260 distinct x64 arguments the fixtures produce (0.13%). The 36 fixtures were meshed with each set of answers (two host models and two seed modes, so 144 runs per set). This shows how sensitive a mesh is to differences of this size:
 
   | Result with the non-FMA3 answers | Runs |
@@ -360,7 +360,7 @@ Area: legacy_701 (HEC-RAS 7.0.1 mesher) · Severity: **parity** · Issue: [#39](
 - **Evidence.** corpus-results.md baseline: 15 of 26 generated-seed meshes valid without repair; g06 193 is the only area whose shipped 6.x seeds are reproduced (plus 3 extra). The five shipped 6.x areas are 15 / 15 only with `--hec-host ras-mapper`; under the default `Ras.exe` host they are 2 to 15 / 15.
 - **Ruled out.** –
 - **Suspected cause.** RAS Commander's containment gate (DEP-04) and missing RAS Mapper 7.0.1 regenerations.
-- **Next step.** Once DEP-04/DEP-14 land, regenerate the BaldEagle, Muncie and eBFE areas with `GeomMesh.generate` and add them as generated-seed references; add a real-project refinement-region case.
+- **Next step.** Once DEP-04/DEP-14 land, regenerate the BaldEagle, Muncie and BLE areas with `GeomMesh.generate` and add them as generated-seed references; add a real-project refinement-region case.
 - **Detail.** [corpus-results: per-area results](corpus-results.md#corpus-and-per-area-results-2026-11-21); [corpus-results: 6.x shipped areas](corpus-results.md#6x-shipped-areas).
 
 ### L701-20
@@ -378,16 +378,16 @@ Area: legacy_701 (HEC-RAS 7.0.1 mesher) · Severity: **parity** · Issue: [#40](
 
 ### L701-21
 
-**LWI Lower Red: one facepoint on a parallel connection and line points at breakline junctions (11 / 15)**
+**Regional-watershed Lower Red: one facepoint on a parallel connection and line points at breakline junctions (11 / 15)**
 
 Area: legacy_701 (HEC-RAS 7.0.1 mesher) · Severity: **parity** · Issue: [#129](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/129)
 
-- **Description.** LWI Lower Red (`Lower_Red.g05`, 1,047,615 cells, stored seeds, `hec701-exact`) is 11 / 15 against HEC-RAS 7.0.1. Every cell, face and facepoint index table and every cell centre is exact. (1) One facepoint (344306), and so the normals of its 4 faces: HEC's position is fast-mesh's projected onto the SA/2D connection centerline `ByBarbueT2_2.0RR` (to 1 ULP). That 2-point line runs parallel to breakline `ByBarbue_BL1.0(10)` 1.42e-5 ft away and starts 3e-5 ft from the facepoint; fast-mesh leaves the facepoint on the breakline (vertex 20 of its 47 faces). (2) `Faces Perimeter Values` at 9 facepoints where three or more breaklines meet.
+- **Description.** The regional-watershed area Lower Red (`Lower_Red.g05`, 1,047,615 cells, stored seeds, `hec701-exact`) is 11 / 15 against HEC-RAS 7.0.1. Every cell, face and facepoint index table and every cell centre is exact. (1) One facepoint (344306), and so the normals of its 4 faces: HEC's position is fast-mesh's projected onto the SA/2D connection centerline `ByBarbueT2_2.0RR` (to 1 ULP). That 2-point line runs parallel to breakline `ByBarbue_BL1.0(10)` 1.42e-5 ft away and starts 3e-5 ft from the facepoint; fast-mesh leaves the facepoint on the breakline (vertex 20 of its 47 faces). (2) `Faces Perimeter Values` at 9 facepoints where three or more breaklines meet.
 - **Evidence.** Three HEC-RAS 7.0.1 compiles of the same text through RAS Commander differ from each other in `Faces Perimeter Info` and `Values` (435,895, 435,890 and 435,895 rows on different faces; the PR #111 compile had 435,894), and agree on the other 13 tables, the facepoint included. Of the 9 junction sites, 3 are run-dependent in HEC and fast-mesh matches one run at each; at 6 all three HEC runs agree and fast-mesh puts the line points on a neighbouring face or takes another breakline's vertices. fast-mesh writes 435,897 rows.
 - **Ruled out.** The raw Voronoi position (all four circumcentres around facepoint 344306 are nearer the breakline, so nearest-segment magnetization gives fast-mesh's point); a crossing of the two lines (their intersection lies at t = 54.8 on the breakline).
 - **Suspected cause.** (1) A projection onto structure centerlines after breakline snapping. (2) In part HEC-RAS's own run-dependent order at multi-line junctions, in 64-bit `Ras.exe` (unlike L701-03's 32-bit case).
 - **Next step.** Qualify (1) on a synthetic project with a breakline and a parallel SA/2D connection 1e-5 ft apart, compiled by `Ras.exe` 7.0.1 through RAS Commander. For (2), compare the 6 stable sites with the LBSG_503 rule (L701-01); a byte-exact claim on Perimeter tables needs several HEC compiles as reference.
-- **Detail.** [corpus-expanded: LWI](corpus-expanded.md); [profiles: validation findings HEC-RAS 7.0.1 accepts](profiles.md#validation-findings-hec-ras-701-accepts).
+- **Detail.** [corpus-expanded: regional-watershed](corpus-expanded.md); [profiles: validation findings HEC-RAS 7.0.1 accepts](profiles.md#validation-findings-hec-ras-701-accepts).
 
 
 ### L701-22
@@ -654,11 +654,11 @@ Area: face_centric (RAS2025 mesher) · Severity: **parity** · Issue: [#57](http
 Area: face_centric (RAS2025 mesher) · Severity: **parity** · Issue: [#128](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/128)
 
 - **Description.** The RAS2025 derivation turns each breakline part into one conceptual arc, so a breakline that crosses itself gives an arc that crosses itself. With #135 alone the derivation stopped there with `ArcSelfIntersection`. Since #127, Fix Conceptual Mesh splits such arcs at their crossings and the derivation meshes. Whether RAS2025 splits them the same way is not checked.
-- **Evidence.** The imported-seed LWI area (307k cells, 12 self-crossing breaklines) on the v0.1.0 tree: the derivation meshes 933,069 cells with 0 validation errors (53 `center_outside_cell` warnings). `derivation.fix` reports 14 crossings split in 3 passes, and `derivation.discretization_repair` refines the arcs still in a crossing pair. Before #127: `ArcSelfIntersection { arc: 2145 }`.
+- **Evidence.** The imported-seed regional-watershed area (307k cells, 12 self-crossing breaklines) on the v0.1.0 tree: the derivation meshes 933,069 cells with 0 validation errors (53 `center_outside_cell` warnings). `derivation.fix` reports 14 crossings split in 3 passes, and `derivation.discretization_repair` refines the arcs still in a crossing pair. Before #127: `ArcSelfIntersection { arc: 2145 }`.
 - **Ruled out.** –
 - **Suspected cause.** Input data: HEC-RAS 7.0.1 enforces self-crossing breaklines (L701-03), RAS2025 arcs must be simple.
 - **Next step.** Draw a self-crossing line in a RAS2025 project, compare RAS2025's split with the derivation's, and record the split under `derivation.approximations`.
-- **Detail.** [corpus-expanded: LWI](corpus-expanded.md).
+- **Detail.** [corpus-expanded: regional-watershed](corpus-expanded.md).
 ## HDF export, `mesh` pipeline and acceptance tooling
 
 ### EXP-01
@@ -824,7 +824,7 @@ Area: Infrastructure and release · Severity: **infra** · Issue: [#71](https://
 
 Area: Infrastructure and release · Severity: **infra** · Issue: [#72](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/72)
 
-- **Description.** The manylinux_2_28 wheel is built with `maturin --zig` and smoke-tested in CI. The expanded corpus has not been run on Linux; only its 1,511,766-cell public eBFE area has been checked there (stored seeds, 15 / 15 tables). No acceptance run has been made on Linux, and the `Math.Pow` helper is Windows-only (L701-18).
+- **Description.** The manylinux_2_28 wheel is built with `maturin --zig` and smoke-tested in CI. The expanded corpus has not been run on Linux; only its 1,511,766-cell public BLE area has been checked there (stored seeds, 15 / 15 tables). No acceptance run has been made on Linux, and the `Math.Pow` helper is Windows-only (L701-18).
 - **Evidence.** integration.md, Open items before the API lands.
 - **Ruled out.** –
 - **Suspected cause.** HEC-RAS 7.0.1 acceptance needs Windows.
@@ -865,7 +865,7 @@ Area: Infrastructure and release · Severity: **infra** · Issue: [#74](https://
 
 Area: RAS Commander dependencies · Severity: **infra** · Issue: [#75](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/75)
 
-- **Description.** Open RAS Commander PR gpt-cmdr/ras-commander#809. Defines the `native_seed_removal_budget` rule that RAS Commander's eBFE runs used and that `mesh --repair` ports (identified-seed removal with a cumulative budget).
+- **Description.** Open RAS Commander PR gpt-cmdr/ras-commander#809. Defines the `native_seed_removal_budget` rule that RAS Commander's BLE runs used and that `mesh --repair` ports (identified-seed removal with a cumulative budget).
 - **Evidence.** mesh-repair.md cites it as one of the two open PRs its inventory covers.
 - **Ruled out.** –
 - **Suspected cause.** Awaiting review and merge in RAS Commander.

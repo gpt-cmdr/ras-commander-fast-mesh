@@ -729,7 +729,7 @@ mod tests {
     }
 
     /// Two lines crossing exactly at a vertex both carry (snapped digitizing
-    /// in eBFE breakline networks): no segment pair crosses properly, so
+    /// in BLE breakline networks): no segment pair crosses properly, so
     /// only the shared vertex can split them.
     #[test]
     fn crossing_at_a_shared_interior_vertex_is_split() {

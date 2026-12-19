@@ -978,7 +978,7 @@ fn feature_dataset<T>(
 }
 
 /// Exact root File Version values observed in the geometry corpus, the
-/// reference fixture provenance (6.2.0 and 6.3 Beta 2), the LWI expanded
+/// reference fixture provenance (6.2.0 and 6.3 Beta 2), the regional-watershed expanded
 /// corpus (6.3.1, 6.4.1, 6.5; see `docs/profiles.md`), and our writer.
 #[cfg(feature = "hdf5")]
 const QUALIFIED_SOURCE_FILE_VERSIONS: &[&str] = &[
@@ -1672,7 +1672,7 @@ mod tests {
         }
     }
 
-    /// HEC-RAS 6.6 (LWI WC.g04) stores refinement-region `Polygon Points`
+    /// HEC-RAS 6.6 (regional-watershed WC.g04) stores refinement-region `Polygon Points`
     /// three wide with `Column` = X, Y, Z: read as X, Y. Without that
     /// declaration a third column is refused.
     #[test]
@@ -1740,10 +1740,10 @@ mod tests {
     }
 
     /// The source layouts fast-mesh reads are the same in the HEC-RAS 6.3.1,
-    /// 6.4.1 and 6.5 files of the LWI corpus (see `docs/profiles.md`): those
+    /// 6.4.1 and 6.5 files of the regional-watershed corpus (see `docs/profiles.md`): those
     /// File Version strings qualify; others are still refused.
     #[test]
-    fn lwi_6x_file_versions_qualify_as_exact_sources() {
+    fn rw_6x_file_versions_qualify_as_exact_sources() {
         use crate::export::writer::{StandaloneOptions, write_standalone};
         use crate::export::{AreaExport, AreaSettings};
         use crate::topology::MeshTopology;
@@ -1840,7 +1840,7 @@ mod tests {
 
     /// HEC-RAS 7.0.1 writes a text breakline with no vertices (`BreakLine
     /// Polyline= 0`) as a zero-count `Polyline Info` row with a `[0, 0]` part
-    /// (DMF4's Road 162-164). The row is read, not skipped; an empty polygon is not.
+    /// (TXB4's Road 162-164). The row is read, not skipped; an empty polygon is not.
     #[test]
     fn zero_vertex_breakline_rows_are_read() {
         let p = std::env::temp_dir().join(format!("fm-reader-empty-{}.hdf", std::process::id()));

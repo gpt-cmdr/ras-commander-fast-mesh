@@ -1,9 +1,9 @@
 # Benchmarks: fast-mesh and HEC-RAS 7.0.1 meshing time
 
-> **eBFE thread-scaling & peak-memory benchmark (2026-12-03):**
-> [benchmarks/2026-12-03-ebfe-thread-scaling.md](benchmarks/2026-12-03-ebfe-thread-scaling.md)
+> **BLE thread-scaling & peak-memory benchmark (2026-12-03):**
+> [benchmarks/2026-12-03-ble-thread-scaling.md](benchmarks/2026-12-03-ble-thread-scaling.md)
 > measures published `ras-commander-fast-mesh 0.1.0` (`a46d6774`) across `1, 2, 4, 6, 8` threads
-> against HEC-RAS 7.0.1 terrain-less preprocessing on all five qualifying public Texas eBFE areas
+> against HEC-RAS 7.0.1 terrain-less preprocessing on all five qualifying public Texas BLE areas
 > (`291k–1.51M` cells) plus `BaldEagle g01` (`87k` cells) in a single quiet-host session (`n = 5`
 > interleaved medians, 15/15 byte-identical and cross-thread deterministic on all 30 pairs).
 > `fast-mesh 0.1.0` reaches **11.1×–21.9×** (1T), **19.3×–33.0×** (4T), and **22.5×–36.1×** (8T)
@@ -251,7 +251,7 @@ takes, before → after (median of 3):
   timers (`FAST_MESH_PROFILE=1`). `perf_ab_table.py` makes the table. The raw records are not
   kept in the repository.
 - **Inputs:** the corpus geometries in a local evidence folder (local disk) and
-  the eBFE Cummins2D 1 m geometry read in place from `H:` (network share), as in chain.py, with
+  the BLE Cummins2D 1 m geometry read in place from a network share, as in chain.py, with
   `--hdf standalone`.
 - **Host and load:** i7-11700K, 8 cores, 47.9 GB, Windows 11. The workstation was shared: the
   CPU was 26% to 100% busy before the runs (most runs 26–66%), with other agents' `cargo`,

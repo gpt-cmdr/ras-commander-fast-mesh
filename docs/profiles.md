@@ -77,7 +77,7 @@ fast-mesh enforces what `Ras.exe` enforces when it compiles the text:
   `Conn Protection Radius` map to the `Geometry/Structures` columns that
   HEC-RAS 7.0.1 writes. They affect only generated seeds.
 
-eBFE DMF2 (four connections) and DMF3 (one) give 15 / 15 tables from text
+BLE TXB2 (four connections) and TXB3 (one) give 15 / 15 tables from text
 alone against HEC-RAS 7.0.1's terrain-less compile. The area manifest records
 `enforced_lines.structure_source` (`geometry text`, `source HDF` or `none`).
 
@@ -111,8 +111,7 @@ flow areas. The reader qualifies only the exact file-version strings in
 `QUALIFIED_SOURCE_FILE_VERSIONS`, drawn from the geometry corpus, reference
 fixtures, and the writer.
 
-The LWI expanded corpus added `HEC-RAS 6.3.1 September 2022` (Bayou
-Bartholomew `BW.g01`), `HEC-RAS 6.4.1 June 2023` (Lower Red, Lower Calcasieu)
+The regional-watershed expanded corpus added `HEC-RAS 6.3.1 September 2022` (Bartholomew `BW.g01`), `HEC-RAS 6.4.1 June 2023` (Lower Red, Lower Calcasieu)
 and `HEC-RAS 6.5 February 2024` (Mermentau). In those files every structure
 the reader uses has the 7.0.1 layout: `Polyline`, `Polygon` and `Centerline`
 `Info` `[n, 4]` int32, `Parts` `[n, 2]` int32 and `Points` `[n, 2]` float64;
@@ -121,12 +120,12 @@ breakline `Attributes` with the same five fields; one per-area group per
 `Min Face Length Ratio` (6.3.1 also `Composite LC`), which the checks skip when
 absent, as for 6.2 to 6.6; structure `Attributes` have 90 or 91 of 7.0.1's 96
 fields, and the mesher reads only their names. Lower Calcasieu and the five
-Bayou Bartholomew areas mesh from their stored seeds 15 / 15 against HEC-RAS
+Bartholomew areas mesh from their stored seeds 15 / 15 against HEC-RAS
 7.0.1, the same from the as-delivered 6.x HDF as from the 7.0.1 recompile
 ([corpus-expanded.md](corpus-expanded.md)).
 
 HEC-RAS 6.6 can store a refinement region's `Polygon Points` three wide, with
-the dataset's `Column` attribute `X`, `Y`, `Z` (West Louisiana Coastal
+the dataset's `Column` attribute `X`, `Y`, `Z` (West Coastal
 `WC.g04`: Z is NaN for 154,860 of 154,987 points and 0 for the rest). No 7.0.1
 file in the corpus has the third column. The mesher is planar, so the reader
 takes X and Y and ignores Z; a three-wide `Points` dataset whose `Column`
@@ -205,7 +204,7 @@ a warning instead of refusing the mesh: it is counted under the manifest's
 
 | Code | Rule | Evidence |
 | --- | --- | --- |
-| `face_crossing` | HEC-RAS 7.0.1 has no face-crossing check and writes meshes whose faces cross. | LWI Lower Red (1,047,615 cells, stored seeds): HEC's own `Lower_Red.g05.hdf` has face 1876703 crossing faces 1876425 and 1876734; fast-mesh reproduces those faces ([corpus-expanded.md](corpus-expanded.md)). |
+| `face_crossing` | HEC-RAS 7.0.1 has no face-crossing check and writes meshes whose faces cross. | Regional-watershed Lower Red (1,047,615 cells, stored seeds): HEC's own `Lower_Red.g05.hdf` has face 1876703 crossing faces 1876425 and 1876734; fast-mesh reproduces those faces ([corpus-expanded.md](corpus-expanded.md)). |
 
 A RAS2025 run reports false for fast-mesh conceptual controls and if the
 actual arc, region, or recipe path uses a fast-mesh fallback. The standalone

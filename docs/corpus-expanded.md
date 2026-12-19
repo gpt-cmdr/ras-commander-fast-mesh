@@ -1,7 +1,7 @@
 # Expanded validation corpus (2026-11-25)
 
 This page checks the v0.1.0-rc.1 executable against 26 2D areas in 22 geometries. It covers every
-2D area of the HEC-RAS 7.0 BaldEagleCrkMulti2D example project, seven organized eBFE/BLE models
+2D area of the HEC-RAS 7.0 BaldEagleCrkMulti2D example project, seven organized BLE models
 (122k to 504k cells), and the earlier HEC examples and Cummins 1.5M. Each area gets four checks:
 stored seeds, generated seeds, one thread against the default thread count, and `ras2025-exact`
 on a derived conceptual mesh sized to HEC's cell count. Timing is on a separate page:
@@ -22,7 +22,7 @@ on a derived conceptual mesh sized to HEC's cell count. Timing is on a separate 
     the inherited preprocessing worker pool (`native_worker_threads=None`). The 2026-11-21 compile
     ran on a host at 95–100% CPU and took 155 s; today's took 44 s. The cause is open. Until it
     is found, LBSG_501's perimeter tables are not a stable reference.
-  - **DMF4, refused (exit 2).** Three of its breaklines (Road 162–164) have no vertices
+  - **TXB4, refused (exit 2).** Three of its breaklines (Road 162–164) have no vertices
     (`BreakLine Polyline= 0`). HEC-RAS 7.0.1 compiles the geometry and writes them as empty
     polylines. `--profile hec701-exact` refuses the source HDF ("fewer than 2 distinct feature
     vertices"), and also refuses the text alone. Without `--profile`, fast-mesh meshes it with
@@ -30,15 +30,14 @@ on a derived conceptual mesh sized to HEC's cell count. Timing is on a separate 
     and one more face, and its `Faces Perimeter Values` has 418,177 rows to fast-mesh's 420,848.
     **These are two defects to fix.** The exact profile should accept an empty breakline as HEC
     does, and the mesh should then match. See [Failures](#failures-and-items-to-investigate).
-- **LWI (Louisiana Watershed Initiative), added later the same day:** 8 areas in 4 geometries have a
-  HEC-RAS 7.0.1 reference. 6 of the 8 are 15 / 15 with stored seeds, including all five Bayou
-  Bartholomew areas and Lower Calcasieu. Two are refused, and both are new defects:
+- **RW (regional watershed), added later the same day:** 8 areas in 4 geometries have a
+  HEC-RAS 7.0.1 reference. 6 of the 8 are 15 / 15 with stored seeds, including all five Bartholomew areas and Lower Calcasieu. Two are refused, and both are new defects:
   - Mermentau (307k cells) fails with `CellAreaTotal`.
   - Lower Red (1.05M cells) fails with `face_crossing` x2. HEC-RAS 7.0.1 meshes it, and fast-mesh
     reproduces HEC's topology when validation is overridden.
 
   Two Region 6 models have no reference: HEC-RAS 7.0.1 cannot mesh their stored seeds. See
-  [LWI models](#lwi-louisiana-watershed-initiative-models).
+  [regional-watershed models](#rw-regional-watershed-models).
 
   **Follow-up fixes** (#132, #133, #134, #135): Mermentau is 15 / 15; Lower Red is accepted
   and 11 / 15, where three HEC-RAS 7.0.1 compiles of the same text differ among themselves; the
@@ -46,19 +45,19 @@ on a derived conceptual mesh sized to HEC's cell count. Timing is on a separate 
   [Follow-up fixes](#follow-up-fixes).
 - **Text-only input misses internal SA/2D connections.** The validation runs above use the
   HEC-written HDF as `--source-hdf`. The trusted benchmark runs fast-mesh on the text alone and
-  checks the output against `Ras.exe`'s text-only compile. For DMF3 (1 internal connection with
-  bridge data) and DMF2 (4) the result is 13 / 15 and 1 / 15. fast-mesh reads structure
+  checks the output against `Ras.exe`'s text-only compile. For TXB3 (1 internal connection with
+  bridge data) and TXB2 (4) the result is 13 / 15 and 1 / 15. fast-mesh reads structure
   centerlines only from a source HDF, while HEC-RAS enforces them from the text. The run is
   still labelled `Official equivalent: HEC-RAS 7.0.1` (`equivalence_input_scope:
   geometry-text-only`), although the structure is in the supplied text. See
-  [benchmarks/2026-11-25-trusted.md](benchmarks/2026-11-25-trusted.md#dmf2-and-dmf3-the-products-differ).
+  [benchmarks/2026-11-25-trusted.md](benchmarks/2026-11-25-trusted.md#txb2-and-txb3-the-products-differ).
 - **Generated seeds: no regression.** 4 areas reproduce HEC's stored mesh: BaldEagle g06 `194`,
   g10, Davis `area2` and Cummins 1.5M. Cummins' text was saved by HEC-RAS 7.00. 20 areas differ
   as expected, because their stored seeds were saved by HEC-RAS 5.03–6.70 and not by RAS Mapper
   7.0.1. No area had equal seeds with a different mesh. 12 areas needed `--repair`. Two
   areas were refused:
-  - DMF4, for the input reason above.
-  - DMF3, even with `--repair`: `face_crossing` x16, `non_positive_area` x4, `too_many_sides` x1.
+  - TXB4, for the input reason above.
+  - TXB3, even with `--repair`: `face_crossing` x16, `non_positive_area` x4, `too_many_sides` x1.
     Its stored seeds are from HEC-RAS 6.10, so this is a generated-seed coverage gap, not a
     regression.
 - **One thread equals the default thread count everywhere it ran.** That is 25 stored-seed, 24
@@ -75,8 +74,8 @@ on a derived conceptual mesh sized to HEC's cell count. Timing is on a separate 
     7 areas.
   - **`source-hdf-skipped`:** every run also reports it, even though `--source-hdf` was given.
     Check whether that is intended with explicit `--conceptual` input.
-  - **Derivation failures:** deriving the conceptual mesh failed on all 7 eBFE/BLE models, before
-    any resizing. Six failed with `ArcIntersection` and DMF2 with `DiscretizationCrossing`. The
+  - **Derivation failures:** deriving the conceptual mesh failed on all 7 BLE models, before
+    any resizing. Six failed with `ArcIntersection` and TXB2 with `DiscretizationCrossing`. The
     dense BLE breakline networks produce crossing arcs that the derivation does not repair
     (`fix_conceptual: false`). This is a gap in the RAS2025 derived path for production-size models.
 
@@ -90,7 +89,7 @@ on a derived conceptual mesh sized to HEC's cell count. Timing is on a separate 
 - every 2D area with its real cell count and mean cell area;
 - why the model was chosen, and its provenance.
 
-It also lists the excluded models and the LWI slot. No model data is in the repository.
+It also lists the excluded models and the regional-watershed slot. No model data is in the repository.
 
 - **BaldEagleCrkMulti2D:** extracted with `RasExamples.extract_project` from
   `Example_Projects_7_0.zip`. All ten geometries with 2D areas are included (g01, g02, g03,
@@ -99,34 +98,34 @@ It also lists the excluded models and the LWI slot. No model data is in the repo
   [`hec701_compile.py`](../the corpus harness). That script calls
   `GeomPreprocessor.run_geometry_preprocessor`. RAS Commander launches `Ras.exe`; no script here
   does. The compile left every geometry text unchanged (`geometry_unchanged_by_compile`).
-- **eBFE/BLE models:** from a local evidence folder. They were copied to local disk
+- **BLE models:** from a local evidence folder. They were copied to local disk
   and compiled terrain-less (text, plans, flows and project only), so `Ras.exe` meshed the
   stored text seeds.
 
   | Case | HUC8 | Real cells | Authored in | Why |
   |---|---|---|---|---|
-  | LBSG_503 g04 | 12070205 | 122,457 | 6.30 | smallest organized eBFE 2D area available |
+  | LBSG_503 g04 | 12070205 | 122,457 | 6.30 | smallest organized BLE 2D area available |
   | LBSG_501 g01 | 12070205 | 217,472 | 6.30 | 100k–300k range |
   | LBSG_505 g06 | 12070205 | 291,423 | 6.30 | 300k range |
   | LBSG_504 g05 | 12070205 | 403,801 | 6.10 | trusted-benchmark San Gabriel case |
-  | DMF3 g01 | 12050004 | 440,086 | 6.10 | new; second new benchmark model (replaces DMF4) |
-  | DMF2 g01 | 12050004 | 460,815 | 6.31 | new; different HUC and authoring; 460 road breaklines; benchmark model |
-  | DMF4 g01 | 12050004 | 504,323 | 6.10 | new; top of the range; 1,616 breaklines, 3 empty |
+  | TXB3 g01 | 12050004 | 440,086 | 6.10 | new; second new benchmark model (replaces TXB4) |
+  | TXB2 g01 | 12050004 | 460,815 | 6.31 | new; different HUC and authoring; 460 road breaklines; benchmark model |
+  | TXB4 g01 | 12050004 | 504,323 | 6.10 | new; top of the range; 1,616 breaklines, 3 empty |
 
-  No organized eBFE area between 10k and 100k cells exists on the share; the BaldEagle
-  geometries (974 to 87,039 cells) cover that range. DMF1 (981k) is above the requested range.
+  No organized BLE area between 10k and 100k cells exists on the share; the BaldEagle
+  geometries (974 to 87,039 cells) cover that range. TXB1 (981k) is above the requested range.
   The San Gabriel cases also record the 2026-11-21 HEC-RAS compile as a second reference
   (`alt_source_hdf`).
 - **Existing corpus:** Muncie g02, Chippewa g01, Davis g02 (2 areas), Weise g08 (SI) and Cummins
   1.5M, read in place from the 2026-11-21 corpus.
-- **Excluded:** two private production projects, Cummins as an eBFE
+- **Excluded:** two private production projects, Cummins as a BLE
   pick (already covered), and AL03150201 (raw download, not organized).
 
-### Adding LWI models
+### Adding regional-watershed models
 
-Six Louisiana Watershed Initiative geometries are in the `lwi` slot; see
-[LWI models](#lwi-louisiana-watershed-initiative-models). To add another, append an entry to `LWI_CASES` in
-[`build_expanded_manifest.py`](../the corpus harness) with `family: "lwi"`,
+Six regional watershed geometries are in the `rw` slot; see
+[regional-watershed models](#rw-regional-watershed-models). To add another, append an entry to `RW_CASES` in
+[`build_expanded_manifest.py`](../the corpus harness) with `family: "rw"`,
 `label`, `geometry`, `source_hdf`, `provenance` and `why`, then rerun the script. Alternatively,
 write the same records (with `areas` and `units_flag`, as the script produces them) to a JSON
 list and pass `validate_expanded.py run ... --cases-extra <file>`. If the geometry HDF was not
@@ -203,15 +202,15 @@ Binary: `ras-commander-fast-mesh 0.1.0-rc.1 (36e8134e2a5ead3e2637bedb5569fbcf1bc
 | sg501_g01 | 1207020501 | 217,472 | 13/15 (2026-11-21 HEC compile: 15/15; the two HEC compiles agree 13/15) | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.30, not RAS Mapper 7.0.1; tables 0/15; seeds 187677/217472; --repair | yes / yes / - | derive failed (exit 2) | - | - |
 | sg505_g06 | 1207020505 | 291,423 | 15/15 (2026-11-21 HEC compile: 15/15; the two HEC compiles agree 15/15) | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.30, not RAS Mapper 7.0.1; tables 0/15; seeds 235674/291423; --repair | yes / yes / - | derive failed (exit 2) | - | - |
 | sg504_g05 | 1207020504 | 403,801 | 15/15 (2026-11-21 HEC compile: 15/15; the two HEC compiles agree 15/15) | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.10, not RAS Mapper 7.0.1; tables 0/15; seeds 351077/403801; --repair | yes / yes / - | derive failed (exit 2) | - | - |
-| dmf2_g01 | DMF2_Mesh | 460,815 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1; tables 0/15; seeds 461405/460815; --repair | yes / yes / - | derive failed (exit 2) | - | - |
-| dmf4_g01 | DMF4_Mesh | 504,323 | exit 2 |  | refused; tables -; seeds None/None; --repair | n/a / - / - | derive failed (exit 2) | - | - |
+| txb2_g01 | TXB2_Mesh | 460,815 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1; tables 0/15; seeds 461405/460815; --repair | yes / yes / - | derive failed (exit 2) | - | - |
+| txb4_g01 | TXB4_Mesh | 504,323 | exit 2 |  | refused; tables -; seeds None/None; --repair | n/a / - / - | derive failed (exit 2) | - | - |
 | hec_muncie_g02 | 2D Interior Area | 5,391 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 5.04, not RAS Mapper 7.0.1; tables 0/15; seeds 5352/5391 | yes / yes / yes | 5,429 (1.007) | not OE: source-hdf-skipped, derived-7x-conceptual-input | 1.0 / 0.9502 (2 lines) |
 | hec_chip_g01 | Perimeter 1 | 354 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.40, not RAS Mapper 7.0.1; tables 0/15; seeds 33/354 | yes / yes / yes | 356 (1.006) | not OE: source-hdf-skipped, derived-7x-conceptual-input | no breaklines |
 | hec_davis_g02 | area2 | 2,705 | 15/15 | OE: HEC-RAS 7.0.1 | reproduces stored; tables 15/15; seeds 2705/2705 | yes / yes / yes | 2,749 (1.016) | not OE: source-hdf-skipped, derived-7x-conceptual-input | no breaklines |
 | hec_davis_g02 | DS Channel | 11 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.70, not RAS Mapper 7.0.1; tables 1/15; seeds 9/11 | yes / yes / yes | 20 (1.818) | not OE: source-hdf-skipped, derived-7x-conceptual-input | no breaklines |
 | hec_weise_g08 | 2DArea | 2,702 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1; tables 1/15; seeds 2700/2702 | yes / yes / yes | 2,720 (1.007) | not OE: source-hdf-skipped, derived-7x-conceptual-input | no breaklines |
 | cummins1m_text | Cummins2D | 1,511,766 | 15/15 | OE: HEC-RAS 7.0.1 | reproduces stored; tables 15/15; seeds 1511766/1511766; --repair | yes / yes / - | skipped | real cells 1511766 > 600000 | - |
-| dmf3_g01 | DMF_3 | 440,086 | 15/15 | OE: HEC-RAS 7.0.1 | refused; tables -; seeds None/None; --repair | yes / - / - | derive failed (exit 2) | - | - |
+| txb3_g01 | TXB_3 | 440,086 | 15/15 | OE: HEC-RAS 7.0.1 | refused; tables -; seeds None/None; --repair | yes / - / - | derive failed (exit 2) | - | - |
 
 ## Failures and items to investigate
 
@@ -251,60 +250,60 @@ Binary: `ras-commander-fast-mesh 0.1.0-rc.1 (36e8134e2a5ead3e2637bedb5569fbcf1bc
   <local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area 1207020504 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>
   ```
 
-- **dmf2_g01 / DMF2_Mesh**: ras2025-exact: deriving the conceptual mesh from the 7.x geometry failed. Detail: `error: area "DMF2_Mesh" meshing: DiscretizationCrossing { arc_a: 472, arc_b: 762 }`
+- **txb2_g01 / TXB2_Mesh**: ras2025-exact: deriving the conceptual mesh from the 7.x geometry failed. Detail: `error: area "TXB2_Mesh" meshing: DiscretizationCrossing { arc_a: 472, arc_b: 762 }`
 
   ```text
-  <local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area DMF2_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>
+  <local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area TXB2_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>
   ```
 
-- **dmf4_g01 / DMF4_Mesh**: stored-seed tables or label. Detail: `error: usage: --profile hec701-exact requires complete source geometry HDF features; skipped Geometry/2D Flow Area Break Lines/Polyline Points row 1204 (Road 162): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1205 (Road 163): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1206 (Road 164): fewer than 2 d`
+- **txb4_g01 / TXB4_Mesh**: stored-seed tables or label. Detail: `error: usage: --profile hec701-exact requires complete source geometry HDF features; skipped Geometry/2D Flow Area Break Lines/Polyline Points row 1204 (Road 162): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1205 (Road 163): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1206 (Road 164): fewer than 2 d`
 
   ```text
-  <local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF4_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored
+  <local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area TXB4_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds stored
   ```
 
-- **dmf4_g01 / DMF4_Mesh**: generated seeds: refused. Detail: `error: usage: --profile hec701-exact requires complete source geometry HDF features; skipped Geometry/2D Flow Area Break Lines/Polyline Points row 1204 (Road 162): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1205 (Road 163): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1206 (Road 164): fewer than 2 d`
+- **txb4_g01 / TXB4_Mesh**: generated seeds: refused. Detail: `error: usage: --profile hec701-exact requires complete source geometry HDF features; skipped Geometry/2D Flow Area Break Lines/Polyline Points row 1204 (Road 162): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1205 (Road 163): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1206 (Road 164): fewer than 2 d`
 
   ```text
-  <local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF4_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair
+  <local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area TXB4_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair
   ```
 
-- **dmf4_g01 / DMF4_Mesh**: ras2025-exact: deriving the conceptual mesh from the 7.x geometry failed. Detail: `error: usage: --profile ras2025-exact requires complete source geometry HDF features; skipped Geometry/2D Flow Area Break Lines/Polyline Points row 1204 (Road 162): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1205 (Road 163): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1206 (Road 164): fewer than 2 `
+- **txb4_g01 / TXB4_Mesh**: ras2025-exact: deriving the conceptual mesh from the 7.x geometry failed. Detail: `error: usage: --profile ras2025-exact requires complete source geometry HDF features; skipped Geometry/2D Flow Area Break Lines/Polyline Points row 1204 (Road 162): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1205 (Road 163): fewer than 2 distinct feature vertices; Geometry/2D Flow Area Break Lines/Polyline Points row 1206 (Road 164): fewer than 2 `
 
   ```text
-  <local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area DMF4_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>
+  <local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area TXB4_Mesh --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>
   ```
 
-- **dmf3_g01 / DMF_3**: generated seeds: refused. Detail: `error: validation failed, nothing written (pass --force to write anyway): "DMF_3": face_crossing x16, non_positive_area x4, too_many_sides x1`
+- **txb3_g01 / TXB_3**: generated seeds: refused. Detail: `error: validation failed, nothing written (pass --force to write anyway): "TXB_3": face_crossing x16, non_positive_area x4, too_many_sides x1`
 
   ```text
-  <local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area DMF_3 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair
+  <local evidence folder> mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area TXB_3 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder> --seeds generated --repair
   ```
 
-- **dmf3_g01 / DMF_3**: ras2025-exact: deriving the conceptual mesh from the 7.x geometry failed. Detail: `error: area "DMF_3" meshing: derived conceptual mesh: ArcIntersection { arc_a: 428, arc_b: 975 }`
+- **txb3_g01 / TXB_3**: ras2025-exact: deriving the conceptual mesh from the 7.x geometry failed. Detail: `error: area "TXB_3" meshing: derived conceptual mesh: ArcIntersection { arc_a: 428, arc_b: 975 }`
 
   ```text
-  <local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area DMF_3 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>
+  <local evidence folder> mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area TXB_3 --hdf replace --us --out-geom <local evidence folder> --out-hdf <local evidence folder> --manifest <local evidence folder>
   ```
 
-## LWI (Louisiana Watershed Initiative) models
+## RW (regional watershed) models
 
 Added 2026-11-25 with the same binary, helper and harness as above
-(`validate_expanded.py run ... --labels <lwi labels>`). Raw results:
-[`corpus-expanded-lwi-2026-11-25.json`](corpus-expanded-lwi-2026-11-25.json). Wall times are in
+(`validate_expanded.py run ... --labels <rw labels>`). Raw results:
+[`corpus-expanded-rw-2026-11-25.json`](corpus-expanded-rw-2026-11-25.json). Wall times are in
 the JSON. The host was running other builds, so they are not benchmarks.
 
 ### Selection and inputs
 
-All models are consultant transmittals on the read-only LWI-archive USB (`L:\USB_Archive`).
+All models are consultant transmittals on a read-only archive drive.
 Every transmittal geometry HDF in the archive was written by HEC-RAS 6.3.1 to 6.6; none is 7.x.
 
 - **Copying:** one model at a time, only the inputs needed to compile one geometry were copied:
   the project file, the geometry text and HDF, and the plan and flow text, to
   a local evidence folder. DSS, results, restart, terrain and 1D binary files were not copied.
-- **Packaged text files:** some archive folders keep their text files in a `<folder>.lwi.zip`
+- **Packaged text files:** some archive folders keep their text files in a `<folder>.rw.zip`
   package beside the loose HDFs (see `_PACKAGED.txt` there). Lower Calcasieu's text came from
-  `LC_FinalSubmittal.lwi.zip`. For Mermentau, the `ME_A14E` folder has only HDFs loose, so the
+  `LC_FinalSubmittal.rw.zip`. For Mermentau, the `ME_A14E` folder has only HDFs loose, so the
   sibling `ME_BACH_011_UG` copy of the same geometry was used.
 - **Compile:** each copy was compiled terrain-less with HEC-RAS 7.0.1 through
   [`hec701_compile.py`](../the corpus harness), which calls
@@ -312,27 +311,27 @@ Every transmittal geometry HDF in the archive was written by HEC-RAS 6.3.1 to 6.
   does. The terms of use were already accepted before and after the compile.
 - **Compile status:** every compile reports `success: false` with "Cannot recompute 2D property
   tables - No terrain is associated with this geometry". That is expected for a terrain-less copy,
-  and the eBFE compiles above report the same. The mesh tables are written, and the real cell count
+  and the BLE compiles above report the same. The mesh tables are written, and the real cell count
   of every compiled area equals the transmittal HDF's. The compile left every geometry text unchanged.
-- **Manifest:** [`expanded_cases.json`](../the corpus harness) `lwi.cases`
+- **Manifest:** [`expanded_cases.json`](../the corpus harness) `rw.cases`
   records, per geometry, the archive path, region and consultant, and why it was chosen. It also
   records the SHA-256 of the geometry text, the 7.0.1 HDF and the transmittal HDF, plus the
   transmittal's `File Version` and cell counts. The table below gives the first 8 hex digits.
 
 | Label | Region, consultant | Model (archive folder) | Transmittal HDF | 2D areas, real cells | Why | SHA-256 text / 7.0.1 HDF / transmittal HDF |
 |---|---|---|---|---|---|---|
-| lwi_r1_lr_g05 | 1, AtkinsRealis | Lower Red `Lower_Red.g05` (`Region 1\Lower_Red\...\RAS_6.4.1\CALIBRATED\Lower_Red`) | 6.4.1 | Lower_Red 1,047,615 | largest single LWI 2D area found; 12,212 breaklines; the >1M case | b7de7e1b / b4b3ff96 / 42bae70b |
-| lwi_r2_bw_g01 | 2, Freese and Nichols | Bayou Bartholomew A14E `BW.g01` (`Region 2\Bayou Bartholomew\...\RAS 631 - A14E`) | 6.3.1 | ByBarthN 149,001; ByBarthS 172,329; ByBarthN_3 1,576; ByBarthN_2 1,221; ByBarthS_2 632 | five areas in one geometry, coupled to 1D reaches; the small end | 24f0b090 / ea486411 / 179dabfa |
-| lwi_r4_lc_g01 | 4, Fenstermaker | Lower Calcasieu historical `LC_LowerCalcasieu.g01` (`Region 4\LC_FinalSubmittal\RAS_Historical`) | 6.4.1 | LCalcRi 132,178 | small single pure-2D area; 1,425 breaklines | 40d2967c / ae9821e4 / 4aa81196 |
-| lwi_r5_me_g01 | 5, HDR | Mermentau design storm `Mermentau_DS.g01` (`Region 5\...\DesignStorm\ME_BACH_011_UG`) | 6.5 | Mermenta 307,151 | 300k range; 2,184 breaklines; mixed 1D/2D | a9b104c1 / 01384af4 / fb42e6ea |
-| lwi_r6_wc_g04 | 6, Michael Baker | West Louisiana Coastal `WC.g04` (`Region 6\WCLC_Design_Storm_20250628\WC_RAS`) | 6.6 | WC 458,630 (transmittal) | newest transmittal (6.6); large coastal mesh | fde8eb6f / a83fef77 / 97389316 |
-| lwi_r6_ec_g03 | 6, Michael Baker | East Louisiana Coastal `EC_ELouisianaCoastal.g03` (`Region 6\ELC_Design_Storm_20250628\Model\EC_RAS`) | 6.5 | EC_0101 52,900 (transmittal) | small Region 6 replacement for WC | f1f9780f / a31b9d2a / 92a70375 |
+| rw_r1_lr_g05 | 1, AtkinsRealis | Lower Red `Lower_Red.g05` (`Region 1\Lower_Red\...\RAS_6.4.1\CALIBRATED\Lower_Red`) | 6.4.1 | Lower_Red 1,047,615 | largest single regional-watershed 2D area found; 12,212 breaklines; the >1M case | b7de7e1b / b4b3ff96 / 42bae70b |
+| rw_r2_bw_g01 | 2, Freese and Nichols | Bartholomew A14E `BW.g01` (`Region 2\Bartholomew\...\RAS 631 - A14E`) | 6.3.1 | ByBarthN 149,001; ByBarthS 172,329; ByBarthN_3 1,576; ByBarthN_2 1,221; ByBarthS_2 632 | five areas in one geometry, coupled to 1D reaches; the small end | 24f0b090 / ea486411 / 179dabfa |
+| rw_r4_lc_g01 | 4, Fenstermaker | Lower Calcasieu historical `LC_LowerCalcasieu.g01` (`Region 4\LC_FinalSubmittal\RAS_Historical`) | 6.4.1 | LCalcRi 132,178 | small single pure-2D area; 1,425 breaklines | 40d2967c / ae9821e4 / 4aa81196 |
+| rw_r5_me_g01 | 5, HDR | Mermentau design storm `Mermentau_DS.g01` (`Region 5\...\DesignStorm\ME_BACH_011_UG`) | 6.5 | Mermenta 307,151 | 300k range; 2,184 breaklines; mixed 1D/2D | a9b104c1 / 01384af4 / fb42e6ea |
+| rw_r6_wc_g04 | 6, Michael Baker | West Coastal `WC.g04` (`Region 6\WCLC_Design_Storm_20250628\WC_RAS`) | 6.6 | WC 458,630 (transmittal) | newest transmittal (6.6); large coastal mesh | fde8eb6f / a83fef77 / 97389316 |
+| rw_r6_ec_g03 | 6, Michael Baker | East Coastal `EC_ECoastal.g03` (`Region 6\ELC_Design_Storm_20250628\Model\EC_RAS`) | 6.5 | EC_0101 52,900 (transmittal) | small Region 6 replacement for WC | f1f9780f / a31b9d2a / 92a70375 |
 
 **Not selected:**
 
-- Bayou Pierre g01: two areas of 511k and 733k, both under 1M.
-- Regions 3 (WSP) and 7 (Dewberry), for example Bayou Macon at 102k and Tickfaw TI2D at 287k.
-- Lower Grand: same consultant and HEC-RAS version as West Louisiana Coastal.
+- Pierre g01: two areas of 511k and 733k, both under 1M.
+- Regions 3 (WSP) and 7 (Dewberry), for example Macon at 102k and TI2D at 287k.
+- Lower Grand: same consultant and HEC-RAS version as West Coastal.
 
 These are listed in `excluded`. Private production projects are not in this corpus.
 
@@ -340,27 +339,27 @@ These are listed in `excluded`. Private production projects are not in this corp
 
 | Case | Area | Real cells | Stored seeds: tables | Stored label | Generated seeds | Threads 1 = default (stored / generated / ras2025) | ras2025 cells (ratio to HEC) | ras2025 label | Breakline coverage ras2025 / HEC 7.0.1 |
 |---|---|---|---|---|---|---|---|---|---|
-| lwi_r4_lc_g01 | LCalcRi | 132,178 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.41, not RAS Mapper 7.0.1; tables 0/15; seeds 110946/132178; --repair | yes / yes / - | derive failed (exit 2) | - | - |
-| lwi_r2_bw_g01 | ByBarthN | 149,001 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1; tables 4/15; seeds 149001/149001 | yes / yes / yes | 149,801 (1.005) | not OE: source-hdf-skipped, derived-7x-conceptual-input, ras2025-face-straightening | 0.6212 / 0.6083 (184 lines) |
-| lwi_r2_bw_g01 | ByBarthN_2 | 1,221 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1; tables 13/15; seeds 1221/1221 | yes / yes / - | exit 2 | - | - |
-| lwi_r2_bw_g01 | ByBarthN_3 | 1,576 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1; tables 13/15; seeds 1576/1576 | yes / yes / yes | 1,600 (1.015) | not OE: source-hdf-skipped, derived-7x-conceptual-input | 0.3469 / 0.3404 (18 lines) |
-| lwi_r2_bw_g01 | ByBarthS | 172,329 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1; tables 1/15; seeds 172329/172329 | yes / yes / - | derive failed (exit 2) | - | - |
-| lwi_r2_bw_g01 | ByBarthS_2 | 632 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1; tables 13/15; seeds 632/632 | yes / yes / yes | 648 (1.025) | not OE: source-hdf-skipped, derived-7x-conceptual-input | 0.1847 / 0.0958 (6 lines) |
-| lwi_r5_me_g01 | Mermenta | 307,151 | exit 2 |  | refused; tables -; seeds None/None; --repair | n/a / - / - | derive failed (exit 2) | - | - |
-| lwi_r1_lr_g05 | Lower_Red | 1,047,615 | exit 2 |  | expected: stored seeds saved by HEC-RAS 6.41, not RAS Mapper 7.0.1; tables 0/15; seeds 4195062/1047615; --repair | n/a / yes / - | skipped | real cells 1047615 > 600000 | - |
-| lwi_r6_wc_g04 | WC | 458,630 (transmittal) | blocked: no 7.0.1 reference | - | - | - | - | - | - |
-| lwi_r6_ec_g03 | EC_0101 | 52,900 (transmittal) | blocked: no 7.0.1 reference | - | - | - | - | - | - |
+| rw_r4_lc_g01 | LCalcRi | 132,178 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.41, not RAS Mapper 7.0.1; tables 0/15; seeds 110946/132178; --repair | yes / yes / - | derive failed (exit 2) | - | - |
+| rw_r2_bw_g01 | ByBarthN | 149,001 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1; tables 4/15; seeds 149001/149001 | yes / yes / yes | 149,801 (1.005) | not OE: source-hdf-skipped, derived-7x-conceptual-input, ras2025-face-straightening | 0.6212 / 0.6083 (184 lines) |
+| rw_r2_bw_g01 | ByBarthN_2 | 1,221 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1; tables 13/15; seeds 1221/1221 | yes / yes / - | exit 2 | - | - |
+| rw_r2_bw_g01 | ByBarthN_3 | 1,576 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1; tables 13/15; seeds 1576/1576 | yes / yes / yes | 1,600 (1.015) | not OE: source-hdf-skipped, derived-7x-conceptual-input | 0.3469 / 0.3404 (18 lines) |
+| rw_r2_bw_g01 | ByBarthS | 172,329 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1; tables 1/15; seeds 172329/172329 | yes / yes / - | derive failed (exit 2) | - | - |
+| rw_r2_bw_g01 | ByBarthS_2 | 632 | 15/15 | OE: HEC-RAS 7.0.1 | expected: stored seeds saved by HEC-RAS 6.31, not RAS Mapper 7.0.1; tables 13/15; seeds 632/632 | yes / yes / yes | 648 (1.025) | not OE: source-hdf-skipped, derived-7x-conceptual-input | 0.1847 / 0.0958 (6 lines) |
+| rw_r5_me_g01 | Mermenta | 307,151 | exit 2 |  | refused; tables -; seeds None/None; --repair | n/a / - / - | derive failed (exit 2) | - | - |
+| rw_r1_lr_g05 | Lower_Red | 1,047,615 | exit 2 |  | expected: stored seeds saved by HEC-RAS 6.41, not RAS Mapper 7.0.1; tables 0/15; seeds 4195062/1047615; --repair | n/a / yes / - | skipped | real cells 1047615 > 600000 | - |
+| rw_r6_wc_g04 | WC | 458,630 (transmittal) | blocked: no 7.0.1 reference | - | - | - | - | - | - |
+| rw_r6_ec_g03 | EC_0101 | 52,900 (transmittal) | blocked: no 7.0.1 reference | - | - | - | - | - | - |
 
 **Summary:**
 
 - **Stored seeds, `hec701-exact`: 6 of 8 referenced areas are 15 / 15** and labelled
-  `Official equivalent: HEC-RAS 7.0.1`. These are Lower Calcasieu and all five Bayou Bartholomew
+  `Official equivalent: HEC-RAS 7.0.1`. These are Lower Calcasieu and all five Bartholomew
   areas, 632 to 172k cells, in a geometry with 1D reaches. Mermentau and Lower Red are refused;
   see the [defects](#new-defects-and-gaps-described-not-fixed).
 - **Generated seeds: no regression.**
   - Every run that wrote a mesh is `expected`: the stored seeds were saved by HEC-RAS 6.31 or
     6.41, not by RAS Mapper 7.0.1.
-  - **Bayou Bartholomew:** the generated seeds equal the stored seeds to within 1.1e-8 ft. That is
+  - **Bartholomew:** the generated seeds equal the stored seeds to within 1.1e-8 ft. That is
     one or two units in the last place of the state-plane coordinates. The tables still match only
     1 / 15 in ByBarthS and 4 / 15 in ByBarthN, and 13 / 15 in the three small areas, where only
     coordinates differ.
@@ -383,7 +382,7 @@ These are listed in `excluded`. Private production projects are not in this corp
     the measure (for example, breaklines along the area edge) before reading it as missing
     enforcement.
   - **Failures:** deriving the conceptual mesh failed in Lower Calcasieu (`ArcIntersection`) and
-    ByBarthS (`DiscretizationCrossing`), the same gap as the eBFE/BLE models above. ByBarthN_2's
+    ByBarthS (`DiscretizationCrossing`), the same gap as the BLE models above. ByBarthN_2's
     matched run failed with `DiscretizationCrossing`. Mermentau cannot be derived (defect 3).
 
 ### Failures with reproduction commands
@@ -391,35 +390,35 @@ These are listed in `excluded`. Private production projects are not in this corp
 Binary a local evidence folder, inputs under
 a local evidence folder. Replace `<out>` with an empty folder.
 
-- **lwi_r5_me_g01 / Mermenta, stored seeds:** `CellAreaTotal { cell: Some(11105) }` (defect 1).
+- **rw_r5_me_g01 / Mermenta, stored seeds:** `CellAreaTotal { cell: Some(11105) }` (defect 1).
 
   ```text
   ras-commander-fast-mesh.exe mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area Mermenta --hdf replace --us --seeds stored --out-geom <out>\Mermentau_DS.g01 --out-hdf <out>\Mermentau_DS.g01.hdf --manifest <out>\manifest.json
   ```
 
-- **lwi_r5_me_g01 / Mermenta, generated seeds and ras2025 derivation:** `no positive Spacing dx`
+- **rw_r5_me_g01 / Mermenta, generated seeds and ras2025 derivation:** `no positive Spacing dx`
   (gap 3). Same command with `--seeds generated --repair`, or with `--profile ras2025-exact` and no
   `--seeds`.
-- **lwi_r1_lr_g05 / Lower_Red, stored seeds:** `validation failed ... "Lower_Red": face_crossing x2`
+- **rw_r1_lr_g05 / Lower_Red, stored seeds:** `validation failed ... "Lower_Red": face_crossing x2`
   (defect 2).
 
   ```text
   ras-commander-fast-mesh.exe mesh <local evidence folder> --profile hec701-exact --source-hdf <local evidence folder> --area Lower_Red --hdf replace --us --seeds stored --out-geom <out>\Lower_Red.g05 --out-hdf <out>\Lower_Red.g05.hdf --manifest <out>\manifest.json
   ```
 
-- **lwi_r4_lc_g01 / LCalcRi, ras2025 derivation:** `ArcIntersection { arc_a: 1236, arc_b: 1583 }`.
+- **rw_r4_lc_g01 / LCalcRi, ras2025 derivation:** `ArcIntersection { arc_a: 1236, arc_b: 1583 }`.
 
   ```text
   ras-commander-fast-mesh.exe mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area LCalcRi --hdf replace --us --out-geom <out>\LC_LowerCalcasieu.g01 --out-hdf <out>\LC_LowerCalcasieu.g01.hdf --manifest <out>\manifest.json
   ```
 
-- **lwi_r2_bw_g01 / ByBarthS, ras2025 derivation:** `DiscretizationCrossing { arc_a: 93, arc_b: 198 }`.
+- **rw_r2_bw_g01 / ByBarthS, ras2025 derivation:** `DiscretizationCrossing { arc_a: 93, arc_b: 198 }`.
 
   ```text
   ras-commander-fast-mesh.exe mesh <local evidence folder> --profile ras2025-exact --source-hdf <local evidence folder> --area ByBarthS --hdf replace --us --out-geom <out>\BW.g01 --out-hdf <out>\BW.g01.hdf --manifest <out>\manifest.json
   ```
 
-- **lwi_r2_bw_g01 / ByBarthN_2, ras2025 on the matched conceptual mesh:**
+- **rw_r2_bw_g01 / ByBarthN_2, ras2025 on the matched conceptual mesh:**
   `DiscretizationCrossing { arc_a: 1, arc_b: 3 }`. First run the derivation command above with
   `--area ByBarthN_2`. Scale the written `*.conceptual.json` as `validate_expanded.py` does, then
   pass it back with `--conceptual ByBarthN_2=<matched json>`.
@@ -433,13 +432,13 @@ inputs copied from the archive to a local evidence folder, references recompiled
 
 | Case | Area | Source HDF | Tables vs HEC-RAS 7.0.1 | Label | PR |
 |---|---|---|---|---|---|
-| lwi_r5_me_g01 | Mermenta | as delivered (6.5) | **15/15** | OE: HEC-RAS 7.0.1 | #132, #134 |
-| lwi_r5_me_g01 | Mermenta | 7.0.1 recompile | **15/15** | OE: HEC-RAS 7.0.1 | #132 |
-| lwi_r1_lr_g05 | Lower_Red | as delivered (6.4.1) | 11/15 (each of 3 HEC compiles) | OE: HEC-RAS 7.0.1, `face_crossing` x2 accepted | #133, #134 |
-| lwi_r1_lr_g05 | Lower_Red | 7.0.1 recompile | 11/15; identical to the 6.4.1 run | OE: HEC-RAS 7.0.1, `face_crossing` x2 accepted | #133 |
-| lwi_r4_lc_g01 | LCalcRi | as delivered (6.4.1) | **15/15** | OE: HEC-RAS 7.0.1 | #134 |
-| lwi_r2_bw_g01 | all 5 areas | as delivered (6.3.1) | **15/15** each | OE: HEC-RAS 7.0.1 | #134 |
-| lwi_r6_wc_g04 | WC | as delivered (6.6, XYZ region points) | no reference | refused (`too_many_sides`), as HEC-RAS 7.0.1 refuses it; all 457 refinement regions read | #134 |
+| rw_r5_me_g01 | Mermenta | as delivered (6.5) | **15/15** | OE: HEC-RAS 7.0.1 | #132, #134 |
+| rw_r5_me_g01 | Mermenta | 7.0.1 recompile | **15/15** | OE: HEC-RAS 7.0.1 | #132 |
+| rw_r1_lr_g05 | Lower_Red | as delivered (6.4.1) | 11/15 (each of 3 HEC compiles) | OE: HEC-RAS 7.0.1, `face_crossing` x2 accepted | #133, #134 |
+| rw_r1_lr_g05 | Lower_Red | 7.0.1 recompile | 11/15; identical to the 6.4.1 run | OE: HEC-RAS 7.0.1, `face_crossing` x2 accepted | #133 |
+| rw_r4_lc_g01 | LCalcRi | as delivered (6.4.1) | **15/15** | OE: HEC-RAS 7.0.1 | #134 |
+| rw_r2_bw_g01 | all 5 areas | as delivered (6.3.1) | **15/15** each | OE: HEC-RAS 7.0.1 | #134 |
+| rw_r6_wc_g04 | WC | as delivered (6.6, XYZ region points) | no reference | refused (`too_many_sides`), as HEC-RAS 7.0.1 refuses it; all 457 refinement regions read | #134 |
 
 - **Mermentau (defect 1, #132).** At cell 11105 a Voronoi edge leaves the area, comes back in
   through a perimeter notch and leaves again. HEC-RAS 7.0.1 ends the face at its first perimeter
@@ -499,16 +498,16 @@ inputs copied from the archive to a local evidence folder, references recompiled
    - Generated seeds do not apply here, because there is no spacing to regenerate from.
    - The derivation could instead size its regions from the mean cell, as `validate_expanded.py`
      already does for the matched run. This is a gap, not a regression.
-4. **Fixed in #134. `--profile hec701-exact` rejects as-delivered LWI geometry HDFs as `--source-hdf`.**
-   - For HEC-RAS 6.5 (Mermentau, East Louisiana Coastal), the error is
+4. **Fixed in #134. `--profile hec701-exact` rejects as-delivered regional-watershed geometry HDFs as `--source-hdf`.**
+   - For HEC-RAS 6.5 (Mermentau, East Coastal), the error is
      `the exact profile does not support "HEC-RAS 6.5 February 2024"`. The supported list includes
      `HEC-RAS 6.4 June 2023` and `HEC-RAS 6.6 September 2024`. It has neither
-     `HEC-RAS 6.4.1 June 2023` nor `HEC-RAS 6.3.1 September 2022`, the versions of the other LWI
+     `HEC-RAS 6.4.1 June 2023` nor `HEC-RAS 6.3.1 September 2022`, the versions of the other regional-watershed
      transmittals.
-   - West Louisiana Coastal's 6.6 HDF is refused with
+   - West Coastal's 6.6 HDF is refused with
      `Geometry/2D Flow Area Refinement Regions/Polygon Points: shape [154987, 3], expected [n, 2]`,
      so a third column in that dataset is not read.
-   - The checks above use the 7.0.1 recompiles and are unaffected. But LWI transmittals cannot be
+   - The checks above use the 7.0.1 recompiles and are unaffected. But regional-watershed transmittals cannot be
      meshed exactly from the HDF as delivered.
 
 Harness fix made with this addition: `validate_expanded.py run` now saves `results.json` when a
@@ -516,8 +515,8 @@ case is blocked. Before, a blocked case was recorded only if a later area ran.
 
 ### Blocked: Region 6 models HEC-RAS 7.0.1 cannot mesh
 
-West Louisiana Coastal (`WC.g04`, HEC-RAS 6.6 text and HDF, 458,630 cells) and East Louisiana
-Coastal (`EC_ELouisianaCoastal.g03`, HEC-RAS 6.5, 52,900 cells) have no HEC-RAS 7.0.1 reference.
+West Coastal (`WC.g04`, HEC-RAS 6.6 text and HDF, 458,630 cells) and East
+Coastal (`EC_ECoastal.g03`, HEC-RAS 6.5, 52,900 cells) have no HEC-RAS 7.0.1 reference.
 
 - **HEC-RAS:** the 7.0.1 compile reports "Error generating Mesh. Please review mesh for errors."
   for each and writes the 2D area features without mesh tables. Both are Michael Baker coastal
@@ -535,8 +534,8 @@ the transmittals could be a reference only for a 6.x profile.
 
 ```text
 python -I the corpus harness <copy of the transmittal folder> <NN> <local evidence folder> --terrainless
-python -I the corpus harness the corpus harness --lwi-only
-python -I the corpus harness run <ras-commander-fast-mesh.exe> the corpus harness <out> --labels lwi_r1_lr_g05,lwi_r2_bw_g01,lwi_r4_lc_g01,lwi_r5_me_g01,lwi_r6_wc_g04,lwi_r6_ec_g03
+python -I the corpus harness the corpus harness --rw-only
+python -I the corpus harness run <ras-commander-fast-mesh.exe> the corpus harness <out> --labels rw_r1_lr_g05,rw_r2_bw_g01,rw_r4_lc_g01,rw_r5_me_g01,rw_r6_wc_g04,rw_r6_ec_g03
 python -I the corpus harness report <out>/results.json <report.md>
 ```
 

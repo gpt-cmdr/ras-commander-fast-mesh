@@ -8,7 +8,7 @@ Status 2026-11-21. This page:
 The inventory was taken from RAS Commander `main` at `e0b1e78` (PyPI 0.124.0). Two of its open
 pull requests are covered:
 - gpt-cmdr/ras-commander#809 (bounded seed removal for `FacePerimeterConnectionError`), because
-  RAS Commander's eBFE runs used it;
+  RAS Commander's BLE runs used it;
 - #882 (`allow_boundary_connections`), used for one qualification run.
 
 ## Usage
@@ -40,7 +40,7 @@ Defaults:
 - 8 iterations (`GeomMesh.generate`'s `max_iterations`);
 - 5 midpoint rounds (`MAX_MIDPOINT_ATTEMPTS`);
 - a cumulative budget of 64 identified-seed removals (`native_seed_removal_budget` in
-  RAS Commander's eBFE runs). `--repair-seed-budget 0` turns this rule off;
+  RAS Commander's BLE runs). `--repair-seed-budget 0` turns this rule off;
 - a budget of 32 cell-polygon removals (`--repair-polygon-budget`, default 32, which is
   `plan_compiled_polygon_seed_removal`'s maximum; values above 32 are rejected).
   This rule is RAS Commander's separate post-compile step, not part of `GeomMesh.generate`.
@@ -176,7 +176,7 @@ manifest it saw before.
 - Top level: `"repair": {"enabled": false}`, or `{"enabled": true, "schema":
   "fast-mesh-repair/v1", "options": {...}}`.
 - `hdf.projection` (see [Standalone projection](#standalone-projection)).
-- Per area, `areas[i].repair`. The example below is abridged from the eBFE Cummins2D 1 m run;
+- Per area, `areas[i].repair`. The example below is abridged from the BLE Cummins2D 1 m run;
   every value shown is from that run:
 
 ```json
@@ -297,7 +297,7 @@ identifies. Each comparison therefore runs fast-mesh's repair on the same RAS Ma
 compares every added and removed seed, in order, within 1e-6. Two tools do this:
 - `repair-compare <fixture> --kept-seeds <n> [--removed <i>,<x>,<y>]... [--start-ratio <r>]`,
   for reference fixtures;
-- `mesh --seeds stored --repair` on a geometry that holds RAS Mapper's seeds, for the eBFE
+- `mesh --seeds stored --repair` on a geometry that holds RAS Mapper's seeds, for the BLE
   projects.
 
 **From RAS Mapper's seeds (the rule itself):**
@@ -308,8 +308,8 @@ generated-seed table below.
 
 | Case | RAS Commander | fast-mesh `--repair` | Added, removed | Final seeds = RAS Commander's | Cells |
 |---|---|---|---|---|---|
-| eBFE Cummins2D 200 ft / 1 m (1,511,693 seeds) | `FacePerimeterConnectionError:native-seed-removal(-1pts)`, `MaxFaces:midpoints(+74pts)` | the same, 3 iterations | removed index 1,396,035 (the same point); 74/74 in order, max difference 1.03e-7 | yes (1.03e-7) | 1,511,766 |
-| eBFE Cummins2D low detail (189,527 seeds, ratio 0.05) | `MaxFaces:midpoints` +1910, +338, +28, +8, +2; `Ratio:0.05->0.1`; then post-compile removal of cells 473, 149,955, 166,143 | the same seven decisions | 2286/2286 in order (2.0e-8); 3/3 removed | yes, HEC-RAS's stored 191,810 | 191,810 |
+| BLE Cummins2D 200 ft / 1 m (1,511,693 seeds) | `FacePerimeterConnectionError:native-seed-removal(-1pts)`, `MaxFaces:midpoints(+74pts)` | the same, 3 iterations | removed index 1,396,035 (the same point); 74/74 in order, max difference 1.03e-7 | yes (1.03e-7) | 1,511,766 |
+| BLE Cummins2D low detail (189,527 seeds, ratio 0.05) | `MaxFaces:midpoints` +1910, +338, +28, +8, +2; `Ratio:0.05->0.1`; then post-compile removal of cells 473, 149,955, 166,143 | the same seven decisions | 2286/2286 in order (2.0e-8); 3/3 removed | yes, HEC-RAS's stored 191,810 | 191,810 |
 | s2_bl_oblique (629) | `MaxFaces:midpoints(+2pts)` | the same | 2/2, bit-identical | yes | 631 |
 | v3c_region_props_bl (1581) | `MaxFaces:midpoints(+4pts)` ×2 | the same | 8/8, bit-identical | yes | 1589 |
 | San Gabriel LBSG_501 g01 (187,669) | `MaxFaces:midpoints(+8pts)` | the same | 8/8 in order (2.0e-8) | – | 187,677 |
@@ -409,9 +409,9 @@ mesh datasets fast-mesh wrote with those after preprocessing.
 | BaldEagleCrkMulti2D g01 / g03 | `--seeds generated` | SUCCESS | 16/16 each |
 | BaldEagleCrkMulti2D g02 (plan 13 retargeted) / g13 | `--seeds generated` | geometry written; RAS Commander's completion check: `preprocessing child … exit status None` | 16/16 each |
 | San Gabriel LBSG_501 to 505 (no terrain on disk) | `--seeds generated` | mesh written; "Cannot recompute 2D property tables - No terrain is associated" (as for HEC-RAS's own compile in the corpus run) | 16/16 each |
-| eBFE Cummins2D low detail | `--seeds generated` | geometry and property tables written; RAS Commander's check: `Cells Center Coordinate: interior centers differ from authored computation points` (the last-bit center difference) | 16/16, 190,323 cells |
-| eBFE Cummins2D 1 m, first run | `--seeds generated` | "Finished Processing Geometry"; property tables computed (2,717 s); RAS Commander returned FAILED without a recorded reason. A second Ras.exe ran part of the time | 16/16, 1,510,511 cells |
-| eBFE Cummins2D 1 m, clean rerun (no other Ras.exe of this task) | `--seeds generated` | "Finished Processing Geometry"; property tables computed (4,633 s); RAS Commander's check: `interior centers differ from authored computation points`, at most 1.9e-9 apart | 16/16, 1,510,511 cells |
+| BLE Cummins2D low detail | `--seeds generated` | geometry and property tables written; RAS Commander's check: `Cells Center Coordinate: interior centers differ from authored computation points` (the last-bit center difference) | 16/16, 190,323 cells |
+| BLE Cummins2D 1 m, first run | `--seeds generated` | "Finished Processing Geometry"; property tables computed (2,717 s); RAS Commander returned FAILED without a recorded reason. A second Ras.exe ran part of the time | 16/16, 1,510,511 cells |
+| BLE Cummins2D 1 m, clean rerun (no other Ras.exe of this task) | `--seeds generated` | "Finished Processing Geometry"; property tables computed (4,633 s); RAS Commander's check: `interior centers differ from authored computation points`, at most 1.9e-9 apart | 16/16, 1,510,511 cells |
 
 In every run HEC-RAS kept the repaired mesh unchanged, and its compute messages report no mesh
 error.

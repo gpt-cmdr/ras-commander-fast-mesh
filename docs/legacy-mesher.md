@@ -19,12 +19,12 @@ rules ([line-crossings.md](line-crossings.md)), exact seed generation
   LBSG_503 (13 / 15, one interior line point; see
   [line-crossings.md](line-crossings.md#open-residual-lbsg_503)).
 - **Seed generation:** RAS Mapper's seeds in order on every area where they are known, including
-  both eBFE Cummins2D builds and the five San Gabriel BLE areas.
+  both BLE Cummins2D builds and the five San Gabriel BLE areas.
 - **End to end** (`mesh --seeds generated --repair` from geometry text, `--numbering
   rasmapper` where the reference is RAS Mapper's own mesh): on all 15 areas whose stored seeds
   came from RAS Commander's `GeomMesh.generate`, fast-mesh makes RAS Commander's decisions,
   writes the seeds HEC-RAS compiled, and its mesh is byte-identical in all 15 datasets. That
-  includes the 1.5M-cell eBFE Cummins2D build. Per-area results are in
+  includes the 1.5M-cell BLE Cummins2D build. Per-area results are in
   [corpus-results.md](corpus-results.md).
 - **Stored seeds from text** (`mesh --seeds stored`): 15 / 15 on every corpus geometry except
   LBSG_503, with HEC-RAS's own text read (below, [Seed precision](#seed-precision)).
@@ -44,7 +44,7 @@ Results:
     and g10 Upstream2D;
   - the five shipped 6.x areas;
   - all 15 HEC-RAS 7.0.1 experiment areas (RAS Mapper builds and `Ras.exe` compiles);
-  - the 191,810-cell eBFE Cummins2D area.
+  - the 191,810-cell BLE Cummins2D area.
 - **Weise_2D (SI) was the exception** in v4; since v5 it is byte-identical, see
   [x87 in-circle storage (v5)](#x87-in-circle-storage-v5).
 - **Why 6 of 14 areas were renumbered by 7.0.1.** `Ras.exe` is a 32-bit process. It meshes
@@ -71,7 +71,7 @@ Results:
 
   Verdict and cell list equal RAS Mapper 7.0.1's on all 383 slot-sweep draws checked (358 and
   25 of the two errors). Three `Ras.exe` 7.0.1 runs agree; see [Evidence (v5)](#evidence-v5).
-- **eBFE Cummins2D at 1.5 M cells, from fast-mesh's generated seeds**, the case v4 could not
+- **BLE Cummins2D at 1.5 M cells, from fast-mesh's generated seeds**, the case v4 could not
   build: v5 returns `FacePerimeterConnection { cells: [1394915] }` in about 170 s. RAS Mapper
   7.0.1 reports the same cell for the same seeds. HEC-RAS cannot mesh these seeds either.
   Removing that one seed is the repair that makes them meshable (RAS Commander's and the
@@ -154,7 +154,7 @@ Results:
   edge with an odd number of crossings, three or more, only the crossing nearest the inside
   end is kept. Edges with an even number of crossings are unchanged.
 - **Evidence** (HEC's outputs only):
-  - LWI Mermentau (`ME_BACH_011_UG` copy of `Mermentau_DS.g01`, 307,151 stored seeds),
+  - regional-watershed Mermentau (`ME_BACH_011_UG` copy of `Mermentau_DS.g01`, 307,151 stored seeds),
     recompiled with HEC-RAS 7.0.1: the edge between cells 11105 and 11106 crosses a perimeter
     notch three times. HEC's face ends at the first crossing, cell 11105 is an ordinary 6-sided
     cell and cell 11106's perimeter face runs round the strip. fast-mesh now writes all 15
@@ -481,7 +481,7 @@ them differ from `x * x` / `sqrt`. All 26 byte-identical fixtures of `inputs-v4`
 | 7.0.1 Weise_2D (SI) | 2702 | Ras.exe (x87) / stored | 5/15 in v4; **15/15** since v5 |
 | 6.2 g06 194, LockHaven | 1191, 1955 | either / stored | 15/15 each |
 | 6.2 g06 193, g10 Upstream2D; 6.3b2 Muncie | 974, 5330, 5391 | RAS Mapper / stored | 15/15 each |
-| eBFE Cummins2D low detail (SI) | 191,810 | Ras.exe (helper) / stored | 15/15 |
+| BLE Cummins2D low detail (SI) | 191,810 | Ras.exe (helper) / stored | 15/15 |
 | m04_nobl_nohdf, s1, s2, s7, v3c, v3f, Chippewa regen | 33–5391 | Ras.exe / stored | 15/15 each |
 | s3, s4, s5, s6, s8, v3b | 548–1744 | RAS Mapper / HDF centres | 15/15 each |
 | v3a (region rings enforced) | 1201 | RAS Mapper / HDF centres, `--enforce-region-boundaries` | 15/15 |
@@ -580,10 +580,10 @@ Results:
   non-default refinement-region settings, RAS Mapper's region-ring enforcement, a RAS Mapper
   regeneration of a real HEC example area, and HEC-RAS's own compile from text. The other two
   were refused by RAS Commander before meshing.
-- **Two eBFE-derived areas** (HUC 12090301, built by HEC-RAS 7.0.1) of 191,810 and 1,511,766
+- **Two BLE-derived areas** (HUC 12090301, built by HEC-RAS 7.0.1) of 191,810 and 1,511,766
   cells, with 895 and 899 breaklines, are both exact.
 - **Seeds.** RAS Mapper 7.0.1's seeds are reproduced point for point and in order on every
-  synthetic area. On the 191,810-cell eBFE area they match 189,423 positions.
+  synthetic area. On the 191,810-cell BLE area they match 189,423 positions.
 - **Speed.** Perimeter queries no longer scale with the perimeter's vertex count. The
   191,810-cell area runs end to end in 7.4 s instead of 24.4 s.
 
@@ -802,7 +802,7 @@ The flood fill is where RAS Mapper departs from the polygon:
   in the file (Clipper 6.x, Boost Software License 1.0).
 - **Exactness.** Our own C# probe ran the bundled DLL on 3314 cases, and the port's output is
   identical on every one:
-  - both buffers of all 899 eBFE Cummins2D 1 m breaklines;
+  - both buffers of all 899 BLE Cummins2D 1 m breaklines;
   - the region rings;
   - 1500 random cases with horizontal edges, duplicate points and self-intersections.
 - **The hosting process matters.** `List.Sort` orders the intersections of a scanline, and
@@ -836,10 +836,10 @@ the candidates with a point query on a segment spatial index (a point query on t
 
 `seeds701::SegmentBins` reproduces the index, and step 2 now queries it. fast-mesh
 previously tested every line within `2 near`, which dropped end points that RAS Mapper
-adds. The change reproduces 14 such seeds on eBFE Cummins2D 1 m, and 2 on the low-detail
+adds. The change reproduces 14 such seeds on BLE Cummins2D 1 m, and 2 on the low-detail
 area. No other fixture's seeds change.
 
-### eBFE Cummins2D: seed generation reproduced
+### BLE Cummins2D: seed generation reproduced
 
 Before, fast-mesh generated 1,510,440 seeds for Cummins2D 1 m. RAS Mapper had generated
 1,511,693, and HEC-RAS stored 1,511,766 after RAS Commander's repair removed one and appended
@@ -961,8 +961,8 @@ Exact = sides and vertices within 1e-6 (projected units); cells correspond by se
 | v3c, region (15 / 80 / 2) + 10 ft line | 1589 | – | **1589** | 1581 / 1581 / 1581² | 1553/1581² |
 | v3e, g11 Upper 2D Area regenerated by RAS Mapper 7.0.1 | 1067 | – | **1067** | **1067 / 1067 / 1067** | **1067** |
 | v3f, s6 compiled by Ras.exe from text (HDF set aside) | 1201 | – | **1201** | not comparable³ | – |
-| eBFE 12090301 Cummins2D, low detail (SI, 895 breaklines) | 191,810 | error⁴ | **191,810** | 189,426 / 189,423 / 1168 | 180,675/189,423 |
-| eBFE 12090301 Cummins2D, 200 ft cells / 1 m terrain (US, 899 breaklines) | 1,511,766 | error⁴ | **1,511,766** | 1,510,440 / 1,510,439 / 36,035 | `DisconnectedCell`⁵ |
+| BLE 12090301 Cummins2D, low detail (SI, 895 breaklines) | 191,810 | error⁴ | **191,810** | 189,426 / 189,423 / 1168 | 180,675/189,423 |
+| BLE 12090301 Cummins2D, 200 ft cells / 1 m terrain (US, 899 breaklines) | 1,511,766 | error⁴ | **1,511,766** | 1,510,440 / 1,510,439 / 36,035 | `DisconnectedCell`⁵ |
 
 ¹ s2: RAS Mapper produced exactly our 629 seeds. The other 2 come from RAS Commander's repair
 tier, and e2e is 622/629, as in v2.
@@ -974,7 +974,7 @@ set has 1,326 more seeds than v3 generated (1,511,766 − 1,510,440). RAS Comman
 not add 1,326 seeds: it removed 1 (this cell's seed) and added 74 midpoints, a net of +73. The
 other 1,253 were seeds RAS Mapper generates that v3 did not, a seed-generation gap. That gap is
 closed: fast-mesh now generates RAS Mapper's 1,511,693 seeds in order (see
-[eBFE Cummins2D: seed generation reproduced](#ebfe-cummins2d-seed-generation-reproduced)).
+[BLE Cummins2D: seed generation reproduced](#ble-cummins2d-seed-generation-reproduced)).
 Since v5 the verdict for the v3 seeds is HEC's own, `FacePerimeterConnection { cells:
 [1394915] }` (see [v5](#v5-disconnected-clipped-cells-holes-and-multi-part-perimeters-weise-centres)).
 `mesh --repair` removes the same point as RAS Commander and adds its 74 midpoints; see
@@ -984,16 +984,16 @@ Since v5 the verdict for the v3 seeds is HEC's own, `FacePerimeterConnection { c
   on only one side.
 - **Validity.** The validator reports 0 errors on every generated mesh, and no cell has more
   than 8 sides.
-- **eBFE source.** The eBFE areas are a model built from FEMA eBFE inputs with HEC-RAS 7.0.1.
+- **BLE source.** The BLE areas are a model built from FEMA BLE inputs with HEC-RAS 7.0.1.
   They are used read-only from a local evidence folder (source HDF SHA-256
   `48f19722…55fd` and `5306787a…360a`).
-- **eBFE seed order.** On the eBFE areas our seeds match RAS Mapper's in position, but most
+- **BLE seed order.** On the BLE areas our seeds match RAS Mapper's in position, but most
   indices differ. RAS Commander's region and repair ordering is a likely cause; this was not
   investigated.
 
 **Sliver edges.** Next to a sliver triangle on the hull, merged circumcentre classes can move a
 Voronoi edge off its seeds' bisector. v2 then stopped with `InconsistentClipping`, which
-happened on the eBFE areas. v3 takes the edge's left and right cells from the triangulation's
+happened on the BLE areas. v3 takes the edge's left and right cells from the triangulation's
 orientation instead, and both areas are exact. `BuildStats::topological_sides` counts these
 edges.
 
@@ -1030,7 +1030,7 @@ remaining stage at 1.5M cells is the TIN order (6 s).
   are exact.
 - **s1 face order.** 65 cells of s1 have a different face 0 even though its stored seeds equal
   the HDF centres and every test there is exact. The cause is unknown; the cells are exact.
-- **Seed generation** reproduces RAS Mapper on every qualification run and on both eBFE
+- **Seed generation** reproduces RAS Mapper on every qualification run and on both BLE
   Cummins2D areas; see [Point clearing](#point-clearing-ras-mappers-construction). The hexagon
   option is not a HEC-RAS 7.0.1 behavior.
 - **Unsupported:** holes, multi-part perimeters, and cells whose clipped region is
@@ -1070,7 +1070,7 @@ remaining stage at 1.5M cells is the TIN order (6 s).
 - **Sources.** The extracted HEC examples in `%LOCALAPPDATA%\CLB\fm701\src`. Each run used a
   copy, which was deleted after its fixtures were exported.
 - **Fixtures.** `%LOCALAPPDATA%\CLB\fast-mesh-fixtures\inputs-v4\ras701-experiments-v3\<run>\`
-  and `inputs-v4\ebfe\`.
+  and `inputs-v4\ble\`.
 
 Runs v3a, v3b, v3c and v3f use v2's synthetic Chippewa rectangle and API sequence (below), with
 these changes:
