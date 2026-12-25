@@ -10,7 +10,7 @@
 //! error (`FcError`).
 //!
 //! Steps, in order:
-//! 1. Nodes closer than the tolerance merge into the first of them; arc
+//! 1. Nodes closer than the tolerance merge into the first of them. Arc
 //!    vertices closer than the tolerance to the previous vertex, and arcs
 //!    shorter than it, are dropped.
 //! 2. Every pair of arc segments is intersected: crossings, touching
@@ -19,21 +19,32 @@
 //! 3. Arcs are split there. Each piece keeps its arc's controls; the first
 //!    keeps the arc's id, the others get new ids. A count arc's count is
 //!    shared by length (at least 1 per piece).
-//! 4. Pieces that duplicate an earlier piece (an overlap) are dropped. A
-//!    stretch that one arc walks out and back is kept once.
+//! 4. Pieces that duplicate an earlier piece (an overlap) are dropped.
 //! 5. Hanging arcs (no region on either side) and nodes no arc touches are
 //!    removed, repeatedly, until none is left.
 //!
 //! The fixed input must then pass the exact planarity check; a configuration
 //! the fix cannot resolve still fails with the typed error.
+//!
+//! **Stretches drawn twice.** These steps lose a stretch that one arc draws out
+//! and back, or as the two sides of a wall narrower than the tolerance, leave
+//! its two sides beside each other, or fail on it. The arcs concerned are then
+//! reduced to one path (the private module `fold`) and the steps run again on
+//! the original input. An input with no such arc has one run, and its result is
+//! what these steps give. A stretch that ends less than 10% of the arc's face
+//! length (or 5 tolerances) from the rest of the line is left out, as before.
+//! It is also left alone where another arc runs along it within 2 tolerances,
+//! and outside the regions.
 
 use super::FcError;
 use super::arrangement::{self, ArcGeom};
+use super::coverage::{Edges, Inside, lost_beyond};
+use super::fold::{self, Unfolded};
 use super::input::{ArcSpec, FaceCentricInput, NodeSpec};
 use super::tagmap::Role;
 use super::tags::TagError;
 use crate::geom::Point;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// RAS2025's default import tolerance (input units): node snapping and the
 /// shortest arc kept.
@@ -45,6 +56,8 @@ pub struct FixReport {
     pub tolerance: f64,
     pub snapped_nodes: usize,
     pub dropped_vertices: usize,
+    /// Arcs shorter than the tolerance, and stretches drawn out and back that
+    /// are left out (see [`fix_conceptual`]).
     pub dropped_short_arcs: usize,
     pub crossings: usize,
     pub t_junctions: usize,
@@ -57,6 +70,7 @@ pub struct FixReport {
     pub passes: usize,
     pub split_arcs: usize,
     pub new_nodes: usize,
+    /// Pieces that repeat another one, and arcs that draw a stretch twice.
     pub duplicate_pieces: usize,
     pub hanging_arcs_removed: usize,
     pub isolated_nodes_removed: usize,
@@ -73,6 +87,7 @@ impl FixReport {
             + self.t_junctions
             + self.shared_vertices
             + self.overlaps
+            + self.duplicate_pieces
             + self.hanging_arcs_removed
             + self.isolated_nodes_removed
             > 0
@@ -82,6 +97,15 @@ impl FixReport {
 fn dist(a: Point, b: Point) -> f64 {
     let (dx, dy) = (a[0] - b[0], a[1] - b[1]);
     (dx * dx + dy * dy).sqrt()
+}
+
+fn length_of(line: &[Point]) -> f64 {
+    line.windows(2).map(|w| dist(w[0], w[1])).sum()
+}
+
+/// `x` to 4 significant digits, for messages.
+pub(crate) fn rounded(x: f64) -> f64 {
+    format!("{x:.3e}").parse().unwrap_or(x)
 }
 
 /// Shared points: every location within the tolerance of an existing point
@@ -133,6 +157,13 @@ impl Registry {
         self.grid.entry(k).or_default().push(i);
         i
     }
+    /// No later location resolves to point `i`.
+    fn retire(&mut self, i: usize) {
+        let k = self.key(self.pts[i]);
+        if let Some(cell) = self.grid.get_mut(&k) {
+            cell.retain(|&j| j != i);
+        }
+    }
 }
 
 /// A split of an arc: segment index, fraction and shared point.
@@ -166,30 +197,208 @@ pub(crate) struct ArcRole<'a> {
 
 pub(crate) type ArcRoles<'a> = HashMap<u32, ArcRole<'a>>;
 
+/// What is done about a stretch that one arc draws twice, where the fix loses
+/// it, fails on it or leaves its two sides beside each other.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Folds {
+    /// The arc is reduced to one path and the fix runs again.
+    Keep,
+    /// Nothing: the fix as it was up to 0.2.0. The fallback for a mesh that
+    /// fails with the path in it.
+    Drop,
+}
+
+/// What the fix did with each input arc.
+#[derive(Debug, Default)]
+pub(crate) struct Trace {
+    /// Some arc was reduced to one path ([`Folds::Keep`]).
+    pub folded: bool,
+    /// The input arcs an arc stands for, unless that is the one with its id.
+    origins: HashMap<u32, Vec<u32>>,
+    pub left_out: Vec<LeftOut>,
+}
+
+/// A stretch of input arc `arc` that the fix left out.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LeftOut {
+    pub arc: u32,
+    pub line: Vec<Point>,
+    /// The rule that left it out. Empty: none did, and the line is lost there.
+    pub reason: String,
+}
+
+impl Trace {
+    /// The input arcs that arc `id` of the fixed input stands for: the one it is
+    /// a piece of, and those whose pieces it replaces.
+    pub fn origins(&self, id: u32) -> Vec<u32> {
+        self.origins.get(&id).cloned().unwrap_or_else(|| vec![id])
+    }
+
+    fn leave_out(&mut self, arc: u32, line: &[Point], reason: &str) {
+        for arc in self.origins(arc) {
+            self.left_out.push(LeftOut {
+                arc,
+                line: line.to_vec(),
+                reason: reason.into(),
+            });
+        }
+    }
+}
+
+/// Length of the faces planned along `arc`, which is `length` long; 0 when
+/// nothing in the input gives one.
+fn face_length(input: &FaceCentricInput, arc: &ArcSpec, length: f64) -> f64 {
+    let region = || {
+        let sizes = input.regions.iter().filter_map(|r| r.max_size.or(r.dx));
+        sizes.min_by(f64::total_cmp)
+    };
+    arc.count
+        .map(|n| length / f64::from(n.max(1)))
+        .or(arc.spacing)
+        .or(input.options.default_spacing)
+        .or_else(region)
+        .filter(|h| h.is_finite())
+        .unwrap_or(0.0)
+}
+
 /// Run the fix on `input` with tolerance `tol`.
 ///
 /// Steps 1 to 4 are repeated until a pass changes nothing (at most
 /// [`MAX_PASSES`]): a split point snapped to a shared point within the
 /// tolerance moves a piece end slightly, and the moved piece can meet a
 /// neighboring arc that the previous pass did not see.
+///
+/// A stretch that one arc draws twice (out and back, or as the two sides of a
+/// wall narrower than `tol`) becomes one path when it reaches at least 10% of the
+/// arc's face length, and 5 `tol`, from the rest of the arc. A shorter one is
+/// left out and counted in [`FixReport::dropped_short_arcs`], and so is every
+/// one of them if the result is not planar otherwise.
 pub fn fix_conceptual(
     input: &FaceCentricInput,
     tol: f64,
 ) -> Result<(FaceCentricInput, FixReport), FcError> {
-    fix_with_roles(input, tol, None)
+    let run = |folds, folded: &mut bool| {
+        let mut trace = Trace::default();
+        let fixed = fix_traced(input, tol, folds, None, &mut trace);
+        *folded = trace.folded;
+        fixed
+    };
+    with_folds(run, |_| true).map(|(fixed, _)| fixed)
 }
 
-pub(crate) fn fix_with_roles(
+/// Run `f` with every stretch that an arc draws twice kept once. If that fails,
+/// or its result is not `good`, and `f` met such a stretch, run it as the fix
+/// worked up to 0.2.0, without the stretch, and return the first error too.
+pub(crate) fn with_folds<T, E>(
+    mut f: impl FnMut(Folds, &mut bool) -> Result<T, E>,
+    good: impl Fn(&T) -> bool,
+) -> Result<(T, Option<E>), E> {
+    let mut folded = false;
+    let kept = f(Folds::Keep, &mut folded);
+    if folded
+        && !kept.as_ref().is_ok_and(&good)
+        && let Ok(t) = f(Folds::Drop, &mut folded)
+        && good(&t)
+    {
+        return Ok((t, kept.err()));
+    }
+    kept.map(|t| (t, None))
+}
+
+/// An arc within this many tolerances all along a stretch stands for it. The
+/// mapping merges two lines up to the same distance from each other.
+const BESIDE: f64 = 2.0;
+
+/// Most runs of the fix, each with more arcs reduced to one path first.
+const MAX_RUNS: usize = 4;
+
+/// [`fix_conceptual`] with the roles of tagged arcs. `trace` tells where the
+/// result comes from; its `folded` is set on failure too.
+///
+/// The first run is the fix as it was up to 0.2.0, and it stands when nothing
+/// is wrong with it. Otherwise the arcs that lost a stretch drawn twice, or
+/// still run back along themselves, are reduced to one path and it is run again.
+pub(crate) fn fix_traced(
     input: &FaceCentricInput,
     tol: f64,
+    folds: Folds,
     mut roles: Option<&mut ArcRoles<'_>>,
+    trace: &mut Trace,
+) -> Result<(FaceCentricInput, FixReport), FcError> {
+    let mut unfold: HashSet<u32> = HashSet::new();
+    for run in 1.. {
+        let mut run_roles = roles.as_deref().cloned();
+        *trace = Trace {
+            folded: !unfold.is_empty(),
+            ..Trace::default()
+        };
+        let mut wrong = HashSet::new();
+        let fixed = fix_run(input, tol, &unfold, run_roles.as_mut(), trace, &mut wrong);
+        if folds == Folds::Keep && run < MAX_RUNS {
+            let lost = trace.left_out.iter().filter(|l| l.reason.is_empty());
+            wrong.extend(lost.map(|l| l.arc));
+            if fixed.is_err() {
+                let folded = (input.arcs.iter().zip(drawn_lines(input, None)))
+                    .filter(|(_, line)| fold::is_folded(line, tol, tol));
+                wrong.extend(folded.map(|(a, _)| a.id));
+            }
+            if !wrong.is_subset(&unfold) {
+                unfold.extend(wrong);
+                continue;
+            }
+        }
+        if let (Some(roles), Some(run)) = (&mut roles, run_roles) {
+            **roles = run;
+        }
+        return fixed;
+    }
+    unreachable!("the last run returns")
+}
+
+/// The polyline of every arc, its ends at the given points or at its nodes.
+fn drawn_lines(input: &FaceCentricInput, ends: Option<&HashMap<u32, Point>>) -> Vec<Vec<Point>> {
+    let nodes: HashMap<u32, Point> = match ends {
+        Some(ends) => ends.clone(),
+        None => input.nodes.iter().map(|n| (n.id, [n.x, n.y])).collect(),
+    };
+    (input.arcs.iter())
+        .map(|a| {
+            let mut line = vec![nodes[&a.from]];
+            line.extend(&a.vertices);
+            line.push(nodes[&a.to]);
+            line
+        })
+        .collect()
+}
+
+/// Shortest stretch of each arc kept when the arc draws it twice.
+fn shortest_kept(input: &FaceCentricInput, lines: &[Vec<Point>], tol: f64) -> Vec<f64> {
+    (input.arcs.iter().zip(lines))
+        .map(|(a, line)| lost_beyond(face_length(input, a, length_of(line)), tol))
+        .collect()
+}
+
+fn too_short(shortest: f64) -> String {
+    let least = rounded(shortest);
+    format!("folds back along itself and ends less than {least} from the rest of the line")
+}
+
+/// The fix, with the arcs `unfold` reduced to one path first. `wrong` gets the
+/// arcs that still run back along themselves.
+fn fix_run(
+    input: &FaceCentricInput,
+    tol: f64,
+    unfold: &HashSet<u32>,
+    mut roles: Option<&mut ArcRoles<'_>>,
+    trace: &mut Trace,
+    wrong: &mut HashSet<u32>,
 ) -> Result<(FaceCentricInput, FixReport), FcError> {
     let mut rep = FixReport {
         tolerance: tol,
         arcs_in: input.arcs.len(),
         ..Default::default()
     };
-    let mut out = fix_pass(input, tol, &mut rep, roles.as_deref_mut())?;
+    let mut out = fix_pass(input, tol, unfold, &mut rep, roles.as_deref_mut(), trace)?;
     rep.passes = 1;
     let shape = |i: &FaceCentricInput| {
         (
@@ -212,7 +421,7 @@ pub(crate) fn fix_with_roles(
     };
     while rep.passes < MAX_PASSES {
         let before = rep.clone();
-        let next = fix_pass(&out, tol, &mut rep, roles.as_deref_mut())?;
+        let next = fix_pass(&out, tol, unfold, &mut rep, roles.as_deref_mut(), trace)?;
         rep.passes += 1;
         if shape(&next) == shape(&out) {
             // A pass that changes nothing adds nothing to the report.
@@ -225,6 +434,7 @@ pub(crate) fn fix_with_roles(
         out = next;
     }
     // 5. Hanging arcs and isolated nodes, until none is left.
+    let mut outline: Vec<Vec<Point>> = Vec::new();
     loop {
         let used: std::collections::HashSet<u32> =
             out.arcs.iter().flat_map(|a| [a.from, a.to]).collect();
@@ -263,6 +473,16 @@ pub(crate) fn fix_with_roles(
             .filter(|&a| ar.he_face[2 * a].is_none() && ar.he_face[2 * a + 1].is_none())
             .collect();
         if hanging.is_empty() {
+            // The outline of the regions, with them on one side of it.
+            let sides = |a: usize| [2 * a, 2 * a + 1].map(|h| ar.he_face[h].is_some());
+            for (a, mut arc) in geoms.into_iter().enumerate() {
+                match sides(a) {
+                    [true, true] => continue,
+                    [true, false] => {}
+                    _ => arc.points.reverse(),
+                }
+                outline.push(arc.points);
+            }
             break;
         }
         rep.hanging_arcs_removed += hanging.len();
@@ -270,20 +490,90 @@ pub(crate) fn fix_with_roles(
         out.arcs.retain(|a| !drop.contains(&a.id));
     }
     rep.arcs_out = out.arcs.len();
+    check_folds(input, &out, &outline, tol, trace, wrong);
     Ok((out, rep))
+}
+
+/// Settle what became of each stretch that was left out by no rule: one that is
+/// lost keeps an empty reason. `wrong` gets the arcs that still run back along
+/// themselves. `outline` goes round the regions of `fixed`.
+fn check_folds(
+    input: &FaceCentricInput,
+    fixed: &FaceCentricInput,
+    outline: &[Vec<Point>],
+    tol: f64,
+    trace: &mut Trace,
+    wrong: &mut HashSet<u32>,
+) {
+    let lines = drawn_lines(fixed, None);
+    let folded = (fixed.arcs.iter().zip(&lines))
+        .zip(shortest_kept(fixed, &lines, tol))
+        .filter(|((_, line), shortest)| fold::is_folded(line, tol, *shortest));
+    wrong.extend(folded.flat_map(|((a, _), _)| trace.origins(a.id)));
+    if trace.left_out.iter().all(|l| !l.reason.is_empty()) {
+        return;
+    }
+    let arcs: Vec<(u32, Vec<[Point; 2]>)> = (fixed.arcs.iter().zip(&lines))
+        .map(|(a, line)| (a.id, fold::segments(line)))
+        .collect();
+    let mut own: HashMap<u32, Vec<[Point; 2]>> = HashMap::new();
+    for (id, segments) in &arcs {
+        for given in trace.origins(*id) {
+            own.entry(given).or_default().extend(segments);
+        }
+    }
+    let shortest: HashMap<u32, f64> = (input.arcs.iter().map(|a| a.id))
+        .zip(shortest_kept(input, &drawn_lines(input, None), tol))
+        .collect();
+    let outline = Edges::new(outline.iter().map(Vec::as_slice), false);
+    let regions = Inside::of(&outline);
+    for mut l in std::mem::take(&mut trace.left_out) {
+        let own = own.get(&l.arc).map_or(&[][..], Vec::as_slice);
+        if l.reason.is_empty() && fold::within(own, &l.line, shortest[&l.arc]) {
+            l.reason = too_short(shortest[&l.arc]);
+        } else if l.reason.is_empty() {
+            // Another arc can run along it, and then stands for it.
+            let reach = BESIDE * tol;
+            let along: Vec<&(u32, Vec<[Point; 2]>)> = (arcs.iter())
+                .filter(|(_, s)| fold::touches(s, &l.line, reach))
+                .collect();
+            let all: Vec<[Point; 2]> = along.iter().flat_map(|(_, s)| s).copied().collect();
+            if fold::within(&all, &l.line, reach) {
+                for (id, _) in along {
+                    let mut given = trace.origins(*id);
+                    given.push(l.arc);
+                    given.sort_unstable();
+                    given.dedup();
+                    trace.origins.insert(*id, given);
+                }
+                continue;
+            }
+            // Outside the regions its path would be a hanging arc.
+            let inside = (l.line.windows(2))
+                .flat_map(|w| regions.clip([w[0], w[1]]))
+                .any(|part| dist(part[0], part[1]) >= tol);
+            if !inside {
+                l.reason = "has no region on either side".into();
+            }
+        }
+        trace.left_out.push(l);
+    }
 }
 
 /// Steps 1 to 4 once.
 fn fix_pass(
     input: &FaceCentricInput,
     tol: f64,
+    unfold: &HashSet<u32>,
     rep: &mut FixReport,
     roles: Option<&mut ArcRoles<'_>>,
+    trace: &mut Trace,
 ) -> Result<FaceCentricInput, FcError> {
     let mut reg = Registry::new(tol);
     // 1. Nodes, in input order; a node within the tolerance of an earlier one
     //    merges into it.
     let mut node_pid: HashMap<u32, usize> = HashMap::new();
+    let mut node_at: HashMap<u32, Point> = HashMap::new();
     for n in &input.nodes {
         let before = reg.pts.len();
         let pid = reg.get_or_add([n.x, n.y]);
@@ -291,41 +581,121 @@ fn fix_pass(
             rep.snapped_nodes += 1;
         }
         node_pid.insert(n.id, pid);
+        node_at.insert(n.id, [n.x, n.y]);
     }
-    // Arc polylines with snapped ends and no near-duplicate vertices.
+    // Arc polylines with snapped ends, no near-duplicate vertices and, for the
+    // arcs `unfold`, no stretch drawn twice.
+    let snapped: HashMap<u32, Point> = (node_pid.iter())
+        .map(|(&id, &pid)| (id, reg.pts[pid]))
+        .collect();
+    let drawn = drawn_lines(input, Some(&snapped));
+    let shortest = shortest_kept(input, &drawn, tol);
+    let to_unfold: Vec<bool> = (input.arcs.iter())
+        .map(|a| {
+            !unfold.is_empty()
+                && trace
+                    .origins(a.id)
+                    .iter()
+                    .any(|given| unfold.contains(given))
+        })
+        .collect();
+    let unfolded: Vec<Option<Unfolded>> = (0..drawn.len())
+        .map(|ai| {
+            // Another arc meets this one at `p`, an end of it.
+            let connected = |p: Point| {
+                let mut others = drawn.iter().enumerate().filter(|(k, _)| *k != ai);
+                others.any(|(_, l)| l.windows(2).any(|w| project(p, w[0], w[1]).1 < tol))
+            };
+            to_unfold[ai]
+                .then(|| fold::unfold(&drawn[ai], tol, shortest[ai], &connected))
+                .flatten()
+        })
+        .collect();
+    // An end that a fold gives up no longer attracts anything.
+    let ends_of = |a: &ArcSpec| [node_pid[&a.from], node_pid[&a.to]];
+    let folded_ends: Vec<usize> = (input.arcs.iter().zip(&unfolded))
+        .filter(|(_, u)| u.is_some())
+        .flat_map(|(a, _)| ends_of(a))
+        .collect();
+    if !folded_ends.is_empty() {
+        let used: HashSet<usize> = (input.arcs.iter().zip(&unfolded))
+            .filter(|(_, u)| u.is_none())
+            .flat_map(|(a, _)| ends_of(a))
+            .collect();
+        let end_of_path = |i: usize| {
+            let mut paths = unfolded.iter().flatten().flat_map(|u| &u.paths);
+            paths.any(|p| p[0] == reg.pts[i] || p[p.len() - 1] == reg.pts[i])
+        };
+        let given_up: Vec<usize> = (folded_ends.into_iter())
+            .filter(|&i| !used.contains(&i) && !end_of_path(i))
+            .collect();
+        given_up.into_iter().for_each(|i| reg.retire(i));
+    }
     struct Line {
         arc: usize,
         pts: Vec<Point>,
         ends: [usize; 2],
     }
     let mut lines: Vec<Line> = Vec::new();
+    // Length of each arc as drawn; its pieces share its face count by length.
+    let mut arc_len = vec![0.0; input.arcs.len()];
     for (ai, a) in input.arcs.iter().enumerate() {
-        let (s, e) = (node_pid[&a.from], node_pid[&a.to]);
-        let mut pts = vec![reg.pts[s]];
-        for &v in &a.vertices {
-            if dist(v, pts[pts.len() - 1]) < tol {
+        let paths: Vec<(&[Point], [usize; 2])> = match &unfolded[ai] {
+            None => vec![(&drawn[ai], ends_of(a))],
+            Some(u) => {
+                for stretch in &u.short {
+                    rep.dropped_short_arcs += 1;
+                    trace.leave_out(a.id, stretch, &too_short(shortest[ai]));
+                }
+                rep.duplicate_pieces += usize::from(!u.paths.is_empty());
+                arc_len[ai] = length_of(&drawn[ai]);
+                (u.paths.iter())
+                    .map(|p| {
+                        (
+                            &p[..],
+                            [p[0], p[p.len() - 1]].map(|end| reg.get_or_add(end)),
+                        )
+                    })
+                    .collect()
+            }
+        };
+        for (path, ends) in paths {
+            let mut pts = vec![reg.pts[ends[0]]];
+            for &v in &path[1..path.len() - 1] {
+                if dist(v, pts[pts.len() - 1]) < tol {
+                    rep.dropped_vertices += 1;
+                    continue;
+                }
+                pts.push(v);
+            }
+            let end = reg.pts[ends[1]];
+            while pts.len() > 1 && dist(pts[pts.len() - 1], end) < tol {
+                pts.pop();
                 rep.dropped_vertices += 1;
+            }
+            pts.push(end);
+            let (length, closed) = (length_of(&pts), ends[0] == ends[1]);
+            if length < tol || (closed && pts.len() < 4) {
+                rep.dropped_short_arcs += 1;
+                if length < tol {
+                    // As drawn: snapping can have put all of it at one point.
+                    let mut line = path.to_vec();
+                    if unfolded[ai].is_none() {
+                        line[0] = node_at[&a.from];
+                        *line.last_mut().expect("two ends") = node_at[&a.to];
+                    }
+                    let reason = format!("fits within the fix tolerance, {}", rounded(tol));
+                    trace.leave_out(a.id, &line, &reason);
+                } else {
+                    trace.leave_out(a.id, path, "");
+                }
                 continue;
             }
-            pts.push(v);
+            if unfolded[ai].is_none() {
+                arc_len[ai] = length;
+            }
+            lines.push(Line { arc: ai, pts, ends });
         }
-        let end = reg.pts[e];
-        while pts.len() > 1 && dist(pts[pts.len() - 1], end) < tol {
-            pts.pop();
-            rep.dropped_vertices += 1;
-        }
-        pts.push(end);
-        let length: f64 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
-        let closed = s == e;
-        if length < tol || (closed && pts.len() < 3) || (!closed && pts.len() < 2) {
-            rep.dropped_short_arcs += 1;
-            continue;
-        }
-        lines.push(Line {
-            arc: ai,
-            pts,
-            ends: [s, e],
-        });
     }
     // 2. Intersections of every pair of segments whose boxes, grown by the
     //    tolerance, meet. The boxes are swept in x, so that one long segment
@@ -460,18 +830,23 @@ fn fix_pass(
                          end: usize,
                          p: Point| {
             if end == *start && cur.len() < 3 {
-                // Out to a vertex and back: two copies of one segment. Keep
-                // one, as step 4 does.
+                // Out to a vertex and back, where snapping brought the two ends
+                // together: two copies of one segment.
                 if let [from, tip] = cur[..] {
-                    let pid = reg.get_or_add(tip);
-                    let tip = reg.pts[pid];
-                    pieces.push(Piece {
-                        arc: l.arc,
-                        pts: vec![from, tip],
-                        ends: [end, pid],
-                        length: dist(from, tip),
-                    });
-                    rep.duplicate_pieces += 1;
+                    if to_unfold[l.arc] && dist(from, tip) >= shortest[l.arc] {
+                        let pid = reg.get_or_add(tip);
+                        let tip = reg.pts[pid];
+                        pieces.push(Piece {
+                            arc: l.arc,
+                            pts: vec![from, tip],
+                            ends: [end, pid],
+                            length: dist(from, tip),
+                        });
+                        rep.duplicate_pieces += 1;
+                    } else {
+                        rep.dropped_short_arcs += 1;
+                        trace.leave_out(input.arcs[l.arc].id, &[from, tip], "");
+                    }
                 }
                 cur.clear();
                 cur.push(p);
@@ -518,15 +893,16 @@ fn fix_pass(
         a.iter()
             .all(|&p| b.windows(2).any(|w| project(p, w[0], w[1]).1 < tol))
     };
-    let mut keep = vec![true; pieces.len()];
+    // The piece kept instead of each duplicate.
+    let mut kept: Vec<Option<usize>> = vec![None; pieces.len()];
     for i in 0..pieces.len() {
-        if !keep[i] {
+        if kept[i].is_some() {
             continue;
         }
         for j in i + 1..pieces.len() {
             let same_ends = (pieces[i].ends == pieces[j].ends)
                 || (pieces[i].ends == [pieces[j].ends[1], pieces[j].ends[0]]);
-            if keep[j]
+            if kept[j].is_none()
                 && same_ends
                 && close_to(&pieces[j].pts, &pieces[i].pts)
                 && close_to(&pieces[i].pts, &pieces[j].pts)
@@ -543,7 +919,7 @@ fn fix_pass(
                         .and_then(|r| r.tag.map(|name| (r.role, name)));
                     match (lhs, rhs) {
                         (None, Some(_)) => {
-                            keep[i] = false;
+                            kept[i] = Some(j);
                             break;
                         }
                         (Some((role_a, name_a)), Some((role_b, name_b)))
@@ -564,10 +940,21 @@ fn fix_pass(
                         _ => {}
                     }
                 }
-                keep[j] = false;
+                kept[j] = Some(i);
             }
         }
     }
+    // The input arcs each piece stands for: its own, and those of the pieces it
+    // is kept for.
+    let mut origins: Vec<Vec<u32>> = vec![Vec::new(); pieces.len()];
+    for (j, p) in pieces.iter().enumerate() {
+        let mut i = j;
+        while let Some(k) = kept[i] {
+            i = k;
+        }
+        origins[i].extend(trace.origins(input.arcs[p.arc].id));
+    }
+    trace.origins.clear();
     // Nodes: original nodes keep their ids, new shared points get new ids.
     let mut max_node = input.nodes.iter().map(|n| n.id).max().unwrap_or(0);
     let mut pid_node: HashMap<usize, u32> = HashMap::new();
@@ -583,16 +970,10 @@ fn fix_pass(
     };
     let mut max_arc = input.arcs.iter().map(|a| a.id).max().unwrap_or(0);
     let mut first_piece = vec![true; input.arcs.len()];
-    let arc_len: Vec<f64> = lines
-        .iter()
-        .map(|l| l.pts.windows(2).map(|w| dist(w[0], w[1])).sum())
-        .collect();
-    let line_of: HashMap<usize, usize> =
-        lines.iter().enumerate().map(|(i, l)| (l.arc, i)).collect();
     let mut next_roles = roles.as_ref().map(|_| ArcRoles::new());
     let mut arcs: Vec<ArcSpec> = Vec::new();
-    for (p, k) in pieces.iter().zip(&keep) {
-        if !k {
+    for ((p, kept), mut from) in pieces.iter().zip(&kept).zip(origins) {
+        if kept.is_some() {
             continue;
         }
         let src = &input.arcs[p.arc];
@@ -607,7 +988,12 @@ fn fix_pass(
         {
             next.insert(id, *role);
         }
-        let total = arc_len[line_of[&p.arc]];
+        from.sort_unstable();
+        from.dedup();
+        if from != [id] {
+            trace.origins.insert(id, from);
+        }
+        let total = arc_len[p.arc];
         let mut a = src.clone();
         a.id = id;
         a.from = node_of(p.ends[0], rep);
@@ -776,6 +1162,239 @@ mod tests {
         }
     }
 
+    /// A square of 100 with 10 long faces, and `lines` in it as arcs 5, 6, ...
+    fn square_with<L: AsRef<[Point]>>(lines: &[L]) -> FaceCentricInput {
+        let corners = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
+        let mut nodes: Vec<(u32, f64, f64)> =
+            (1..).zip(corners).map(|(i, (x, y))| (i, x, y)).collect();
+        let mut arcs: Vec<(u32, u32, u32, &[Point])> =
+            (1..=4).map(|i| (i, i, i % 4 + 1, &[][..])).collect();
+        for (id, line) in (5..).zip(lines.iter().map(L::as_ref)) {
+            let last = line.len() - 1;
+            let mut node = |p: Point| {
+                let new = nodes.len() as u32 + 1;
+                nodes.push((new, p[0], p[1]));
+                new
+            };
+            let from = node(line[0]);
+            let to = if line[last] == line[0] {
+                from
+            } else {
+                node(line[last])
+            };
+            arcs.push((id, from, to, &line[1..last]));
+        }
+        input_with_vertices(&nodes, &arcs)
+    }
+
+    /// The fix now, and as it was up to 0.2.0.
+    fn now_and_before(
+        i: &FaceCentricInput,
+        tol: f64,
+    ) -> [Result<(FaceCentricInput, Trace), FcError>; 2] {
+        [Folds::Keep, Folds::Drop].map(|folds| {
+            let mut trace = Trace::default();
+            fix_traced(i, tol, folds, None, &mut trace).map(|(out, _)| (out, trace))
+        })
+    }
+
+    /// Lines that run back along themselves in every way of drawing them, with
+    /// the tolerance of the join (1% of a face) and without it. The fix used to
+    /// fail, to lose the line, or to leave both sides beside each other.
+    #[test]
+    fn a_folded_line_becomes_one_path_however_it_is_drawn() {
+        let (join, fine) = (0.1, RAS2025_TOLERANCE);
+        let w = 0.075;
+        // Two legs of 40 and 30, 90 degrees apart.
+        let bent = [
+            [20.0, 20.0],
+            [60.0, 20.0],
+            [60.0, 50.0],
+            [60.0 - w, 50.0],
+            [60.0 - w, 20.0 + w],
+            [20.0, 20.0 + w],
+            [20.0, 20.0],
+        ];
+        let (a, b) = ([20.0, 40.0], [70.0, 40.0]);
+        let cases: [(&str, f64, &[Point], f64); 8] = [
+            (
+                "a wall with more vertices on one side",
+                join,
+                &[a, [45.0, 40.0], b, [70.0, 40.0 + w], [20.0, 40.0 + w], a],
+                50.0,
+            ),
+            (
+                "the same, open",
+                join,
+                &[a, [45.0, 40.0], b, [70.0, 40.0 + w], [20.0, 40.0 + w]],
+                50.0,
+            ),
+            (
+                "back part of the way beside itself",
+                join,
+                &[a, b, [70.0, 40.0 + w], [40.0, 40.0 + w]],
+                50.0,
+            ),
+            ("a wall that bends", join, &bent, 70.0),
+            ("out and back", fine, &[a, b, a], 50.0),
+            ("back part of the way", fine, &[a, b, [40.0, 40.0]], 50.0),
+            (
+                "back part of the way after a bend",
+                fine,
+                &[a, [40.0, 40.0], [60.0, 60.0], [50.0, 50.0]],
+                20.0 + 20.0 * 2f64.sqrt(),
+            ),
+            (
+                "a spur",
+                fine,
+                &[a, [40.0, 40.0], [40.0, 70.0], [40.0, 40.0], b],
+                80.0,
+            ),
+        ];
+        for (name, tol, line, length) in cases {
+            let i = square_with(&[line]);
+            let [now, before] = now_and_before(&i, tol);
+            let covered = |out: &FaceCentricInput| {
+                let arcs = geoms(out);
+                let segments: Vec<_> = arcs
+                    .iter()
+                    .flat_map(|g| fold::segments(&g.points))
+                    .collect();
+                fold::within(&segments, line, 1.5 * tol)
+            };
+            let (out, trace) = now.expect(name);
+            assert!(planar(&out) && covered(&out), "{name}");
+            assert_eq!(trace.left_out, [], "{name}");
+            // All of it once, in arcs no shorter than those drawn.
+            let lengths: Vec<f64> = geoms(&out)[4..]
+                .iter()
+                .map(|g| length_of(&g.points))
+                .collect();
+            let total: f64 = lengths.iter().sum();
+            assert!((total - length).abs() < 1.5 * tol, "{name}: {lengths:?}");
+            assert!(lengths.iter().all(|&l| l > 19.0), "{name}: {lengths:?}");
+            // Before, only the open wall drawn unevenly was all there: twice.
+            let twice = |out: &FaceCentricInput| {
+                geoms(out)[4..]
+                    .iter()
+                    .map(|g| length_of(&g.points))
+                    .sum::<f64>()
+                    > length + 1.0
+            };
+            let wrong = before.map_or(true, |(b, _)| !covered(&b) || twice(&b));
+            assert!(wrong, "{name}");
+        }
+    }
+
+    /// The sides of a spike start 1.6 tolerances apart, so the line does not fold
+    /// there, but both snap to the end of another arc.
+    #[test]
+    fn a_spike_that_snapping_folds_is_kept_once() {
+        let (left, right) = ([44.92, 40.0], [45.08, 40.0]);
+        let spike = vec![[20.0, 40.0], left, [45.0, 60.0], right, [70.0, 40.0]];
+        let i = square_with(&[spike, vec![[45.0, 40.0], [45.0, 20.0]]]);
+        let [now, before] = now_and_before(&i, 0.1).map(|r| r.unwrap());
+        let total = |out: &FaceCentricInput| -> f64 {
+            let arcs = geoms(out);
+            arcs[4..].iter().map(|g| length_of(&g.points)).sum()
+        };
+        assert!((total(&before.0) - 70.0).abs() < 0.1);
+        assert!((total(&now.0) - 90.0).abs() < 0.1);
+        assert!(planar(&now.0));
+        assert_eq!(now.1.left_out, []);
+    }
+
+    /// What the fix up to 0.2.0 cleaned away, or kept, without losing a stretch
+    /// stays exactly as it was.
+    #[test]
+    fn nothing_changes_where_no_stretch_is_lost() {
+        let (a, b, m) = ([20.0, 40.0], [70.0, 40.0], [45.0, 40.0]);
+        let (join, fine) = (0.1, RAS2025_TOLERANCE);
+        let wall = vec![a, b, [70.0, 40.075], [20.0, 40.075], a];
+        let across = vec![[40.0, 20.0], [50.0, 60.0]];
+        let out = vec![a, [100.0, 40.0], [130.0, 40.0], [100.0, 40.0]];
+        let cases = [
+            ("a line", join, vec![vec![a, m, b]]),
+            ("two lines that cross", join, vec![vec![a, b], across]),
+            (
+                "0.0005 too far and back",
+                fine,
+                vec![vec![a, m, [45.0005, 40.0], m, b]],
+            ),
+            (
+                "0.0002 to the side",
+                fine,
+                vec![vec![a, m, [45.0, 40.0002], m, b]],
+            ),
+            (
+                "0.9 back along itself",
+                fine,
+                vec![vec![a, m, [44.1, 40.0], b]],
+            ),
+            (
+                "0.9 past a corner",
+                fine,
+                vec![vec![a, [70.9, 40.0], b, [70.0, 60.0]]],
+            ),
+            ("a hook of 0.9", join, vec![vec![a, b, [69.1, 40.09]]]),
+            // Another arc stands for the wall, or it lies outside the square.
+            (
+                "a wall beside a line",
+                join,
+                vec![wall, vec![[10.0, 40.16], [80.0, 40.16]]],
+            ),
+            ("outside", fine, vec![out]),
+            (
+                "outside, with its end back inside",
+                join,
+                vec![vec![a, [130.0, 40.0], [99.5, 40.05]]],
+            ),
+        ];
+        for (name, tol, lines) in cases {
+            let [now, before] = now_and_before(&square_with(&lines), tol).map(|r| r.expect(name));
+            let json = |(i, _): &(FaceCentricInput, Trace)| serde_json::to_string(i).unwrap();
+            assert_eq!(json(&now), json(&before), "{name}");
+            let unnamed = now.1.left_out.iter().any(|l| l.reason.is_empty());
+            assert!(!unnamed, "{name}: {:?}", now.1.left_out);
+        }
+        // This failed. What is left out is less than a tenth of a face.
+        let i = square_with(&[[a, [70.9, 40.0], b]]);
+        let [now, before] = now_and_before(&i, fine);
+        assert!(matches!(before, Err(FcError::ArcSelfIntersection { .. })));
+        let (out, trace) = now.unwrap();
+        assert!(planar(&out));
+        let left_out: Vec<_> = (trace.left_out.iter())
+            .map(|l| (l.arc, &*l.reason))
+            .collect();
+        assert_eq!(left_out, [(5, &*too_short(1.0))]);
+    }
+
+    /// An arc stands for every line whose piece it replaces, here a wall that
+    /// is folded flat beside another line.
+    #[test]
+    fn an_arc_knows_the_lines_it_stands_for() {
+        let wall = [
+            [20.0, 40.0],
+            [70.0, 40.0],
+            [70.0, 40.075],
+            [20.0, 40.075],
+            [20.0, 40.0],
+        ];
+        let i = square_with(&[&wall[..], &[[20.0, 40.0], [90.0, 40.0]]]);
+        let [now, before] = now_and_before(&i, 0.1).map(Result::unwrap);
+        for (out, trace) in [now, before] {
+            let of = |id: u32| {
+                let arcs = out
+                    .arcs
+                    .iter()
+                    .filter(|a| trace.origins(a.id).contains(&id));
+                arcs.count()
+            };
+            assert!(of(5) >= 1 && of(6) >= 1, "{:?}", out.arcs);
+            assert_eq!(trace.left_out, []);
+        }
+    }
+
     /// Two lines crossing exactly at a vertex both carry (snapped digitizing
     /// in BLE breakline networks): no segment pair crosses properly, so
     /// only the shared vertex can split them.
@@ -861,6 +1480,19 @@ mod tests {
         assert_eq!(again.arcs.len(), out.arcs.len());
     }
 
+    /// An arc whose ends stop half a tolerance short of the two sides, in x and
+    /// in y, still splits them.
+    #[test]
+    fn ends_a_hair_short_of_other_arcs_split_them() {
+        let (near, far) = (0.00005, 99.99995);
+        for [a, b] in [[[near, 50.0], [far, 50.0]], [[50.0, near], [50.0, far]]] {
+            let i = square_with(&[[a, b]]);
+            let (out, r) = fix_conceptual(&i, RAS2025_TOLERANCE).unwrap();
+            assert_eq!((r.t_junctions, out.arcs.len()), (2, 7), "{r:?}");
+            assert!(planar(&out));
+        }
+    }
+
     /// A T-junction (an arc ending on another arc's interior), nodes within
     /// the tolerance, and an overlapping duplicate arc.
     #[test]
@@ -921,43 +1553,5 @@ mod tests {
             )
             .is_ok()
         );
-    }
-
-    /// A square of 100 with 10 long faces, and `lines` in it as arcs 5, 6, ...
-    fn square_with<L: AsRef<[Point]>>(lines: &[L]) -> FaceCentricInput {
-        let corners = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
-        let mut nodes: Vec<(u32, f64, f64)> =
-            (1..).zip(corners).map(|(i, (x, y))| (i, x, y)).collect();
-        let mut arcs: Vec<(u32, u32, u32, &[Point])> =
-            (1..=4).map(|i| (i, i, i % 4 + 1, &[][..])).collect();
-        for (id, line) in (5..).zip(lines.iter().map(L::as_ref)) {
-            let last = line.len() - 1;
-            let mut node = |p: Point| {
-                let new = nodes.len() as u32 + 1;
-                nodes.push((new, p[0], p[1]));
-                new
-            };
-            let from = node(line[0]);
-            let to = if line[last] == line[0] {
-                from
-            } else {
-                node(line[last])
-            };
-            arcs.push((id, from, to, &line[1..last]));
-        }
-        input_with_vertices(&nodes, &arcs)
-    }
-
-    /// An arc whose ends stop half a tolerance short of the two sides, in x and
-    /// in y, still splits them.
-    #[test]
-    fn ends_a_hair_short_of_other_arcs_split_them() {
-        let (near, far) = (0.00005, 99.99995);
-        for [a, b] in [[[near, 50.0], [far, 50.0]], [[50.0, near], [50.0, far]]] {
-            let i = square_with(&[[a, b]]);
-            let (out, r) = fix_conceptual(&i, RAS2025_TOLERANCE).unwrap();
-            assert_eq!((r.t_junctions, out.arcs.len()), (2, 7), "{r:?}");
-            assert!(planar(&out));
-        }
     }
 }

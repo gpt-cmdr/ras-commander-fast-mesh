@@ -31,7 +31,8 @@ pub mod repair;
 pub mod text;
 
 use crate::export::{AreaExport, AreaSettings, dss_now};
-use crate::face_centric::from701::{LINE_DROPPED, LINE_LOST};
+use crate::face_centric::coverage::{LINE_DROPPED, LINE_LOST, LINE_MOVED, MOVED_FRACTION};
+use crate::face_centric::fix::rounded;
 use crate::face_centric::{self, FaceCentricInput};
 use crate::geom::{self, Point};
 use crate::gtext::{self, GeometryText, TextArea};
@@ -39,6 +40,7 @@ use crate::legacy::{self, LegacyOptions, seeds};
 use crate::settings::{LegacyMeshSettings, Setting};
 use crate::validate::{self, Severity, ValidationOptions};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -471,7 +473,7 @@ pub struct DerivedConceptual {
 /// Where an area's conceptual mesh comes from.
 enum ConceptualSource<'a> {
     Json(&'a Path),
-    Derived(Box<face_centric::from701::Derived>),
+    Derived(Box<face_centric::from701::Traced>),
     /// A native RAS2025 project (`*.ras`) or geometry (`*.h5`).
     Ras2025(&'a Path),
 }
@@ -564,12 +566,15 @@ fn listed(items: Vec<String>) -> String {
     s
 }
 
-/// One `derivation.lost_lines` record as text.
-fn lost_line(l: &Value) -> String {
-    let mut s = format!("{} {}", l["feature"].as_str().unwrap_or("line"), l["name"]);
+/// One `derivation.lost_lines` or `moved_lines` record as text.
+fn line_record(l: &Value) -> String {
+    let feature = l["feature"].as_str().unwrap_or("line").replace('_', " ");
+    let mut s = format!("{feature} {}", l["name"]);
     if let (Some(lost), Some(length)) = (l["lost_length"].as_f64(), l["length"].as_f64()) {
-        let [x, y] = [0, 1].map(|i| l["near"][i].as_f64().unwrap_or(f64::NAN));
-        s += &format!(", {lost:.1} of {length:.1} near ({x:.1}, {y:.1})");
+        s += &format!(", {} of {}", rounded(lost), rounded(length));
+    }
+    if let [Some(x), Some(y)] = [0, 1].map(|i| l["near"][i].as_f64()) {
+        s += &format!(" near ({x:.3}, {y:.3})");
     }
     s + &format!(": {}", l["reason"].as_str().unwrap_or(""))
 }
@@ -585,7 +590,7 @@ fn derive_area(
     enforced: lines::AreaLines,
     src: &lines::SourceFeatures,
     tags: Option<&face_centric::tagmap::TagOptions>,
-) -> Result<(face_centric::from701::Derived, Vec<String>), PipelineError> {
+) -> Result<(face_centric::from701::Traced, Vec<String>), PipelineError> {
     use face_centric::from701::{self, AreaRegionType, DeriveError, DeriveOptions};
     let name = a.name.clone();
     let region_type = match req.region_type.as_deref() {
@@ -639,7 +644,7 @@ fn derive_area(
         tags: tags.cloned(),
         ..DeriveOptions::default()
     };
-    let mut derived = from701::derive_meshable(&area, &opts).map_err(|e| match e {
+    let mut traced = from701::derive_meshable_traced(&area, &opts).map_err(|e| match e {
         DeriveError::Tag(_) => PipelineError::Input(format!("area {name:?}: {e}")),
         DeriveError::Unsupported { .. } => {
             PipelineError::Unsupported(format!("area {name:?}: {e}"))
@@ -650,6 +655,7 @@ fn derive_area(
             message: e.to_string(),
         },
     })?;
+    let derived = &mut traced.derived;
     if let Some(h) = inferred
         && let Some(list) = derived.provenance["approximations"].as_array_mut()
     {
@@ -693,44 +699,26 @@ fn derive_area(
              not in the derived conceptual mesh"
         ));
     }
-    let records = |key: &str| {
-        derived.provenance[key]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-    };
-    let lost: Vec<String> = records("lost_lines").iter().map(lost_line).collect();
-    if !lost.is_empty() {
-        warnings.push(format!(
-            "area {name:?}: {} supplied line(s) are missing from the mesh, whole or in part: {} \
-             (manifest areas[].derivation.lost_lines)",
-            lost.len(),
-            listed(lost)
-        ));
-    }
-    let moved: Vec<String> = records("merged_lines")
-        .iter()
-        .filter(|m| {
-            m["onto"] == "perimeter"
-                && m["max_offset"].as_f64() > derived.provenance["merge_tolerance"].as_f64()
-        })
-        .map(|m| {
-            let (feature, offset) = (m["feature"].as_str(), m["max_offset"].as_f64());
-            format!(
-                "{} {}, up to {:.1} away",
-                feature.unwrap_or("line"),
-                m["name"],
-                offset.unwrap_or(f64::NAN)
-            )
-        })
-        .collect();
-    if !moved.is_empty() {
-        warnings.push(format!(
-            "area {name:?}: {} line(s) follow the area perimeter, which stands in for them: {} \
-             (manifest areas[].derivation.merged_lines)",
-            moved.len(),
-            listed(moved)
-        ));
+    for (key, what) in [
+        (
+            "lost_lines",
+            "are missing from the mesh, whole or in part, or cannot be checked",
+        ),
+        (
+            "moved_lines",
+            "are more than 3% of their face length away from the arcs that stand for them",
+        ),
+    ] {
+        let records = derived.provenance[key].as_array().into_iter().flatten();
+        let records: Vec<String> = records.map(line_record).collect();
+        if !records.is_empty() {
+            warnings.push(format!(
+                "area {name:?}: {} supplied line(s) {what}: {} (manifest \
+                 areas[].derivation.{key})",
+                records.len(),
+                listed(records)
+            ));
+        }
     }
     let n_appr = derived.provenance["approximations"]
         .as_array()
@@ -741,7 +729,66 @@ fn derive_area(
              (manifest areas[].derivation.approximations)"
         ));
     }
-    Ok((derived, warnings))
+    Ok((traced, warnings))
+}
+
+/// Supplied lines that faces leave by more than [`MOVED_FRACTION`] of their
+/// length, because the bends of the line would cross another face there: the
+/// farthest place of each line. `lines` names the lines of a derived mesh by arc.
+fn straightened_lines(
+    straightened: &[face_centric::Straightened],
+    lines: &HashMap<u32, Vec<String>>,
+) -> Vec<Value> {
+    let mut worst: BTreeMap<String, &face_centric::Straightened> = BTreeMap::new();
+    let far = |s: &&face_centric::Straightened| s.distance > MOVED_FRACTION * s.face_length;
+    for s in straightened.iter().filter(far) {
+        for arc in &s.arcs {
+            let names = lines.get(arc).cloned();
+            for name in names.unwrap_or_else(|| vec![format!("arc {arc}")]) {
+                let w = worst.entry(name).or_insert(s);
+                if s.distance > w.distance {
+                    *w = s;
+                }
+            }
+        }
+    }
+    (worst.into_iter())
+        .map(|(name, s)| {
+            json!({
+                "code": LINE_MOVED, "line": name, "moved_by": s.distance, "near": s.at,
+                "face_length": s.face_length,
+            })
+        })
+        .collect()
+}
+
+/// What "Fix Conceptual Mesh" took out of a supplied conceptual mesh.
+fn removed_arcs(
+    stats: &face_centric::BuildStats,
+    left_out: &[face_centric::fix::LeftOut],
+) -> Vec<String> {
+    let mut out: Vec<String> = (left_out.iter())
+        .map(|l| {
+            let [x, y] = l.line[l.line.len() / 2];
+            let reason = match l.reason.as_str() {
+                "" => "it could not be kept",
+                reason => reason,
+            };
+            format!(
+                "Fix Conceptual Mesh left out {} of arc {} near ({x:.3}, {y:.3}): {reason}",
+                rounded(face_centric::tagmap::polyline_length(&l.line)),
+                l.arc
+            )
+        })
+        .collect();
+    let hanging = stats.fix.as_ref().map_or(0, |f| f.hanging_arcs_removed);
+    if hanging > 0 {
+        out.push(format!(
+            "Fix Conceptual Mesh removed {hanging} arc(s) with no region on either side (manifest \
+             areas[].build_stats.fix)"
+        ));
+    }
+    out
 }
 
 /// Why `hec701-exact` keeps `face_crossing` as a warning. HEC-RAS 7.0.1 has
@@ -984,7 +1031,7 @@ fn validation_json(r: &validate::Report) -> Value {
 }
 
 fn mesh_stats_json(m: &crate::topology::MeshTopology) -> Value {
-    let mut sides = std::collections::BTreeMap::new();
+    let mut sides = BTreeMap::new();
     for c in &m.cells {
         *sides.entry(c.len()).or_insert(0usize) += 1;
     }
@@ -1362,6 +1409,8 @@ fn face_centric_area(
     // The input, its manifest record and, for a derived one, the JSON written
     // next to the manifest.
     let derived_701 = matches!(&source, ConceptualSource::Derived(_));
+    // The supplied lines that the arcs of a derived input stand for.
+    let mut lines = HashMap::new();
     let (input, input_record, json_input, derived_file) = match source {
         ConceptualSource::Json(json_path) => {
             let raw = std::fs::read(json_path).map_err(|e| fsx::io_err(json_path, e))?;
@@ -1401,7 +1450,9 @@ fn face_centric_area(
             };
             (input, record, Some(digest), Some(file))
         }
-        ConceptualSource::Derived(d) => {
+        ConceptualSource::Derived(t) => {
+            lines = t.lines;
+            let d = t.derived;
             let bytes = serde_json::to_vec_pretty(&d.input)
                 .map_err(|e| PipelineError::Internal(e.to_string()))?;
             let sha = fsx::sha256_bytes(&bytes);
@@ -1428,19 +1479,30 @@ fn face_centric_area(
             (d.input, record, None, Some(file))
         }
     };
-    let mut mesh = face_centric::generate(&input).map_err(|e| mesh_err(e.to_string()))?;
-    // Arcs that `fix_conceptual` removed from a supplied conceptual mesh. A
-    // derived one arrives fixed and lists its own losses.
-    let removed = mesh.stats.fix.as_ref().and_then(|f| {
-        (f.dropped_short_arcs + f.hanging_arcs_removed > 0).then(|| {
-            format!(
-                "Fix Conceptual Mesh removed {} arc(s) shorter than {} and {} with no region on \
-                 either side (manifest areas[].build_stats.fix)",
-                f.dropped_short_arcs, f.tolerance, f.hanging_arcs_removed
-            )
+    let (mut mesh, notes) =
+        face_centric::generate_noted(&input).map_err(|e| mesh_err(e.to_string()))?;
+    // A derived input arrives fixed and lists its own losses.
+    let removed = removed_arcs(&mesh.stats, &notes.left_out);
+    if !removed.is_empty() {
+        warnings_in.push(format!("area {name:?}: {}", listed(removed.clone())));
+    }
+    let straightened = straightened_lines(&notes.straightened, &lines);
+    let away: Vec<String> = (straightened.iter())
+        .map(|l| {
+            let [x, y] = [0, 1].map(|i| l["near"][i].as_f64().unwrap_or(f64::NAN));
+            let by = rounded(l["moved_by"].as_f64().unwrap_or(f64::NAN));
+            let line = l["line"].as_str().unwrap_or("line");
+            format!("{line}: a face is {by} away from it near ({x:.3}, {y:.3})")
         })
-    });
-    warnings_in.extend(removed.iter().map(|m| format!("area {name:?}: {m}")));
+        .collect();
+    if !away.is_empty() {
+        warnings_in.push(format!(
+            "area {name:?}: {} line(s) have straight faces where their bends would cross another \
+             face: {} (manifest areas[].straightened_lines)",
+            away.len(),
+            listed(away.clone())
+        ));
+    }
     let unrounded = mesh.topology.centers.clone();
     mesh.topology.centers = text::round_points(&mesh.topology.centers)?;
     let moved = unrounded
@@ -1501,22 +1563,25 @@ fn face_centric_area(
             &part.topology,
             &ValidationOptions::default(),
         );
-        let derivation = input.derivation.as_ref().filter(|_| k == 0);
-        for l in derivation
-            .and_then(|d| d["lost_lines"].as_array())
-            .into_iter()
-            .flatten()
-        {
-            let (severity, code) = if l["code"] == LINE_DROPPED {
-                (Severity::Warning, LINE_DROPPED)
-            } else {
-                (Severity::Error, LINE_LOST)
-            };
-            validation.add(&ValidationOptions::default(), severity, code, lost_line(l));
-        }
-        if let Some(m) = removed.as_ref().filter(|_| k == 0) {
+        if k == 0 {
             let opts = ValidationOptions::default();
-            validation.add(&opts, Severity::Warning, LINE_DROPPED, m.clone());
+            let records = |key: &str| {
+                let list = input.derivation.as_ref().and_then(|d| d[key].as_array());
+                list.into_iter().flatten()
+            };
+            for l in records("lost_lines").chain(records("moved_lines")) {
+                let (severity, code) = match l["code"].as_str() {
+                    Some(LINE_DROPPED) => (Severity::Warning, LINE_DROPPED),
+                    Some(LINE_MOVED) => (Severity::Warning, LINE_MOVED),
+                    _ => (Severity::Error, LINE_LOST),
+                };
+                validation.add(&opts, severity, code, line_record(l));
+            }
+            for (code, list) in [(LINE_DROPPED, &removed), (LINE_MOVED, &away)] {
+                for m in list {
+                    validation.add(&opts, Severity::Warning, code, m.clone());
+                }
+            }
         }
         let centers = part.topology.centers.clone();
         let mut info = json!({
@@ -1550,6 +1615,9 @@ fn face_centric_area(
             && let Some(dv) = &input.derivation
         {
             info["derivation"] = dv.clone();
+        }
+        if k == 0 && !straightened.is_empty() {
+            info["straightened_lines"] = json!(straightened);
         }
         if n_parts > 1 {
             info["split"] = json!({
@@ -2924,6 +2992,34 @@ mod tests {
             "{:?}",
             a.warnings
         );
+        assert_eq!(a.validation.count(LINE_MOVED), 1);
+        let moved = &a.info["derivation"]["moved_lines"];
+        assert_eq!(moved.as_array().unwrap().len(), 1, "{moved}");
+        assert_eq!(moved[0]["name"], "edge");
+        assert_eq!(moved[0]["moved_by"].as_f64().map(f64::round), Some(1.0));
+    }
+
+    /// A face can be straight although its line bends: the bends would cross
+    /// the next face. The conceptual mesh follows such a line, the mesh does not.
+    #[test]
+    fn lines_that_faces_cut_short_are_named() {
+        let kink = breakline("kink", &[[45., 30.], [46., 34.], [54., 34.], [55., 30.]]);
+        let flat = breakline("flat", &[[20., 30.], [25., 30.1], [30., 30.]]);
+        let text = G.to_string() + &kink + "BreakLine CellSize Min=20\n" + &flat;
+        let g = gtext::parse(&text).unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        let a = &areas[0];
+        assert_eq!(a.validation.error_count(), 0, "{:?}", a.validation.counts);
+        assert!(a.info["derivation"].get("lost_lines").is_none());
+        assert!(a.info["derivation"].get("moved_lines").is_none());
+        let lines = a.info["straightened_lines"].as_array().unwrap();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0]["line"], "breakline \"kink\"");
+        assert_eq!(lines[0]["moved_by"], 4.0);
+        assert_eq!(a.validation.count(LINE_MOVED), 1);
+        assert!(a.warnings.iter().any(|w| w.contains("\"kink\"")));
     }
 
     /// A second 2D area beside the one of [`G`].
@@ -3223,13 +3319,17 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         let a = &areas.unwrap()[0];
         assert_eq!(a.validation.error_count(), 0, "{:?}", a.validation.counts);
-        assert_eq!(a.validation.count(LINE_DROPPED), 1);
-        let said = "removed 1 arc(s) shorter than 2 and 1 with no region";
-        assert!(
-            a.warnings.iter().any(|w| w.contains(said)),
-            "{:?}",
-            a.warnings
-        );
+        assert_eq!(a.validation.count(LINE_DROPPED), 2);
+        for said in [
+            "left out 1 of arc 2 near (41.000, 30.000): fits within the fix tolerance, 2",
+            "removed 1 arc(s) with no region on either side",
+        ] {
+            assert!(
+                a.warnings.iter().any(|w| w.contains(said)),
+                "{:?}",
+                a.warnings
+            );
+        }
     }
 
     /// An area with a supplied conceptual mesh takes no lines from the text, so

@@ -866,6 +866,46 @@ fn fix_conceptual_is_opt_in() {
     assert_eq!(m.regions.iter().filter(|r| r.cells > 0).count(), 2);
 }
 
+/// An arc drawn out and back beside another one: with it, the chords cross.
+/// Such a mesh is still made, as up to 0.2.0, without the arc, and the notes
+/// name it.
+#[test]
+fn a_fold_that_breaks_the_mesh_is_left_out_and_named() {
+    let spec = |start: f64| {
+        serde_json::json!({
+            "schema": "face-centric-input/v0",
+            "options": {"default_spacing": 200.0, "arc_rules": "ras2025",
+                        "fix_conceptual": true, "fix_tolerance": 1e-4},
+            "nodes": [{"id": 1, "x": 0.0, "y": 0.0}, {"id": 2, "x": 1000.0, "y": 0.0},
+                      {"id": 3, "x": 1000.0, "y": 1000.0}, {"id": 4, "x": 0.0, "y": 1000.0},
+                      {"id": 5, "x": start, "y": 500.0}, {"id": 6, "x": 250.0, "y": 400.0},
+                      {"id": 7, "x": 250.0, "y": 600.0}],
+            "arcs": [{"id": 1, "from": 1, "to": 2}, {"id": 2, "from": 2, "to": 3},
+                     {"id": 3, "from": 3, "to": 4}, {"id": 4, "from": 4, "to": 1},
+                     {"id": 5, "from": 5, "to": 5, "vertices": [[800.0, 500.0]]},
+                     {"id": 6, "from": 6, "to": 7, "vertices": [[199.999, 500.0]]}],
+            "regions": []
+        })
+        .to_string()
+    };
+    let (m, notes) = super::generate_noted(&parse(&spec(200.0))).unwrap();
+    check(&m);
+    assert_eq!(
+        (m.topology.n_real_cells(), m.topology.faces.len()),
+        (60, 100)
+    );
+    assert_eq!(notes.left_out.len(), 1);
+    assert_eq!(notes.left_out[0].arc, 5);
+    let reason = &notes.left_out[0].reason;
+    assert!(reason.contains("the mesh fails with it"), "{reason}");
+    // Where the other arc's chord passes it, the arc is in the mesh.
+    let (m, notes) = super::generate_noted(&parse(&spec(300.0))).unwrap();
+    assert_eq!(notes.left_out, []);
+    let points = &m.topology.facepoints;
+    let along = |p: &&crate::geom::Point| p[1] == 500.0 && (300.0..=800.0).contains(&p[0]);
+    assert!(points.iter().filter(along).count() >= 3);
+}
+
 /// The segment-tree size search returns the ring search's value bit for bit
 /// (mixed face lengths, one long face, points near and far, zero growth).
 #[test]
