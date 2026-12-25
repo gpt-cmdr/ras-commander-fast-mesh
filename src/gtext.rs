@@ -49,9 +49,10 @@ pub enum GtextError {
     /// The record does not hold the number of values its header line announces:
     /// `found` is smaller than `expected` when the data end early, **and larger
     /// when more values follow than announced**, in the record itself or in a
-    /// second, different one in its block. The name covers only the first case;
-    /// it is kept because this enum is public and exhaustive, so a new variant
-    /// would break callers that match on it.
+    /// second record of its block with other points (one without points does not
+    /// count). The name covers only the first case; it is kept because this enum
+    /// is public and exhaustive, so a new variant would break callers that match
+    /// on it.
     Truncated {
         line: usize,
         key: String,
@@ -140,7 +141,7 @@ pub struct TextConnection {
     pub points: Vec<Point>,
     pub keys: BTreeMap<String, String>,
     /// `Connection Line=` could not be read (bad count or values, or a second
-    /// record that differs), so `points` do not hold.
+    /// record with other points), so `points` do not hold.
     pub unreadable: bool,
 }
 
@@ -181,11 +182,11 @@ fn split_key(line: &str) -> Option<(&str, &str)> {
     line.split_once('=')
 }
 
+/// The number of values of a record whose header announces `value` points.
 fn parse_count(line_no: usize, key: &str, value: &str) -> Result<usize, GtextError> {
-    value
-        .trim()
-        .parse::<usize>()
-        .map_err(|_| GtextError::BadCount {
+    (value.trim().parse::<usize>().ok())
+        .and_then(|points| points.checked_mul(2))
+        .ok_or_else(|| GtextError::BadCount {
             line: line_no,
             key: key.to_string(),
             value: value.to_string(),
@@ -221,7 +222,8 @@ pub fn parse_optional_f64(value: &str) -> Result<Option<f64>, String> {
 /// and 1 m, San Gabriel LBSG_501 and 504, BaldEagle g01, Weise). Dividing by
 /// the exact power, or keeping trailing zeros, is wrong on some of them.
 /// Forms outside the exact range (more than 19 digits, or a decimal scale
-/// beyond 10^27) use the standard parse.
+/// beyond 10^27) use the standard parse. A number too large for a double is
+/// `None`.
 pub fn parse_hec_f64(text: &str) -> Option<f64> {
     use crate::legacy::x87::Ext;
     // Cached x87 powers `10^k` (repeated `times(10)`) and `1 / 10^k` for
@@ -259,7 +261,10 @@ pub fn parse_hec_f64(text: &str) -> Option<f64> {
         fp_len -= 1;
     }
     let fp = &fp[..fp_len];
-    let scale = exp10 - fp.len() as i32;
+    let scale = i32::try_from(fp.len())
+        .ok()
+        .and_then(|k| exp10.checked_sub(k));
+    let standard = || t.parse::<f64>().ok().filter(|v| v.is_finite());
     let mut started = false;
     let mut sig_len = 0usize;
     let mut m: u64 = 0;
@@ -272,14 +277,14 @@ pub fn parse_hec_f64(text: &str) -> Option<f64> {
         }
         sig_len += 1;
         if sig_len > 19 {
-            return t.parse::<f64>().ok();
+            return standard();
         }
         // Any 19-digit decimal fits in u64 (max 9.99e18 < u64::MAX ~ 1.84e19).
         m = m * 10 + (b - b'0') as u64;
     }
-    if scale.checked_abs().is_none_or(|a| a > 27) {
-        return t.parse::<f64>().ok();
-    }
+    let Some(scale) = scale.filter(|s| s.unsigned_abs() <= 27) else {
+        return standard();
+    };
     let (pos, neg_pows) = &*POW10;
     let v = if scale >= 0 {
         Ext::from_u64(m).times(pos[scale as usize])
@@ -307,6 +312,16 @@ fn count_fixed_fields(line: &str) -> usize {
     }
 }
 
+/// Whether `text` is written as a decimal number, of any size: one that
+/// [`parse_hec_f64`] cannot hold is one too.
+fn is_number(text: &str) -> bool {
+    let unsigned = |s: &str| s.strip_prefix(['-', '+']).unwrap_or(s).to_string();
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let number = unsigned(text.trim());
+    let (mantissa, exponent) = number.split_once(['e', 'E']).unwrap_or((&number, "0"));
+    digits(&mantissa.replacen('.', "", 1)) && digits(&unsigned(exponent))
+}
+
 /// Whether `line` can be data of a fixed-width record: it has no `=`, and at
 /// least one of its `FIELD_WIDTH`-character fields is a number (the first
 /// fields may be blank).
@@ -315,7 +330,7 @@ fn holds_values(line: &str) -> bool {
     !line.contains('=')
         && chars
             .chunks(FIELD_WIDTH)
-            .any(|c| parse_hec_f64(&c.iter().collect::<String>()).is_some())
+            .any(|c| is_number(&c.iter().collect::<String>()))
 }
 
 /// Parse up to `limit` non-blank `FIELD_WIDTH`-character fields from one data
@@ -410,7 +425,7 @@ fn read_fixed(
             }
             Ok(buf)
         });
-    let mut out = if parts.len() == 1 {
+    let out = if parts.len() == 1 {
         parts.into_iter().next().unwrap()?
     } else {
         let mut out = Vec::with_capacity(total);
@@ -419,6 +434,17 @@ fn read_fixed(
         }
         out
     };
+    let wrong_count = |found: usize| GtextError::Truncated {
+        line: header_line,
+        key: key.to_string(),
+        expected: n,
+        found,
+    };
+    // The record ended early. Values after a blank line are not part of it, so
+    // they cannot make up for the missing ones.
+    if out.len() < n {
+        return Err(wrong_count(out.len()));
+    }
     // Values beyond the announced ones would be lost without a word: on the
     // last line read, or on the lines after it (blank lines do not hide them).
     let rest = lines[start..i].last().map_or(0, |l| count_fixed_fields(l))
@@ -427,17 +453,10 @@ fn read_fixed(
         .iter()
         .filter(|l| !l.trim().is_empty())
         .take_while(|l| holds_values(l));
-    let found = total + rest + after.map(|l| count_fixed_fields(l)).sum::<usize>();
-    if found != n {
-        return Err(GtextError::Truncated {
-            line: header_line,
-            key: key.to_string(),
-            expected: n,
-            found,
-        });
+    let surplus = rest + after.map(|l| count_fixed_fields(l)).sum::<usize>();
+    if surplus > 0 {
+        return Err(wrong_count(n + surplus));
     }
-    debug_assert_eq!(out.len(), n);
-    out.truncate(n);
     Ok((out, i))
 }
 
@@ -446,7 +465,8 @@ fn pairs(v: Vec<f64>) -> Vec<Point> {
 }
 
 /// Store the points of a block's line record. A block has one line: if a
-/// second record has other points than the first (at `line`), one is lost.
+/// second record has other points than the first (at `line`), one is lost. A
+/// record without points loses nothing.
 fn set_line(
     points: &mut Vec<Point>,
     v: Vec<f64>,
@@ -500,7 +520,7 @@ fn parse_area(lines: &[&str], i: usize, offset: usize) -> Result<(TextArea, usiz
         match key {
             "Storage Area Surface Line" | "Storage Area 2D Points" => {
                 let n = parse_count(line_no, key, value)?;
-                let (v, next) = read_fixed(lines, j + 1, 2 * n, line_no, key)?;
+                let (v, next) = read_fixed(lines, j + 1, n, line_no, key)?;
                 if key == "Storage Area Surface Line" {
                     area.perimeter = pairs(v);
                 } else {
@@ -539,7 +559,7 @@ fn parse_breakline(
         line: i + 1 + offset,
         ..Default::default()
     };
-    let mut first = None;
+    let mut first = 0;
     let mut j = i + 1;
     while j < lines.len() && !lines[j].trim().is_empty() && !is_header(lines[j]) {
         let Some((key, value)) = split_key(lines[j]) else {
@@ -550,8 +570,11 @@ fn parse_breakline(
         if key == "BreakLine Polyline" {
             let line_no = j + 1 + offset;
             let n = parse_count(line_no, key, value)?;
-            let (v, next) = read_fixed(lines, j + 1, 2 * n, line_no, key)?;
-            set_line(&mut bl.points, v, *first.get_or_insert(line_no), key)?;
+            let (v, next) = read_fixed(lines, j + 1, n, line_no, key)?;
+            if bl.points.is_empty() {
+                first = line_no;
+            }
+            set_line(&mut bl.points, v, first, key)?;
             j = next;
             continue;
         }
@@ -581,7 +604,7 @@ fn parse_connection(lines: &[&str], i: usize) -> (TextConnection, usize) {
             .or_insert_with(|| value.to_string());
         if key == "Connection Line" {
             let read = parse_count(j + 1, key, value)
-                .and_then(|n| read_fixed(lines, j + 1, 2 * n, j + 1, key))
+                .and_then(|n| read_fixed(lines, j + 1, n, j + 1, key))
                 .and_then(|(v, next)| set_line(&mut c.points, v, j + 1, key).map(|()| next));
             j = read.unwrap_or_else(|_| {
                 c.unreadable = true;
@@ -619,9 +642,7 @@ fn parse_lateral(lines: &[&str], i: usize) -> (TextLateral, usize) {
                 .map(str::to_string);
         } else if let Some(v) = line.strip_prefix("Lateral Weir Centerline=") {
             const KEY: &str = "Lateral Weir Centerline";
-            match parse_count(j + 1, KEY, v)
-                .and_then(|n| read_fixed(lines, j + 1, 2 * n, j + 1, KEY))
-            {
+            match parse_count(j + 1, KEY, v).and_then(|n| read_fixed(lines, j + 1, n, j + 1, KEY)) {
                 Ok((v, next)) => {
                     lat.centerline = pairs(v);
                     j = next;
@@ -894,6 +915,177 @@ Storage Area Point Generation Data=0,0,,
         }
     }
 
+    /// Every record of points: its key, and what a reader makes of a file that
+    /// has `record` under this key. The first two and the breakline fail the
+    /// file; a connection or lateral is marked unreadable, without an error.
+    fn read_each(record: impl Fn(&str) -> String) -> Vec<(&'static str, Result<usize, String>)> {
+        let marked = |unreadable: bool, points: &[Point]| {
+            (!unreadable)
+                .then_some(points.len())
+                .ok_or_else(|| "unreadable".to_string())
+        };
+        let read = |header: &str, key: &str| parse(&format!("{header}\n{}", record(key)));
+        let failed = |e: GtextError| e.to_string();
+        let (perimeter, seeds) = ("Storage Area Surface Line", "Storage Area 2D Points");
+        let (polyline, line) = ("BreakLine Polyline", "Connection Line");
+        let lateral = "Lateral Weir Centerline";
+        let area = |key: &str| read("Storage Area=a,,", key).map_err(failed);
+        vec![
+            (
+                perimeter,
+                area(perimeter).map(|g| g.areas[0].perimeter.len()),
+            ),
+            (seeds, area(seeds).map(|g| g.areas[0].seeds.len())),
+            (
+                polyline,
+                (read("BreakLine Name=b", polyline).map_err(failed))
+                    .map(|g| g.breaklines[0].points.len()),
+            ),
+            (line, {
+                let g = read("Connection=c,,", line).unwrap();
+                marked(g.connections[0].unreadable, &g.connections[0].points)
+            }),
+            (lateral, {
+                let g = read("Type RM Length L Ch R = 6 ,1,,,", lateral).unwrap();
+                marked(g.laterals[0].unreadable, &g.laterals[0].centerline)
+            }),
+        ]
+    }
+
+    /// A record that ends before the announced count is refused, whatever
+    /// follows the end: values after a blank line are not part of it.
+    #[test]
+    fn a_short_record_is_refused_whatever_follows_it() {
+        let row = |x: f64, y: f64| format!("{x:>16}{y:>16}\n");
+        let (two, third) = (row(100., 200.) + &row(900., 200.), row(900., 800.));
+        let corrupt = format!("{:>16}{:>16}\n", "not a number", 800.);
+        let ends = [
+            String::new(),
+            format!("\n{third}"),
+            format!("   \n{third}"),
+            format!("\t\n{third}"),
+            format!("\n\n{third}"),
+            format!("\n{corrupt}"),
+            format!("Other=1\n{third}"),
+            format!("\n{third}{third}"),
+        ];
+        // (announced, rows before the end, values read)
+        for (announced, before, found) in
+            [(3, &two, 4), (3, &String::new(), 0), (1, &String::new(), 0)]
+        {
+            for end in &ends {
+                for (key, got) in read_each(|key| format!("{key}= {announced} \n{before}{end}")) {
+                    let why = match key {
+                        "Connection Line" | "Lateral Weir Centerline" => "unreadable".to_string(),
+                        _ => format!(
+                            "line 2: {key}= announced {} values, found {found}",
+                            2 * announced
+                        ),
+                    };
+                    assert_eq!(got, Err(why), "{key}: {before:?} {end:?}");
+                }
+            }
+        }
+        // The whole record is read, and a blank line after it changes nothing.
+        for end in ["", "\n", " \t \n\n", "\nOther=1\n"] {
+            for (key, got) in read_each(|key| format!("{key}= 3 \n{two}{third}{end}")) {
+                assert_eq!(got, Ok(3), "{key}: {end:?}");
+            }
+        }
+    }
+
+    /// Counts and numbers out of range are errors like other bad ones, wherever
+    /// they stand.
+    #[test]
+    fn numbers_out_of_range_are_errors() {
+        let row = format!("{:>16}{:>16}\n", 1., 2.);
+        for count in [
+            "9223372036854775808",
+            "18446744073709551615",
+            "1e3",
+            "-1",
+            "1".repeat(40).as_str(),
+        ] {
+            // The first record, or a second one after a good one.
+            for before in ["", "good"] {
+                for (key, got) in read_each(|key| match before {
+                    "" => format!("{key}={count}\n{row}"),
+                    _ => format!("{key}= 1\n{row}{key}={count}\n{row}"),
+                }) {
+                    let line = if before.is_empty() { 2 } else { 4 };
+                    let why = match key {
+                        "Connection Line" | "Lateral Weir Centerline" => "unreadable".to_string(),
+                        _ => format!("line {line}: {key}= count {count:?} is not an integer"),
+                    };
+                    assert_eq!(got, Err(why), "{key}: {count}");
+                }
+            }
+        }
+        // As many points as a count can announce: the record is short.
+        for (_, got) in read_each(|key| format!("{key}=9223372036854775807\n{row}")) {
+            assert!(got.is_err());
+        }
+        let huge = [
+            "1e999",
+            "-1e999",
+            "1.5e2147483647",
+            "1e2147483648",
+            "9e99999999999999",
+        ];
+        let tiny = ["1e-999", "1e-2147483648", "1.2e-2147483648"];
+        for number in huge {
+            assert_eq!(parse_hec_f64(number), None, "{number}");
+            assert_eq!(parse_hec_f64(&format!("{}{number}", "1".repeat(20))), None);
+        }
+        for number in tiny {
+            assert_eq!(parse_hec_f64(number), Some(0.0), "{number}");
+        }
+        for number in huge
+            .iter()
+            .chain(&tiny)
+            .chain(&["1.2e-99999999999", "-.5", "3.", "+7E+1"])
+        {
+            // In the record, where it is read or refused, and beyond it, where it
+            // is one value too many. The first column may be blank.
+            for (key, got) in read_each(|key| format!("{key}= 1\n{:>16}{number:>16}\n", 1.)) {
+                assert_eq!(
+                    got.is_ok(),
+                    parse_hec_f64(number).is_some(),
+                    "{key}: {number}"
+                );
+            }
+            for first in ["", "5"] {
+                let more = format!("{first:>16}{number:>16}\n");
+                for (key, got) in read_each(|key| format!("{key}= 1\n{row}\n{more}")) {
+                    assert!(got.is_err(), "{key}: {more:?} was not refused");
+                }
+            }
+        }
+    }
+
+    /// What has the form of a number is a value of a record, also if it is out of
+    /// range.
+    #[test]
+    fn a_number_is_known_by_its_form() {
+        let numbers = [
+            "1e999",
+            "9e99999999999999",
+            "1.2e-99999999999",
+            "-.5",
+            "3.",
+            "+7E+1",
+        ];
+        for number in numbers {
+            assert!(is_number(number), "{number}");
+        }
+        for text in [
+            "", ".", "-", "e5", "1e", "1e+", "1.2.3", "--1", "1 2", "NaN", "inf", "0x1",
+        ] {
+            assert!(!is_number(text), "{text:?}");
+            assert_eq!(parse_hec_f64(text), None, "{text:?}");
+        }
+    }
+
     /// A block has one line: a second record with other points is refused, for
     /// one of the two would be lost.
     #[test]
@@ -922,8 +1114,14 @@ Storage Area Point Generation Data=0,0,,
             );
             assert!(connection(&t).unreadable);
         }
-        // The same record again, or an empty one, loses nothing.
+        // The same record again, or an empty one, loses nothing. The error is at
+        // the first of the two records that have points.
         let (line, empty) = (rec(1.0, 2), rec(0.0, 0));
+        let error = parse(&block(&(empty.clone() + &line), &rec(2.0, 2))).unwrap_err();
+        assert!(
+            matches!(error, GtextError::Truncated { line: 3, .. }),
+            "{error}"
+        );
         for (a, b) in [(&line, &line), (&line, &empty), (&empty, &line)] {
             let t = block(a, b);
             assert_eq!(parse(&t).unwrap().breaklines[0].points.len(), 2);

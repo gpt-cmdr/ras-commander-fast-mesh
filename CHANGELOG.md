@@ -26,14 +26,16 @@
   and the text differ, or the HDF has no such table, the text's connections are enforced, with a
   warning. The table's were enforced silently. The same line in the other vertex order counts as
   equal.
-- A `Connection Line=` record that cannot be read, or that does not hold the values it announces,
-  is a validation error (`line_lost`) in both modes, with and without a source HDF. So is a second,
-  different record in the same block. They were ignored, or named in a warning in some cases. An
-  area with a supplied conceptual mesh takes no lines from the text; there it is a warning.
-- A perimeter, seed or breakline record of the geometry text that holds more values than it
-  announces is refused, as one that holds fewer is. So is a second, different `BreakLine Polyline=`
-  in one block. The extra values, or the first line, were ignored. The library reports all of them
-  as `GtextError::Truncated`; its name stays because the enum is public.
+- **A record of the geometry text has to hold what it announces.** A `Connection Line=` that cannot be
+  read, that holds more or fewer values than it announces, or that a second record with other points
+  follows in its block, is a validation error (`line_lost`) in both modes, with and without a source
+  HDF. It was ignored, or named in a warning in some cases. Where no line of the text is enforced (an
+  area with a supplied conceptual mesh, or `--no-enforce-breaklines`) it is a warning. A perimeter,
+  seed or breakline record with more values than it announces is refused, as one with fewer is. So is
+  a second `BreakLine Polyline=` with other points in one block. The extra values, or the first line,
+  were ignored. The library reports both cases as `GtextError::Truncated`; its name stays because the
+  enum is public. A count that is too large, and an exponent that is out of range, no longer make the
+  reader panic.
 - A run warns once about each breakline that has fewer than two distinct points or touches no 2D
   area, and about each SA/2D connection of the text that has fewer than two distinct points.
 - Deriving a conceptual mesh is faster. "Fix Conceptual Mesh" finds the same crossings with a sweep
