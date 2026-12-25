@@ -81,10 +81,26 @@ BLE TXB2 (four connections) and TXB3 (one) give 15 / 15 tables from text
 alone against HEC-RAS 7.0.1's terrain-less compile. The area manifest records
 `enforced_lines.structure_source` (`geometry text`, `source HDF` or `none`).
 
-With a source HDF, its structure table supplies the connections. If the HDF has no such table (as
-in a file that fast-mesh wrote from scratch), the text's connections are enforced. If the table
-lacks a connection of the text, or draws it elsewhere, that connection is not in the mesh. A
-warning and a validation error (`line_lost`) name it. Save the geometry in HEC-RAS to update the HDF.
+**When a source HDF and the text differ,** the text decides, for connections as for breaklines:
+
+| Case | Connections in the mesh | Reported |
+|---|---|---|
+| Every connection of the text has a row of its name in the HDF's structure table, with the same points (within 1e-4, in either vertex order; of a row with several parts, the first part counts), and the table has no other connection | the HDF rows, unchanged | nothing |
+| One is drawn elsewhere, is missing from the table, or is only in the table | the text's | warning that names each difference |
+| The HDF has no structure table (as in a file that fast-mesh wrote from scratch) | the text's | warning |
+| A connection of the text has no line (fewer than two distinct points) | the HDF row of its name, if there is one | warning, once per run |
+| A `Connection Line=` cannot be read, holds more or fewer values than it announces, or is followed by a different one in its block | the HDF row of its name, if there is one | **error** (`line_lost`); with `--no-enforce-breaklines` a warning |
+
+Only the points are compared. If a connection's cell spacing was edited in the text alone, the
+HDF's value is used and nothing is reported. Lateral structures always come from the HDF: a
+`Lateral Weir Centerline=` in the text is not compared with it, even if it cannot be read. Save the
+geometry in HEC-RAS to bring the HDF up to date.
+
+An unreadable connection counts for every 2D area it names (`Connection Up SA=`,
+`Connection Dn SA=`), or for every meshed area if it names no 2D area. If it names only 2D areas
+that the run does not mesh, it is a warning. With a supplied conceptual mesh (`--conceptual`) an
+area takes no line from the text or the HDF, so an unreadable connection is only a warning there
+too.
 
 Some structures that HEC-RAS 7.0.1 enforces cannot be read from the text:
 
@@ -93,7 +109,7 @@ Some structures that HEC-RAS 7.0.1 enforces cannot be read from the text:
   tail water (fourth field of `Lateral Weir End=`) is the area, or whose
   `Lateral Weir Centerline=` touches the area.
 - **Unreadable records:** a connection or lateral centerline whose count or
-  values cannot be read.
+  values cannot be read. For a connection this is also the error above.
 
 A text-only run with any of these reports `official_equivalent: false` with
 `text-only-structures-unrepresented`. The area's

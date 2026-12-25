@@ -575,9 +575,9 @@ fn lost_line(l: &Value) -> String {
 }
 
 /// Derive the conceptual mesh of a 7.x area ([`face_centric::from701`]) from
-/// the settings `legacy_701` reads: the area's text, its breaklines (HDF
-/// rows when they pair with the text), refinement regions and SA/2D
-/// connection centerlines (source HDF).
+/// the settings `legacy_701` reads: the area's text, its breaklines and SA/2D
+/// connection centerlines (HDF rows when they pair with the text) and its
+/// refinement regions (source HDF).
 fn derive_area(
     g: &GeometryText,
     a: &TextArea,
@@ -669,14 +669,14 @@ fn derive_area(
         // The manifest reads the input's copy of the provenance.
         derived.input.derivation = Some(derived.provenance.clone());
     }
-    // Connections of this area that never reached the derivation.
-    let unenforced = lines::unenforced_connections(g, &name, &a.perimeter, src);
-    if !unenforced.is_empty() {
+    // Connections of this area that never reached the derivation as drawn.
+    let unreadable = lines::unreadable_connections(g, &name, src);
+    if !unreadable.is_empty() {
         let mut lost = derived.provenance["lost_lines"]
             .as_array()
             .cloned()
             .unwrap_or_default();
-        lost.extend(unenforced.into_iter().map(|(name, reason)| {
+        lost.extend(unreadable.into_iter().map(|(name, reason)| {
             json!({"code": LINE_LOST, "feature": "connection", "name": name, "reason": reason})
         }));
         derived.provenance["lost_lines"] = json!(lost);
@@ -730,22 +730,6 @@ fn derive_area(
              (manifest areas[].derivation.merged_lines)",
             moved.len(),
             listed(moved)
-        ));
-    }
-    let bare: Vec<String> = g
-        .breaklines
-        .iter()
-        .filter(|b| b.points.is_empty())
-        .chain(&enforced.text_breaklines)
-        .filter(|b| b.points.iter().all(|p| *p == b.points[0]))
-        .map(|b| format!("{:?}", b.name.trim()))
-        .collect();
-    if !bare.is_empty() {
-        warnings.push(format!(
-            "area {name:?}: {} breakline(s) have fewer than two distinct points and add nothing \
-             to the mesh: {}",
-            bare.len(),
-            listed(bare)
         ));
     }
     let n_appr = derived.provenance["approximations"]
@@ -1058,8 +1042,12 @@ fn legacy_area_inner(
     let name = a.name.clone();
     let perimeter = ccw_closed(&a.perimeter);
     let mut enforced = lines::area_lines_for(g, &perimeter, src, req.numbering);
-    let mut lost = Vec::new();
+    let unreadable: Vec<String> = lines::unreadable_connections(g, &name, src)
+        .into_iter()
+        .map(|(c, why)| format!("connection {c:?}: {why}"))
+        .collect();
     if src.structures.is_none() {
+        // This lists the unreadable connections too.
         enforced.unrepresented = lines::unrepresented_in_text(g, &name, &perimeter);
         for what in &enforced.unrepresented {
             enforced.warnings.push(format!(
@@ -1067,11 +1055,8 @@ fn legacy_area_inner(
                  from HEC-RAS's"
             ));
         }
-    } else if req.enforce_breaklines {
-        for (c, why) in lines::unenforced_connections(g, &name, &perimeter, src) {
-            lost.push(format!("connection {c:?} is not in the mesh: {why}"));
-        }
-        enforced.warnings.extend(lost.iter().cloned());
+    } else {
+        enforced.warnings.extend(unreadable.iter().cloned());
     }
     let bls: Vec<&gtext::TextBreakline> = enforced.text_breaklines.iter().collect();
     let settings_err = |e: crate::settings::SettingsError| PipelineError::Settings {
@@ -1227,7 +1212,7 @@ fn legacy_area_inner(
         validate::validate_with_layout(&topology, layout.as_ref(), &ValidationOptions::default())
     });
     apply_profile_rules(&mut validation, req.resolved_profile());
-    for l in lost {
+    for l in unreadable.into_iter().filter(|_| req.enforce_breaklines) {
         validation.add(&ValidationOptions::default(), Severity::Error, LINE_LOST, l);
     }
     let mut attr = area_settings_from_text(a);
@@ -1742,7 +1727,7 @@ fn mesh_geometry_with_sidecar(
             )));
         }
     }
-    match req.mode {
+    let mut areas: Vec<MeshedArea> = match req.mode {
         Mode::Legacy701 => {
             if !req.conceptual.is_empty() {
                 return Err(PipelineError::Usage(
@@ -1752,7 +1737,7 @@ fn mesh_geometry_with_sidecar(
             selected
                 .iter()
                 .map(|a| legacy_area(g, a, req, src))
-                .collect()
+                .collect::<Result<_, _>>()?
         }
         Mode::FaceCentric => {
             let unnamed: Vec<&Conceptual> =
@@ -1865,9 +1850,23 @@ fn mesh_geometry_with_sidecar(
                     }
                 })
                 .collect::<Result<Vec<Vec<MeshedArea>>, PipelineError>>()
-                .map(|v| v.into_iter().flatten().collect())
+                .map(|v| v.into_iter().flatten().collect())?
         }
+    };
+    if let Some(first) = areas.first_mut() {
+        // An area with a supplied conceptual mesh takes no lines from the text.
+        let supplied = |a: &TextArea| {
+            let mut names = req.conceptual.iter().map(|c| &c.area);
+            names.any(|n| n.as_ref().is_none_or(|n| *n == a.name))
+        };
+        let from_text: Vec<&str> = (selected.iter())
+            .filter(|a| !supplied(a))
+            .map(|a| a.name.trim())
+            .collect();
+        let warnings = lines::text_warnings(g, src, &from_text);
+        first.warnings.extend(warnings);
     }
+    Ok(areas)
 }
 
 /// True when some selected area has no `--conceptual` JSON (its conceptual
@@ -2856,15 +2855,17 @@ mod tests {
         assert!((geom::signed_area(&a.export.perimeter) - 6000.0).abs() < 1e-6);
     }
 
+    fn rows(points: &[Point]) -> String {
+        let rows = points.iter().map(|[x, y]| format!("{x:>16}{y:>16}\n"));
+        rows.collect()
+    }
+
     fn breakline(name: &str, points: &[Point]) -> String {
-        let mut s = format!(
-            "\nBreakLine Name={name}\nBreakLine Polyline= {}\n",
-            points.len()
-        );
-        for [x, y] in points {
-            s += &format!("{x:>16}{y:>16}\n");
-        }
-        s
+        format!(
+            "\nBreakLine Name={name}\nBreakLine Polyline= {}\n{}",
+            points.len(),
+            rows(points)
+        )
     }
 
     /// A supplied line that is not in the derived mesh is named in the warnings,
@@ -2925,37 +2926,171 @@ mod tests {
         );
     }
 
-    /// The source HDF's structure table governs in both modes. A connection of
-    /// the text that it lacks fails validation by name; an HDF without the table
-    /// leaves the connection to the text.
+    /// A second 2D area beside the one of [`G`].
+    fn far_area() -> String {
+        let ring = [[200., 0.], [200., 60.], [300., 60.], [300., 0.], [200., 0.]];
+        format!(
+            "\nStorage Area=Far,250,30\nStorage Area Surface Line= 5 \n{}Storage Area Is2D=-1\n\
+             Storage Area Point Generation Data=,,10,10\n",
+            rows(&ring)
+        )
+    }
+
+    /// What concerns the whole text is said once per run, in every mode: a
+    /// breakline with a single point, one outside every 2D area, and connections
+    /// without a line.
     #[test]
-    fn connections_the_source_hdf_lacks_fail_validation_by_name() {
+    fn lines_in_no_mesh_are_named_once_per_run() {
+        let text = G.to_string()
+            + &far_area()
+            + &breakline("dot", &[[30., 30.]])
+            + &breakline("outside", &[[400., 1.], [460., 1.]])
+            + "\nConnection=bare,0,0\nConnection Up SA=Box\n"
+            + "\nConnection=point,0,0\nConnection Line=1\n"
+            + &rows(&[[30., 30.]]);
+        let g = gtext::parse(&text).unwrap();
+        for mode in [Mode::Legacy701, Mode::FaceCentric] {
+            let mut req = MeshRequest::new("x.g01", Output::DryRun);
+            req.mode = mode;
+            let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+            assert_eq!(areas.len(), 2, "{mode:?}");
+            let warnings = area_warnings(&areas);
+            for name in ["\"dot\"", "\"outside\"", "\"bare\"", "\"point\""] {
+                let said = warnings.iter().filter(|w| w.contains(name)).count();
+                assert_eq!(said, 1, "{mode:?} {name}: {warnings:?}");
+            }
+        }
+    }
+
+    /// A connection of the text that the source HDF lacks or draws elsewhere is
+    /// in the mesh of both modes, and a warning says what differs.
+    #[test]
+    fn connections_the_source_hdf_lacks_come_from_the_text() {
+        let line = "              10              12              90              48\n";
         let g = gtext::parse(&format!(
-            "{G}\nConnection=weir,0,0\nConnection Line=2\n\
-             \x20             10              12              90              48\n"
+            "{G}\nConnection=weir,0,0\nConnection Line=2\n{line}"
         ))
         .unwrap();
+        let row = |points: [Point; 2]| lines::Feature {
+            attributes: [("Type", "Connection"), ("Connection", "weir")]
+                .map(|(k, v)| (k.to_string(), json!(v)))
+                .into_iter()
+                .collect(),
+            points: points.to_vec(),
+            parts: vec![[0, 2]],
+            ..Default::default()
+        };
         for mode in [Mode::Legacy701, Mode::FaceCentric] {
             let mut req = MeshRequest::new("x.g01", Output::DryRun);
             req.mode = mode;
             let run = |structures| {
                 let src = lines::SourceFeatures {
                     source: Some("x.g01.hdf".into()),
+                    breaklines: Some(Vec::new()),
                     structures,
                     ..Default::default()
                 };
-                mesh_geometry(&g, &req, &src).unwrap()
+                mesh_geometry(&g, &req, &src).unwrap().remove(0)
             };
-            let areas = run(Some(Vec::new()));
-            assert_eq!(areas[0].validation.count(LINE_LOST), 1, "{mode:?}");
-            let refusal = validation_summary(&areas).unwrap();
-            assert!(refusal.contains("connection \"weir\""), "{refusal}");
-            let warnings = &areas[0].warnings;
-            assert!(warnings.iter().any(|w| w.contains("\"weir\"")));
+            let same = run(Some(vec![row([[10., 12.], [90., 48.]])]));
+            let reversed = run(Some(vec![row([[90., 48.], [10., 12.]])]));
+            for a in [&same, &reversed] {
+                assert!(
+                    !a.warnings.iter().any(|w| w.contains("weir")),
+                    "{:?}",
+                    a.warnings
+                );
+            }
+            for stale in [
+                None,
+                Some(Vec::new()),
+                Some(vec![row([[10., 13.], [90., 48.]])]),
+            ] {
+                let a = run(stale);
+                assert_eq!(a.validation.error_count(), 0, "{:?}", a.validation.counts);
+                assert_eq!(a.export.mesh, same.export.mesh, "{mode:?}");
+                let said = a.warnings.iter().filter(|w| w.contains("\"weir\"")).count();
+                assert_eq!(said, 1, "{:?}", a.warnings);
+            }
+        }
+    }
 
-            let areas = run(None);
-            assert_eq!(validation_summary(&areas), None, "{mode:?}");
-            assert_eq!(areas[0].validation.count(LINE_LOST), 0);
+    /// A connection record that cannot be read, that holds more or fewer values
+    /// than it announces, or that a second one contradicts, is an error in both
+    /// modes, whatever the source HDF holds and whether or not the connection
+    /// names its ends.
+    #[test]
+    fn an_unreadable_connection_is_an_error_everywhere() {
+        let weir = lines::Feature {
+            attributes: [("Type", "Connection"), ("Connection", "weir")]
+                .map(|(k, v)| (k.to_string(), json!(v)))
+                .into_iter()
+                .collect(),
+            points: vec![[10., 12.], [90., 48.]],
+            parts: vec![[0, 2]],
+            ..Default::default()
+        };
+        let hdf = |structures| lines::SourceFeatures {
+            source: Some("x.g01.hdf".into()),
+            breaklines: Some(Vec::new()),
+            structures,
+            ..Default::default()
+        };
+        let sources = [
+            NO_HDF.clone(),
+            hdf(None),
+            hdf(Some(Vec::new())),
+            hdf(Some(vec![weir])),
+        ];
+        let line = "              10              12              90              48\n";
+        let records = [
+            "2\n   not a number\n".to_string(),
+            format!("2\n{line}              95              50\n"),
+            format!("2\n{line}                              95              50\n"),
+            format!("3\n{line}"),
+            format!("two\n{line}"),
+            format!("2\n{line}Connection Line=2\n{}", line.replace("12", "13")),
+        ];
+        let ends = [
+            "",
+            "Connection Up SA=\nConnection Dn SA=\n",
+            "Connection Up SA=Box\n",
+        ];
+        for record in &records {
+            for ends in ends {
+                let text = format!("{G}\nConnection=weir,0,0\nConnection Line={record}{ends}");
+                let g = gtext::parse(&text).unwrap();
+                for (mode, src) in [Mode::Legacy701, Mode::FaceCentric]
+                    .into_iter()
+                    .flat_map(|m| sources.iter().map(move |s| (m, s)))
+                {
+                    let mut req = MeshRequest::new("x.g01", Output::DryRun);
+                    req.mode = mode;
+                    let areas = mesh_geometry(&g, &req, src).unwrap();
+                    let case = format!("{mode:?} {record:?} {ends:?} {:?}", src.structures);
+                    assert_eq!(areas[0].validation.count(LINE_LOST), 1, "{case}");
+                    let refusal = validation_summary(&areas).unwrap();
+                    assert!(refusal.contains("connection \"weir\""), "{case}: {refusal}");
+                    let said = areas[0]
+                        .warnings
+                        .iter()
+                        .filter(|w| w.contains("weir"))
+                        .count();
+                    assert_eq!(said, 1, "{case}: {:?}", areas[0].warnings);
+                }
+            }
+        }
+        // Without enforced lines there is nothing to lose, but it is still said.
+        let g = gtext::parse(&format!(
+            "{G}\nConnection=weir,0,0\nConnection Line=2\n   not a number\n"
+        ))
+        .unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.enforce_breaklines = false;
+        for src in &sources {
+            let areas = mesh_geometry(&g, &req, src).unwrap();
+            assert_eq!(validation_summary(&areas), None);
+            assert!(areas[0].warnings.iter().any(|w| w.contains("weir")));
         }
     }
 
@@ -3095,6 +3230,55 @@ mod tests {
             "{:?}",
             a.warnings
         );
+    }
+
+    /// An area with a supplied conceptual mesh takes no lines from the text, so
+    /// a connection of it that cannot be read is no error there. It is named all
+    /// the same, once per run.
+    #[test]
+    fn an_unreadable_connection_beside_a_supplied_conceptual_mesh_is_named() {
+        let dir = std::env::temp_dir().join(format!("fm-pipe-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("box.json");
+        std::fs::write(
+            &path,
+            r#"{"schema":"face-centric-input/v0","options":{"default_spacing":20},
+                "nodes":[{"id":1,"x":0,"y":0}],
+                "arcs":[{"id":1,"from":1,"to":1,"vertices":[[100,0],[100,60],[0,60]]}]}"#,
+        )
+        .unwrap();
+        let far = far_area();
+        let run = |areas: &str, ends: &str| {
+            let text = format!(
+                "{G}{areas}{}\nConnection=weir,0,0\nConnection Line=2\n   not a number\n{ends}",
+                breakline("dot", &[[30., 30.]])
+            );
+            let mut req = MeshRequest::new("x.g01", Output::DryRun);
+            req.mode = Mode::FaceCentric;
+            req.conceptual = vec![Conceptual {
+                area: Some("Box".into()),
+                path: path.clone(),
+            }];
+            mesh_geometry(&gtext::parse(&text).unwrap(), &req, &NO_HDF).unwrap()
+        };
+        // (areas after the supplied one, ends of the connection, errors)
+        for (areas, ends, errors) in [
+            ("", "", 0),
+            ("", "Connection Up SA=Box\n", 0),
+            (&*far, "Connection Up SA=Box\n", 0),
+            (&*far, "Connection Dn SA=Far\n", 1),
+            (&*far, "", 1),
+        ] {
+            let meshed = run(areas, ends);
+            let warnings = area_warnings(&meshed);
+            let said = |name: &str| warnings.iter().filter(|w| w.contains(name)).count();
+            assert_eq!(said("weir"), 1, "{ends:?}: {warnings:?}");
+            let lost = meshed.iter().map(|a| a.validation.count(LINE_LOST));
+            assert_eq!(lost.sum::<usize>(), errors, "{ends:?}");
+            // The breaklines matter only to an area that is derived.
+            assert_eq!(said("dot"), usize::from(!areas.is_empty()), "{warnings:?}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

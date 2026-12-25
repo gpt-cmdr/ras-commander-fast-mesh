@@ -46,7 +46,12 @@ pub enum GtextError {
     },
     /// A fixed-width field is not a number.
     BadNumber { line: usize, field: String },
-    /// The record holds fewer values than its header line announces, or more.
+    /// The record does not hold the number of values its header line announces:
+    /// `found` is smaller than `expected` when the data end early, **and larger
+    /// when more values follow than announced**, in the record itself or in a
+    /// second, different one in its block. The name covers only the first case;
+    /// it is kept because this enum is public and exhaustive, so a new variant
+    /// would break callers that match on it.
     Truncated {
         line: usize,
         key: String,
@@ -74,10 +79,14 @@ impl fmt::Display for GtextError {
                 key,
                 expected,
                 found,
-            } => write!(
-                f,
-                "line {line}: {key}= announced {expected} values, found {found}"
-            ),
+            } => {
+                write!(f, "line {line}: {key}= announced {expected} values, ")?;
+                if found > expected {
+                    write!(f, "but {found} follow")
+                } else {
+                    write!(f, "found {found}")
+                }
+            }
             Self::MissingHeader { expected } => write!(f, "block does not start with {expected}"),
         }
     }
@@ -130,7 +139,8 @@ pub struct TextConnection {
     pub line: usize,
     pub points: Vec<Point>,
     pub keys: BTreeMap<String, String>,
-    /// `Connection Line=` could not be read (bad count or values).
+    /// `Connection Line=` could not be read (bad count or values, or a second
+    /// record that differs), so `points` do not hold.
     pub unreadable: bool,
 }
 
@@ -297,6 +307,17 @@ fn count_fixed_fields(line: &str) -> usize {
     }
 }
 
+/// Whether `line` can be data of a fixed-width record: it has no `=`, and at
+/// least one of its `FIELD_WIDTH`-character fields is a number (the first
+/// fields may be blank).
+fn holds_values(line: &str) -> bool {
+    let chars: Vec<char> = line.chars().collect();
+    !line.contains('=')
+        && chars
+            .chunks(FIELD_WIDTH)
+            .any(|c| parse_hec_f64(&c.iter().collect::<String>()).is_some())
+}
+
 /// Parse up to `limit` non-blank `FIELD_WIDTH`-character fields from one data
 /// line into `out`, returning `BadNumber` on the first malformed field.
 fn parse_fixed_line(
@@ -398,13 +419,14 @@ fn read_fixed(
         }
         out
     };
-    // Values beyond the announced ones (on the last line read, or on number
-    // lines after it) would be lost without a word.
+    // Values beyond the announced ones would be lost without a word: on the
+    // last line read, or on the lines after it (blank lines do not hide them).
     let rest = lines[start..i].last().map_or(0, |l| count_fixed_fields(l))
         - line_limits.last().copied().unwrap_or(0);
     let after = lines[i..]
         .iter()
-        .take_while(|l| parse_hec_f64(l.get(..FIELD_WIDTH).unwrap_or(l)).is_some());
+        .filter(|l| !l.trim().is_empty())
+        .take_while(|l| holds_values(l));
     let found = total + rest + after.map(|l| count_fixed_fields(l)).sum::<usize>();
     if found != n {
         return Err(GtextError::Truncated {
@@ -421,6 +443,28 @@ fn read_fixed(
 
 fn pairs(v: Vec<f64>) -> Vec<Point> {
     v.as_chunks::<2>().0.to_vec()
+}
+
+/// Store the points of a block's line record. A block has one line: if a
+/// second record has other points than the first (at `line`), one is lost.
+fn set_line(
+    points: &mut Vec<Point>,
+    v: Vec<f64>,
+    line: usize,
+    key: &str,
+) -> Result<(), GtextError> {
+    let new = pairs(v);
+    if points.is_empty() {
+        *points = new;
+    } else if !new.is_empty() && *points != new {
+        return Err(GtextError::Truncated {
+            line,
+            key: key.to_string(),
+            expected: 2 * points.len(),
+            found: 2 * (points.len() + new.len()),
+        });
+    }
+    Ok(())
 }
 
 fn parse_point_generation(value: &str) -> Result<PointGenerationData, String> {
@@ -495,6 +539,7 @@ fn parse_breakline(
         line: i + 1 + offset,
         ..Default::default()
     };
+    let mut first = None;
     let mut j = i + 1;
     while j < lines.len() && !lines[j].trim().is_empty() && !is_header(lines[j]) {
         let Some((key, value)) = split_key(lines[j]) else {
@@ -506,7 +551,7 @@ fn parse_breakline(
             let line_no = j + 1 + offset;
             let n = parse_count(line_no, key, value)?;
             let (v, next) = read_fixed(lines, j + 1, 2 * n, line_no, key)?;
-            bl.points = pairs(v);
+            set_line(&mut bl.points, v, *first.get_or_insert(line_no), key)?;
             j = next;
             continue;
         }
@@ -531,25 +576,19 @@ fn parse_connection(lines: &[&str], i: usize) -> (TextConnection, usize) {
             j += 1;
             continue;
         };
-        if key == "Connection Line" && !c.keys.contains_key(key) {
-            c.keys.insert(key.to_string(), value.to_string());
-            match parse_count(j + 1, key, value)
-                .and_then(|n| read_fixed(lines, j + 1, 2 * n, j + 1, key))
-            {
-                Ok((v, next)) => {
-                    c.points = pairs(v);
-                    j = next;
-                }
-                Err(_) => {
-                    c.unreadable = true;
-                    j += 1;
-                }
-            }
-            continue;
-        }
         c.keys
             .entry(key.to_string())
             .or_insert_with(|| value.to_string());
+        if key == "Connection Line" {
+            let read = parse_count(j + 1, key, value)
+                .and_then(|n| read_fixed(lines, j + 1, 2 * n, j + 1, key))
+                .and_then(|(v, next)| set_line(&mut c.points, v, j + 1, key).map(|()| next));
+            j = read.unwrap_or_else(|_| {
+                c.unreadable = true;
+                j + 1
+            });
+            continue;
+        }
         j += 1;
     }
     (c, j)
@@ -829,9 +868,68 @@ Storage Area Point Generation Data=0,0,,
             );
             assert!(c.unwrap().connections[0].unreadable);
         }
-        // Text after the data is not data.
-        let bl = format!("BreakLine Name=b\nBreakLine Polyline= 2\n{row}other text\n");
-        assert_eq!(parse(&bl).unwrap().breaklines[0].points.len(), 2);
+        let e = parse(&format!("BreakLine Name=b\nBreakLine Polyline= 1\n{row}")).unwrap_err();
+        let said = "line 2: BreakLine Polyline= announced 2 values, but 4 follow";
+        assert_eq!(e.to_string(), said);
+        // The first column may be blank, and a blank line does not hide values.
+        let blank = format!("{:16}{:>16}\n", "", 5.0);
+        for (more, found) in [(blank.clone(), 5), (format!("\n{row}"), 8)] {
+            let bl = format!("BreakLine Name=b\nBreakLine Polyline= 2\n{row}{more}");
+            let Err(GtextError::Truncated {
+                expected, found: n, ..
+            }) = parse(&bl)
+            else {
+                panic!("{more:?} was not refused");
+            };
+            assert_eq!((expected, n), (4, found), "{more:?}");
+        }
+        // Text or a key after the data is not data.
+        for more in ["other text\n", "\nLCMann Time=1.0\n", "\nother 1 2\n", "\n"] {
+            let bl = format!("BreakLine Name=b\nBreakLine Polyline= 2\n{row}{more}");
+            assert_eq!(
+                parse(&bl).unwrap().breaklines[0].points.len(),
+                2,
+                "{more:?}"
+            );
+        }
+    }
+
+    /// A block has one line: a second record with other points is refused, for
+    /// one of the two would be lost.
+    #[test]
+    fn a_second_line_record_in_a_block_is_an_error() {
+        let rec = |x: f64, n: usize| {
+            let rows: String = (0..n).map(|i| format!("{x:>16}{i:>16}\n")).collect();
+            format!("BreakLine Polyline= {n}\n{rows}")
+        };
+        let block =
+            |a: &str, b: &str| format!("BreakLine Name=b\n{a}BreakLine Near Repeats=1\n{b}");
+        let connection = |t: &str| {
+            let t = t.replace("BreakLine Name=b", "Connection=b,,");
+            let g = parse(&t.replace("BreakLine Polyline", "Connection Line")).unwrap();
+            g.connections[0].clone()
+        };
+        for (second, found) in [(rec(2.0, 2), 8), (rec(1.0, 3), 10)] {
+            let t = block(&rec(1.0, 2), &second);
+            assert_eq!(
+                parse(&t),
+                Err(GtextError::Truncated {
+                    line: 2,
+                    key: "BreakLine Polyline".into(),
+                    expected: 4,
+                    found,
+                })
+            );
+            assert!(connection(&t).unreadable);
+        }
+        // The same record again, or an empty one, loses nothing.
+        let (line, empty) = (rec(1.0, 2), rec(0.0, 0));
+        for (a, b) in [(&line, &line), (&line, &empty), (&empty, &line)] {
+            let t = block(a, b);
+            assert_eq!(parse(&t).unwrap().breaklines[0].points.len(), 2);
+            let c = connection(&t);
+            assert_eq!((c.points.len(), c.unreadable), (2, false));
+        }
     }
 
     #[test]
