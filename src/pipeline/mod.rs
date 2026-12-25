@@ -31,6 +31,7 @@ pub mod repair;
 pub mod text;
 
 use crate::export::{AreaExport, AreaSettings, dss_now};
+use crate::face_centric::from701::{LINE_DROPPED, LINE_LOST};
 use crate::face_centric::{self, FaceCentricInput};
 use crate::geom::{self, Point};
 use crate::gtext::{self, GeometryText, TextArea};
@@ -553,6 +554,26 @@ fn read_ras2025(
     )))
 }
 
+/// The first ten `items` and how many more there are.
+fn listed(items: Vec<String>) -> String {
+    let more = items.len().saturating_sub(10);
+    let mut s = items[..items.len() - more].join("; ");
+    if more > 0 {
+        s += &format!("; and {more} more");
+    }
+    s
+}
+
+/// One `derivation.lost_lines` record as text.
+fn lost_line(l: &Value) -> String {
+    let mut s = format!("{} {}", l["feature"].as_str().unwrap_or("line"), l["name"]);
+    if let (Some(lost), Some(length)) = (l["lost_length"].as_f64(), l["length"].as_f64()) {
+        let [x, y] = [0, 1].map(|i| l["near"][i].as_f64().unwrap_or(f64::NAN));
+        s += &format!(", {lost:.1} of {length:.1} near ({x:.1}, {y:.1})");
+    }
+    s + &format!(": {}", l["reason"].as_str().unwrap_or(""))
+}
+
 /// Derive the conceptual mesh of a 7.x area ([`face_centric::from701`]) from
 /// the settings `legacy_701` reads: the area's text, its breaklines (HDF
 /// rows when they pair with the text), refinement regions and SA/2D
@@ -562,7 +583,7 @@ fn derive_area(
     a: &TextArea,
     req: &MeshRequest,
     enforced: lines::AreaLines,
-    source_unavailable: Option<&str>,
+    src: &lines::SourceFeatures,
     tags: Option<&face_centric::tagmap::TagOptions>,
 ) -> Result<(face_centric::from701::Derived, Vec<String>), PipelineError> {
     use face_centric::from701::{self, AreaRegionType, DeriveError, DeriveOptions};
@@ -648,15 +669,83 @@ fn derive_area(
         // The manifest reads the input's copy of the provenance.
         derived.input.derivation = Some(derived.provenance.clone());
     }
+    // Connections of this area that never reached the derivation.
+    let unenforced = lines::unenforced_connections(g, &name, &a.perimeter, src);
+    if !unenforced.is_empty() {
+        let mut lost = derived.provenance["lost_lines"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        lost.extend(unenforced.into_iter().map(|(name, reason)| {
+            json!({"code": LINE_LOST, "feature": "connection", "name": name, "reason": reason})
+        }));
+        derived.provenance["lost_lines"] = json!(lost);
+        derived.input.derivation = Some(derived.provenance.clone());
+    }
     let mut warnings: Vec<String> = enforced
         .warnings
         .iter()
         .map(|w| format!("area {name:?}: {w}"))
         .collect();
-    if let Some(r) = source_unavailable {
+    if let Some(r) = &src.unavailable {
         warnings.push(format!(
-            "area {name:?}: the source geometry HDF was not read ({r}); refinement regions and \
-             SA/2D connection lines are not in the derived conceptual mesh"
+            "area {name:?}: the source geometry HDF was not read ({r}); refinement regions are \
+             not in the derived conceptual mesh"
+        ));
+    }
+    let records = |key: &str| {
+        derived.provenance[key]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    };
+    let lost: Vec<String> = records("lost_lines").iter().map(lost_line).collect();
+    if !lost.is_empty() {
+        warnings.push(format!(
+            "area {name:?}: {} supplied line(s) are missing from the mesh, whole or in part: {} \
+             (manifest areas[].derivation.lost_lines)",
+            lost.len(),
+            listed(lost)
+        ));
+    }
+    let moved: Vec<String> = records("merged_lines")
+        .iter()
+        .filter(|m| {
+            m["onto"] == "perimeter"
+                && m["max_offset"].as_f64() > derived.provenance["merge_tolerance"].as_f64()
+        })
+        .map(|m| {
+            let (feature, offset) = (m["feature"].as_str(), m["max_offset"].as_f64());
+            format!(
+                "{} {}, up to {:.1} away",
+                feature.unwrap_or("line"),
+                m["name"],
+                offset.unwrap_or(f64::NAN)
+            )
+        })
+        .collect();
+    if !moved.is_empty() {
+        warnings.push(format!(
+            "area {name:?}: {} line(s) follow the area perimeter, which stands in for them: {} \
+             (manifest areas[].derivation.merged_lines)",
+            moved.len(),
+            listed(moved)
+        ));
+    }
+    let bare: Vec<String> = g
+        .breaklines
+        .iter()
+        .filter(|b| b.points.is_empty())
+        .chain(&enforced.text_breaklines)
+        .filter(|b| b.points.iter().all(|p| *p == b.points[0]))
+        .map(|b| format!("{:?}", b.name.trim()))
+        .collect();
+    if !bare.is_empty() {
+        warnings.push(format!(
+            "area {name:?}: {} breakline(s) have fewer than two distinct points and add nothing \
+             to the mesh: {}",
+            bare.len(),
+            listed(bare)
         ));
     }
     let n_appr = derived.provenance["approximations"]
@@ -969,7 +1058,8 @@ fn legacy_area_inner(
     let name = a.name.clone();
     let perimeter = ccw_closed(&a.perimeter);
     let mut enforced = lines::area_lines_for(g, &perimeter, src, req.numbering);
-    if src.source.is_none() {
+    let mut lost = Vec::new();
+    if src.structures.is_none() {
         enforced.unrepresented = lines::unrepresented_in_text(g, &name, &perimeter);
         for what in &enforced.unrepresented {
             enforced.warnings.push(format!(
@@ -977,6 +1067,11 @@ fn legacy_area_inner(
                  from HEC-RAS's"
             ));
         }
+    } else if req.enforce_breaklines {
+        for (c, why) in lines::unenforced_connections(g, &name, &perimeter, src) {
+            lost.push(format!("connection {c:?} is not in the mesh: {why}"));
+        }
+        enforced.warnings.extend(lost.iter().cloned());
     }
     let bls: Vec<&gtext::TextBreakline> = enforced.text_breaklines.iter().collect();
     let settings_err = |e: crate::settings::SettingsError| PipelineError::Settings {
@@ -1132,6 +1227,9 @@ fn legacy_area_inner(
         validate::validate_with_layout(&topology, layout.as_ref(), &ValidationOptions::default())
     });
     apply_profile_rules(&mut validation, req.resolved_profile());
+    for l in lost {
+        validation.add(&ValidationOptions::default(), Severity::Error, LINE_LOST, l);
+    }
     let mut attr = area_settings_from_text(a);
     // Ratio escalation changed the area's setting: HEC-RAS must compile with it.
     if let Some(r) = new_ratio {
@@ -1346,6 +1444,18 @@ fn face_centric_area(
         }
     };
     let mut mesh = face_centric::generate(&input).map_err(|e| mesh_err(e.to_string()))?;
+    // Arcs that `fix_conceptual` removed from a supplied conceptual mesh. A
+    // derived one arrives fixed and lists its own losses.
+    let removed = mesh.stats.fix.as_ref().and_then(|f| {
+        (f.dropped_short_arcs + f.hanging_arcs_removed > 0).then(|| {
+            format!(
+                "Fix Conceptual Mesh removed {} arc(s) shorter than {} and {} with no region on \
+                 either side (manifest areas[].build_stats.fix)",
+                f.dropped_short_arcs, f.tolerance, f.hanging_arcs_removed
+            )
+        })
+    });
+    warnings_in.extend(removed.iter().map(|m| format!("area {name:?}: {m}")));
     let unrounded = mesh.topology.centers.clone();
     mesh.topology.centers = text::round_points(&mesh.topology.centers)?;
     let moved = unrounded
@@ -1402,10 +1512,27 @@ fn face_centric_area(
         let new_area = geom::signed_area(&perimeter).abs();
         let mut text_perimeter = perimeter.clone();
         text_perimeter.reverse(); // HEC-RAS stores the surface line clockwise.
-        let (validation, tables) = validate::validate_face_centric_with_layout(
+        let (mut validation, tables) = validate::validate_face_centric_with_layout(
             &part.topology,
             &ValidationOptions::default(),
         );
+        let derivation = input.derivation.as_ref().filter(|_| k == 0);
+        for l in derivation
+            .and_then(|d| d["lost_lines"].as_array())
+            .into_iter()
+            .flatten()
+        {
+            let (severity, code) = if l["code"] == LINE_DROPPED {
+                (Severity::Warning, LINE_DROPPED)
+            } else {
+                (Severity::Error, LINE_LOST)
+            };
+            validation.add(&ValidationOptions::default(), severity, code, lost_line(l));
+        }
+        if let Some(m) = removed.as_ref().filter(|_| k == 0) {
+            let opts = ValidationOptions::default();
+            validation.add(&opts, Severity::Warning, LINE_DROPPED, m.clone());
+        }
         let centers = part.topology.centers.clone();
         let mut info = json!({
             "name": pname,
@@ -1732,14 +1859,7 @@ fn mesh_geometry_with_sidecar(
                         // from the 7.x geometry (fast-mesh's own mapping).
                         None => {
                             let lines = tagged_lines.next().unwrap_or_else(|| area_lines(a));
-                            let (d, w) = derive_area(
-                                g,
-                                a,
-                                req,
-                                lines,
-                                src.unavailable.as_deref(),
-                                tags.as_ref(),
-                            )?;
+                            let (d, w) = derive_area(g, a, req, lines, src, tags.as_ref())?;
                             face_centric_area(g, a, ConceptualSource::Derived(Box::new(d)), w, req)
                         }
                     }
@@ -1781,6 +1901,9 @@ pub fn validation_summary(areas: &[MeshedArea]) -> Option<String> {
                 .map(|(c, (_, n))| format!("{c} x{n}"))
                 .collect();
             codes.sort();
+            // A refused run writes no manifest, so name the lines here.
+            let lost = m.validation.findings.iter().filter(|f| f.code == LINE_LOST);
+            codes.extend(lost.map(|f| f.message.clone()));
             format!("{:?}: {}", m.export.name, codes.join(", "))
         })
         .collect();
@@ -2733,6 +2856,109 @@ mod tests {
         assert!((geom::signed_area(&a.export.perimeter) - 6000.0).abs() < 1e-6);
     }
 
+    fn breakline(name: &str, points: &[Point]) -> String {
+        let mut s = format!(
+            "\nBreakLine Name={name}\nBreakLine Polyline= {}\n",
+            points.len()
+        );
+        for [x, y] in points {
+            s += &format!("{x:>16}{y:>16}\n");
+        }
+        s
+    }
+
+    /// A supplied line that is not in the derived mesh is named in the warnings,
+    /// the record and the validation: an error, unless a documented rule left it
+    /// out. The refusal names it too.
+    #[test]
+    fn lines_missing_from_a_derived_mesh_are_named_and_fail_validation() {
+        // The chords of the first two lines cross, which joins the area at 0.1.
+        let text = G.to_string()
+            + &breakline("bend", &[[65., 45.], [70., 48.], [75., 45.]])
+            + &breakline("post", &[[70., 46.5], [70., 40.]])
+            + &breakline("stub", &[[30., 30.], [30.05, 30.]])
+            + "\nConnection=weir,0,0\nConnection Line=2\n   not a number\nConnection Up SA=Box\n";
+        let g = gtext::parse(&text).unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        let a = &areas[0];
+        assert_eq!(a.validation.error_count(), 1, "{:?}", a.validation.counts);
+        let record = a.info["derivation"]["lost_lines"].as_array().unwrap();
+        assert_eq!(record.len(), 2, "{record:?}");
+        for (l, code, name) in [
+            (&record[0], LINE_DROPPED, "breakline \"stub\""),
+            (&record[1], LINE_LOST, "connection \"weir\""),
+        ] {
+            assert_eq!(l["code"], code);
+            assert_eq!(a.validation.count(code), 1);
+            let f = a.validation.findings.iter().find(|f| f.code == code);
+            assert!(f.unwrap().message.contains(name), "{f:?}");
+            let warnings = &a.warnings;
+            assert!(warnings.iter().any(|w| w.contains(name)), "{warnings:?}");
+        }
+        let refusal = validation_summary(&areas).unwrap();
+        assert!(refusal.contains("connection \"weir\""), "{refusal}");
+    }
+
+    /// Breaklines that add nothing to the derived mesh are named: one with a
+    /// single point, and one the perimeter stands in for although it is more
+    /// than a merge distance away. Nothing is wrong with the mesh.
+    #[test]
+    fn breaklines_a_derived_mesh_leaves_out_by_rule_are_named() {
+        let text = G.to_string()
+            + &breakline("dot", &[[30., 30.]])
+            + &breakline("edge", &[[20., 1.], [60., 1.]])
+            + &breakline("on", &[[20., 0.], [60., 0.]]);
+        let g = gtext::parse(&text).unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        let a = &areas[0];
+        assert_eq!(a.validation.error_count(), 0, "{:?}", a.validation.counts);
+        let named = |name: &str| a.warnings.iter().filter(|w| w.contains(name)).count();
+        assert_eq!(
+            [named("\"dot\""), named("\"edge\""), named("\"on\"")],
+            [1, 1, 0],
+            "{:?}",
+            a.warnings
+        );
+    }
+
+    /// The source HDF's structure table governs in both modes. A connection of
+    /// the text that it lacks fails validation by name; an HDF without the table
+    /// leaves the connection to the text.
+    #[test]
+    fn connections_the_source_hdf_lacks_fail_validation_by_name() {
+        let g = gtext::parse(&format!(
+            "{G}\nConnection=weir,0,0\nConnection Line=2\n\
+             \x20             10              12              90              48\n"
+        ))
+        .unwrap();
+        for mode in [Mode::Legacy701, Mode::FaceCentric] {
+            let mut req = MeshRequest::new("x.g01", Output::DryRun);
+            req.mode = mode;
+            let run = |structures| {
+                let src = lines::SourceFeatures {
+                    source: Some("x.g01.hdf".into()),
+                    structures,
+                    ..Default::default()
+                };
+                mesh_geometry(&g, &req, &src).unwrap()
+            };
+            let areas = run(Some(Vec::new()));
+            assert_eq!(areas[0].validation.count(LINE_LOST), 1, "{mode:?}");
+            let refusal = validation_summary(&areas).unwrap();
+            assert!(refusal.contains("connection \"weir\""), "{refusal}");
+            let warnings = &areas[0].warnings;
+            assert!(warnings.iter().any(|w| w.contains("\"weir\"")));
+
+            let areas = run(None);
+            assert_eq!(validation_summary(&areas), None, "{mode:?}");
+            assert_eq!(areas[0].validation.count(LINE_LOST), 0);
+        }
+    }
+
     /// Imported seeds leave `Spacing dx` 0 (regional-watershed Mermentau). The derivation
     /// sizes its regions from the stored seeds' mean cell and records that.
     #[test]
@@ -2833,6 +3059,42 @@ mod tests {
         let out = text::apply(G, std::slice::from_ref(&a.text_edit)).unwrap();
         text::verify(G, &out, std::slice::from_ref(&a.text_edit)).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `fix_conceptual` drops short arcs and arcs outside every region from a
+    /// supplied conceptual mesh, as RAS2025 does. The run says so.
+    #[test]
+    fn arcs_the_fix_removes_from_a_supplied_conceptual_mesh_are_reported() {
+        let dir = std::env::temp_dir().join(format!("fm-pipe-fix-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let j = dir.join("box.json");
+        std::fs::write(
+            &j,
+            r#"{"schema":"face-centric-input/v0",
+                "options":{"default_spacing":20,"fix_conceptual":true,"fix_tolerance":2},
+                "nodes":[{"id":1,"x":0,"y":0},{"id":2,"x":40,"y":30},{"id":3,"x":41,"y":30},
+                    {"id":4,"x":150,"y":0},{"id":5,"x":150,"y":60}],
+                "arcs":[{"id":1,"from":1,"to":1,"vertices":[[100,0],[100,60],[0,60]]},
+                    {"id":2,"from":2,"to":3},{"id":3,"from":4,"to":5}]}"#,
+        )
+        .unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        req.conceptual = vec![Conceptual {
+            area: None,
+            path: j,
+        }];
+        let areas = mesh_geometry(&gtext::parse(G).unwrap(), &req, &NO_HDF);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let a = &areas.unwrap()[0];
+        assert_eq!(a.validation.error_count(), 0, "{:?}", a.validation.counts);
+        assert_eq!(a.validation.count(LINE_DROPPED), 1);
+        let said = "removed 1 arc(s) shorter than 2 and 1 with no region";
+        assert!(
+            a.warnings.iter().any(|w| w.contains(said)),
+            "{:?}",
+            a.warnings
+        );
     }
 
     #[test]

@@ -81,6 +81,11 @@ BLE TXB2 (four connections) and TXB3 (one) give 15 / 15 tables from text
 alone against HEC-RAS 7.0.1's terrain-less compile. The area manifest records
 `enforced_lines.structure_source` (`geometry text`, `source HDF` or `none`).
 
+With a source HDF, its structure table supplies the connections. If the HDF has no such table (as
+in a file that fast-mesh wrote from scratch), the text's connections are enforced. If the table
+lacks a connection of the text, or draws it elsewhere, that connection is not in the mesh. A
+warning and a validation error (`line_lost`) name it. Save the geometry in HEC-RAS to update the HDF.
+
 Some structures that HEC-RAS 7.0.1 enforces cannot be read from the text:
 
 - **Lateral structures:** HEC-RAS writes their centerline to the geometry HDF,

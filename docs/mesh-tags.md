@@ -105,7 +105,8 @@ region.
   between two runs of the same bank then belong to that bank side.
 - **Lines ending inside a corridor.** An untagged line piece that ends inside a corridor would be
   an internal arc of a quad region. After "Fix Conceptual Mesh", such pieces are removed until none
-  is left. Each removed piece is recorded under `rejected`. Tagged high ground and divides keep
+  is left. Each removed piece is recorded under `rejected`, and a warning (`line_dropped` in the
+  validation) names its line. Tagged high ground and divides keep
   their spacing, and the enclosing face becomes a triangle-paver patch.
 
 ![A channel corridor: two tagged banks, the two inferred end arcs, quad cells](figures/mesh-tags-channel.svg)

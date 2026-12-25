@@ -32,7 +32,8 @@ geometry-text edits, `write.rs` staged writing, `fsx.rs` file handling, `cli.rs`
      in the geometry HDF. Lateral-weir centerlines are often derived from the river stationing,
      so the text does not hold them. These lines are read from the source `.g##.hdf`
      (`pipeline::lines`). SA/2D connection centerlines are also in the text
-     (`Connection Line=`). Without a source HDF they are read from there.
+     (`Connection Line=`). Without a source HDF, or without a structure table in it, they are
+     read from there.
    - When the source HDF's breaklines are the text's (same names, points within 1e-4), its rows
      are used, which keeps their part tables. Otherwise the text breaklines are enforced, with
      a warning.

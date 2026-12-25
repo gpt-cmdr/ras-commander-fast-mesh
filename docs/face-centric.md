@@ -174,14 +174,17 @@ works, both as a separate ring and when tied to the perimeter by an arc.
   point too (`shared_vertices`), because no segment pair crosses there; arcs are split there,
   each piece keeping its arc's controls (the first piece keeps the arc id, a
   count arc's count is shared by length); duplicate pieces from overlaps are
-  dropped. These steps repeat until a pass changes nothing (at most 8 passes,
+  dropped, and a stretch that one arc walks out and back within the tolerance (a
+  spur, a hairpin, the outline of a thin wall) is kept once, as one arc.
+  These steps repeat until a pass changes nothing (at most 8 passes,
   `passes`): a split point snapped to a shared point moves a piece end by up
   to the tolerance, and the moved piece can meet a neighbor the previous pass
   did not see. Then hanging arcs (no region on either side) and isolated nodes are
   removed until none is left. The result must pass the exact planarity check,
   so anything the fix cannot resolve still fails with the typed error.
-  `stats.fix` reports every change. Not compared with RAS2025 output (the GUI
-  command cannot be run headlessly).
+  `stats.fix` reports every change. If short or hanging arcs were removed from a
+  supplied conceptual mesh, `mesh` warns and adds a `line_dropped` validation
+  warning. Not compared with RAS2025 output (the GUI command cannot be run headlessly).
 
 ### Arc discretization and multipoint faces
 
@@ -1201,9 +1204,9 @@ uses RAS2025's defaults for a newly drawn region and arc:
 | area cell size (`Point Generation Data` dx, dy) | one triangle-paver region (RAS2025's default region type), size = min(dx, dy) |
 | no positive `Spacing dx` (imported seeds; regional-watershed Mermentau `0,0,0,0`) | the area cell size is inferred from the stored seeds: `sqrt(perimeter area / stored seeds)`, the mean stored cell as a square; `spacing_dx`/`spacing_dy` sources read `inferred` and `derivation.approximations` records it. Without stored seeds the derivation stops with the typed error below |
 | breakline, each part (HDF rows when they pair with the text) | an arc, face length = its near spacing (blank, 0 or NaN: the area cell size) |
-| SA/2D connection centerline, each part | an arc, face length = its near spacing |
+| SA/2D connection centerline, each part (source HDF; the text without one, or when it has no structure table) | an arc, face length = its near spacing |
 | refinement region, each ring (source HDF) | a closed arc at its perimeter spacing around a triangle-paver region of size min(dx, dy) |
-| a breakline or connection on another one (within 1% of the cell size) or on the perimeter (within 25%) | merged into it; the kept arc takes the smaller face length (`derivation.merged_lines`) |
+| a breakline or connection on another one (within 1% of the cell size) or on the perimeter (within 25%) | merged into it; the kept arc takes the smaller face length (`derivation.merged_lines`). The distance is taken at the line's vertices and segment midpoints; a line that is more than another 1% away anywhere in between is not merged. A manifest warning names each line that the perimeter replaces from more than 1% away |
 | breakline far spacing, near repeats, protection radius; refinement far spacing and repeats; dx ≠ dy | no RAS2025 equivalent: recorded under `derivation.approximations`, with a manifest warning |
 | boundary-condition lines; lateral and inline structures | not mesh features: they stay in the geometry text, and HEC-RAS 7.0.1 assigns them to faces when it preprocesses (RAS Mapper 7.0.1 also enforces only SA/2D connection lines) |
 
@@ -1286,7 +1289,8 @@ empty, the derived input is returned unchanged; this is the case for every HEC e
 BaldEagle area above (byte-identical mesh tables and labels before and after). Otherwise:
 - **Join near-coincident lines.** The mapping runs again with the Fix Conceptual Mesh tolerance
   raised to the line merge tolerance (1% of the cell size, 2 ft here): vertices within it of
-  another arc become shared nodes, and pieces that then duplicate each other are dropped.
+  another arc become shared nodes, and pieces that then duplicate each other are dropped. This
+  applies to the whole area, so a line whose two sides are closer than that becomes one arc.
 - **Refine face lengths.** While the list is not empty, the face length of every arc piece in
   it is halved (at most 12 rounds).
 
@@ -1296,12 +1300,27 @@ tolerance, rounds, and each refined piece with its face length before and after)
 Conceptual Mesh counts under `derivation.fix`. The label stays `derived-7x-conceptual-input`.
 This is still fast-mesh's own mapping, not a RAS2025 rule.
 
+**Lines missing from the derived mesh.** After these steps the mapping checks every breakline,
+connection and refinement ring against the arcs that are left. A stretch inside the area with no arc
+in reach is listed under `derivation.lost_lines`: the line's name, its length, the length lost, a
+point in the longest gap and the reason. The reach is 1% of the cell size plus the fix tolerance for
+each of its 8 passes (9% of the cell size after the join), and more for a merged line. A smaller
+displacement is not listed.
+Each entry is named in a manifest warning and has a validation finding with the entry's `code`:
+- `line_lost`, an error. Without `--force` the output is refused, and the message names the line.
+  This also covers an SA/2D connection whose `Connection Line=` cannot be read, and one that the
+  source HDF's structure table lacks or draws elsewhere (see [Profiles](profiles.md)).
+- `line_dropped`, a warning, for lines that a rule leaves out: a line shorter than the fix
+  tolerance (2 ft here after the join), and a piece that ends inside a tagged corridor
+  ([Mesh tags](mesh-tags.md)).
+
 A breakline with no vertices (TXB4 has three, `BreakLine Polyline= 0`) is skipped by the source
 HDF reader as having "fewer than 2 distinct feature vertices". `ras2025-exact` accepts that skip
 for breakline rows only, since the mapping has nothing to derive from such a line (the label still
 carries `source-hdf-features-skipped`); `hec701-exact` still refuses it. A reader that keeps such a
 row with no points gives the same mesh: the mapping drops parts with fewer than two vertices and
-counts them as `degenerate_parts`.
+counts them as `degenerate_parts`. A manifest warning names each breakline that has fewer than two
+distinct points.
 
 Measured results (`mesh --profile ras2025-exact --source-hdf ... --hdf replace`, release build
 with `--features hdf5`, 2026-11-25; inputs copied from the organized BLE folders). Crossing pairs

@@ -163,6 +163,8 @@ fn wholly_internal_untagged_spur_is_audited_and_pruned() {
     assert_eq!(t["rejected"][0]["length"], 40.);
     assert_eq!(t["channels"][0]["quad_regions"], 1);
     assert_eq!(t["junction_patches"], serde_json::json!([]));
+    assert_eq!(m.validation.count("line_dropped"), 1);
+    assert!(m.warnings.iter().any(|w| w.contains("\"Survey\"")));
 }
 
 #[test]

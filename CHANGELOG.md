@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- `mesh` no longer drops a supplied line silently when it derives a conceptual mesh from 7.x
+  geometry (`ras2025-exact` without `--conceptual`, `rascmdr-7x`). If chords cross anywhere in a
+  2D area, the whole area is joined at 1% of the cell size. A line whose two sides are closer than
+  that (a thin wall's outline, a hairpin) was removed there; one copy is now kept. The same holds
+  for a stretch drawn out and back, with or without the join. A line is no longer merged into
+  another line or the perimeter that turns away from it between its vertices and midpoints.
+- A supplied line that is still missing from a derived mesh is recorded in
+  `derivation.lost_lines`, named in a warning, and fails validation (`line_lost`). A line that a
+  rule leaves out (shorter than the join distance, or pruned inside a tagged corridor) gives a
+  validation warning instead (`line_dropped`), as do arcs that `fix_conceptual` removes from a
+  supplied conceptual mesh. Other warnings name breaklines with fewer than two distinct points and
+  lines that the perimeter replaces.
+- SA/2D connections are read from the text when the source HDF has no structure table. In both
+  modes, a connection that the table lacks or draws elsewhere fails validation (`line_lost`).
+- A coordinate record of the geometry text that holds more values than it announces is refused, like
+  one that holds fewer. The extra vertices were dropped without a warning.
+
 ## 0.2.0
 
 ### Profiles

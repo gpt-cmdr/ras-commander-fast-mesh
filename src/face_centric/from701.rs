@@ -25,7 +25,8 @@
 //! (its triangle-paver default when unset), recipe `Default()`, and RAS2025's
 //! arc rules (`arc_rules: "ras2025"`). Arcs that cross, touch or overlap are
 //! made planar by "Fix Conceptual Mesh" ([`super::fix`]); pieces outside the
-//! area perimeter are removed and counted. Each planar face then gets one
+//! area perimeter are removed and counted. A supplied line with no arc left
+//! near it is listed under `lost_lines`. Each planar face then gets one
 //! region, found by winding number at an interior point: outside every 7.x
 //! perimeter ring it is a hole (keyholes), inside a refinement ring it is
 //! that region (the smallest containing ring), otherwise the area region.
@@ -39,6 +40,7 @@ use super::predicates::winding_inside;
 use super::tagmap::{self, FaceClass, Role, TagOptions};
 use super::tags::TagError;
 use crate::geom::{self, Point};
+use crate::legacy::ringindex::RingIndex;
 use crate::settings::{BreaklineSettings, LegacyMeshSettings, RefinementRegion, Setting, Source};
 use serde_json::{Value, json};
 use std::fmt;
@@ -404,8 +406,15 @@ fn dist_to_polylines(p: Point, lines: &[Vec<Point>], closed: bool) -> f64 {
 }
 
 /// The largest distance from `line` (its vertices and segment midpoints) to
-/// `onto`, when it stays within `snap` everywhere; `None` otherwise.
-fn max_offset(line: &[Point], onto: &[Vec<Point>], snap: f64, closed: bool) -> Option<f64> {
+/// `onto`, when it stays within `snap` there and within `limit` in between;
+/// `None` otherwise.
+fn max_offset(
+    line: &[Point],
+    onto: &[Vec<Point>],
+    snap: f64,
+    limit: f64,
+    closed: bool,
+) -> Option<f64> {
     let mut worst = 0.0f64;
     let mids = line
         .windows(2)
@@ -417,21 +426,35 @@ fn max_offset(line: &[Point], onto: &[Vec<Point>], snap: f64, closed: bool) -> O
         }
         worst = worst.max(d);
     }
-    Some(worst)
+    let edges = |_: &[Point]| {
+        let closing = |l: &Vec<Point>| (closed && l.len() > 1).then(|| [l[l.len() - 1], l[0]]);
+        onto.iter()
+            .flat_map(|l| l.windows(2).map(|e| [e[0], e[1]]).chain(closing(l)))
+            .collect()
+    };
+    uncovered(line, edges, limit).is_empty().then_some(worst)
 }
 
-/// Cover each source segment with the union of the target's tolerance capsules.
-/// Each capsule is a rectangle along a target segment and a disk at each end.
-fn continuously_covered(line: &[Point], target: &[Point], snap: f64) -> bool {
+/// Stretches of `line` farther than `snap` from every edge: (length, middle).
+/// `edges` gives the edges that can reach a segment of `line`. Each segment is
+/// covered with the union of their tolerance capsules: a rectangle along an
+/// edge and a disk at each end.
+fn uncovered(
+    line: &[Point],
+    edges: impl Fn(&[Point]) -> Vec<[Point; 2]>,
+    snap: f64,
+) -> Vec<(f64, Point)> {
     let sub = |a: Point, b: Point| [a[0] - b[0], a[1] - b[1]];
     let dot = |a: Point, b: Point| a[0] * b[0] + a[1] * b[1];
-    line.windows(2).all(|source| {
+    let mut gaps = Vec::new();
+    for source in line.windows(2) {
         let start = source[0];
         let delta = sub(source[1], start);
         let length = geom::distance(start, source[1]);
         let axis = [delta[0] / length, delta[1] / length];
         let mut intervals = Vec::new();
-        for edge in target.windows(2) {
+        let edges = edges(source);
+        for edge in &edges {
             let v = sub(edge[1], edge[0]);
             let len = geom::distance(edge[0], edge[1]);
             if len > 0.0 {
@@ -457,7 +480,7 @@ fn continuously_covered(line: &[Point], target: &[Point], snap: f64) -> bool {
                 }
             }
         }
-        for &point in target {
+        for &point in edges.iter().flatten() {
             let rel = sub(point, start);
             let perpendicular = dot(rel, [-axis[1], axis[0]]).abs();
             if perpendicular <= snap {
@@ -468,22 +491,31 @@ fn continuously_covered(line: &[Point], target: &[Point], snap: f64) -> bool {
         }
         intervals.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         let mut covered = 0.0f64;
-        for (start, end) in intervals {
-            if start > covered {
-                break;
+        for (from, to) in intervals.into_iter().chain([(length, length)]) {
+            let from = from.min(length);
+            if from > covered {
+                let mid = 0.5 * (covered + from);
+                gaps.push((
+                    from - covered,
+                    [start[0] + mid * axis[0], start[1] + mid * axis[1]],
+                ));
             }
-            covered = covered.max(end);
-            if covered >= length {
-                return true;
-            }
+            covered = covered.max(to);
         }
-        false
-    })
+    }
+    gaps
 }
 
 fn refinement_size(r: &RefinementRegion) -> f64 {
     r.spacing_dx.min(r.spacing_dy)
 }
+
+/// Why corridor pruning removed a line piece.
+const PRUNED: &str = "ends inside a channel corridor; removed";
+/// `lost_lines` code: a supplied line, or part of it, is missing from the mesh.
+pub(crate) const LINE_LOST: &str = "line_lost";
+/// `lost_lines` code: a documented rule left the line, or part of it, out.
+pub(crate) const LINE_DROPPED: &str = "line_dropped";
 
 /// A quad face is refused when a bank side runs farther than this multiple of
 /// its widest end from the other bank.
@@ -799,7 +831,10 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
         if parts[k].planned.is_some() {
             continue;
         }
-        if let Some(d) = max_offset(&parts[k].line, &rings, PERIMETER_SNAP_FRACTION * h, true) {
+        // A line that turns away from the other one between its vertices and
+        // midpoints, by another 1% of a cell, is not merged.
+        let near = PERIMETER_SNAP_FRACTION * h;
+        if let Some(d) = max_offset(&parts[k].line, &rings, near, near + snap, true) {
             parts[k].on_perimeter = true;
             parts[k].offset = d;
             continue;
@@ -812,9 +847,9 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                     &parts[k].line,
                     std::slice::from_ref(&target.line),
                     snap,
+                    snap,
                     false,
                 )
-                .filter(|_| continuously_covered(&parts[k].line, &target.line, snap))
                 .map(|offset| (first_planned + i, offset))
             });
         if let Some((m, offset)) = tagged_target {
@@ -835,12 +870,14 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                 &parts[k].line,
                 std::slice::from_ref(&parts[m].line),
                 snap,
+                2.0 * snap,
                 false,
             ) && (m < k
                 || max_offset(
                     &parts[m].line,
                     std::slice::from_ref(&parts[k].line),
                     snap,
+                    2.0 * snap,
                     false,
                 )
                 .is_none())
@@ -1084,7 +1121,7 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
                 pruned.push(json!({
                     "feature": "line piece", "arc": planar.arcs[a].id,
                     "length": tagmap::polyline_length(&gs[a].points),
-                    "reason": "ends inside a channel corridor; removed",
+                    "reason": PRUNED,
                 }));
             }
             let mut k = 0;
@@ -1107,6 +1144,83 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
     let ar =
         arrangement::build(&nodes, &geoms).map_err(|e| DeriveError::Topology(e.to_string()))?;
     let inside = |q: Point, ring: &[Point]| winding_inside(q, ring) == Some(true);
+
+    // Check the outcome of the steps above: wherever a supplied line runs
+    // inside the area, a kept arc must be near it. A merge moves a line by up
+    // to its merge distance, and each pass of the fix by up to its tolerance.
+    // The fix drops a line that fits within its tolerance.
+    let tol = opts.fix_tolerance;
+    let arc_points: Vec<Point> = geoms.iter().flat_map(|g| g.points.clone()).collect();
+    let mut next: Vec<u32> = (1..=arc_points.len() as u32).collect();
+    let mut last = 0;
+    for g in &geoms {
+        last += g.points.len();
+        next[last - 1] -= 1; // no edge starts at an arc's last vertex
+    }
+    let index = RingIndex::with_next(&arc_points, next.clone());
+    let mut lost: Vec<Value> = Vec::new();
+    let mut check = |feature: &str, name: &str, line: &[Point], merge_distance: f64| {
+        let line: Vec<Point> = line.iter().map(|&p| tr(p)).collect();
+        let (reach, code, reason) = if line.iter().all(|&p| geom::distance(p, line[0]) < tol) {
+            let reason = format!("shorter than the fix tolerance, {tol}");
+            (merge_distance + tol, LINE_DROPPED, reason)
+        } else {
+            let reach = merge_distance.max(snap) + fix::MAX_PASSES as f64 * tol;
+            let reason = format!("no conceptual-mesh arc within {reach:.3}");
+            (reach, LINE_LOST, reason)
+        };
+        let edges = |s: &[Point]| {
+            let lo = [0, 1].map(|i| s[0][i].min(s[1][i]) - reach);
+            let hi = [0, 1].map(|i| s[0][i].max(s[1][i]) + reach);
+            let near = index.segments_in([lo[0], lo[1], hi[0], hi[1]]).into_iter();
+            near.map(|i| [arc_points[i], arc_points[next[i] as usize]])
+                .collect()
+        };
+        // No arc is near a gap, so the perimeter does not cut it: all of it is
+        // inside the area or all of it is outside.
+        let (pruned, dropped): (Vec<_>, Vec<_>) = uncovered(&line, edges, reach)
+            .into_iter()
+            .map(|(length, p)| (length, [p[0] + origin[0], p[1] + origin[1]]))
+            .filter(|&(_, p)| rings.iter().any(|r| inside(p, r)))
+            .partition(|&(_, p)| {
+                plan.as_ref()
+                    .is_some_and(|t| t.corridors.iter().any(|c| inside(p, &c.ring)))
+            });
+        for (gaps, code, reason) in [
+            (dropped, code, reason.as_str()),
+            (pruned, LINE_DROPPED, PRUNED),
+        ] {
+            if let Some(longest) = gaps.iter().max_by(|a, b| a.0.total_cmp(&b.0)) {
+                lost.push(json!({
+                    "code": code, "feature": feature, "name": name,
+                    "length": tagmap::polyline_length(&line),
+                    "lost_length": gaps.iter().map(|g| g.0).sum::<f64>(),
+                    "near": longest.1, "reason": reason,
+                }));
+            }
+        }
+    };
+    for p in &parts {
+        let (mut kept, mut merge_distance) = (p, 0.0);
+        while let Some(m) = kept.merged_into {
+            kept = &parts[m];
+            merge_distance += 2.0 * snap;
+        }
+        if kept.on_perimeter {
+            merge_distance += PERIMETER_SNAP_FRACTION * h + snap;
+        }
+        let (feature, name) = match (p.planned, &plan) {
+            (Some(li), Some(pl)) => ("tagged line", &pl.lines[li].label),
+            _ => (part_features[p.feature].0, &part_features[p.feature].1.name),
+        };
+        check(feature, name, &p.line, merge_distance);
+    }
+    for (ri, ring, _) in &refinement {
+        let closed: Vec<Point> = ring.iter().chain(&ring[..1]).copied().collect();
+        let name = &s.refinement_regions[*ri].name;
+        check("refinement_region", name, &closed, 0.0);
+    }
+
     let mut regions: Vec<RegionSpec> = Vec::with_capacity(ar.faces.len());
     let mut region_info: Vec<Value> = Vec::new();
     let mut holes = 0usize;
@@ -1471,6 +1585,9 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
         ],
     });
     let mut provenance = provenance;
+    if !lost.is_empty() {
+        provenance["lost_lines"] = json!(lost);
+    }
     if !tags_json.is_null() {
         provenance["tags"] = tags_json;
     }
@@ -1854,6 +1971,127 @@ mod tests {
             serde_json::to_string(&plain.input).unwrap(),
             serde_json::to_string(&same.input).unwrap()
         );
+    }
+
+    /// The farthest any point of `line` (sampled every unit) is from the derived arcs.
+    fn stray(d: &Derived, line: &[Point]) -> f64 {
+        let (o, _, arcs) = planar_geoms(&d.input);
+        let arcs: Vec<Vec<Point>> = arcs.into_iter().map(|a| a.points).collect();
+        line.windows(2)
+            .flat_map(|w| {
+                let n = geom::distance(w[0], w[1]).ceil().max(1.0);
+                (0..=n as usize).map(move |i| {
+                    let t = i as f64 / n;
+                    [0, 1].map(|k| w[0][k] + t * (w[1][k] - w[0][k]))
+                })
+            })
+            .map(|p| dist_to_polylines([p[0] - o[0], p[1] - o[1]], &arcs, false))
+            .fold(0.0, f64::max)
+    }
+
+    /// Two lines whose 200 ft chords cross, far from everything else in [`big`].
+    fn crossing_pair() -> [BreaklineSettings; 2] {
+        [
+            vec![[300.0, 1500.0], [400.0, 1560.0], [500.0, 1500.0]],
+            vec![[400.0, 1530.0], [400.0, 1400.0]],
+        ]
+        .map(|p| breakline("pair", p, 200.0, 200.0, 0))
+    }
+
+    fn big(s: &LegacyMeshSettings) -> Area701<'_> {
+        Area701 {
+            name: "A",
+            perimeter: vec![square(0.0, 0.0, 2000.0)],
+            settings: s,
+        }
+    }
+
+    /// A 500 ft wall outline 1.5 ft wide in 200 ft cells. Two unrelated lines
+    /// whose chords cross make `derive_meshable` join the whole area at 1% of
+    /// the cell size (2 ft), which folds the outline flat. The wall must still
+    /// be in the conceptual mesh, however its sides are digitized.
+    #[test]
+    fn a_thin_wall_survives_the_join_that_an_unrelated_crossing_triggers() {
+        for n in [1, 5] {
+            let side =
+                |y: f64| (0..=n).map(move |i| [300.0 + 500.0 * f64::from(i) / f64::from(n), y]);
+            let mut wall: Vec<Point> = side(300.0).chain(side(301.5).rev()).collect();
+            wall.push(wall[0]);
+            let mut s = settings(200.0);
+            s.breaklines
+                .push(breakline("wall", wall.clone(), 200.0, 200.0, 0));
+            let d = derive_meshable(&big(&s), &DeriveOptions::default()).unwrap();
+            assert!(d.provenance.get("discretization_repair").is_none());
+            assert_eq!(stray(&d, &wall), 0.0);
+            s.breaklines.extend(crossing_pair());
+            let d = derive_meshable(&big(&s), &DeriveOptions::default()).unwrap();
+            assert_eq!(
+                d.provenance["discretization_repair"]["join"]["fix_tolerance"],
+                2.0
+            );
+            assert_eq!(d.provenance.get("lost_lines"), None);
+            assert!(
+                stray(&d, &wall) <= 2.0,
+                "{n} segment(s) a side: {} from the derived arcs; fix {}",
+                stray(&d, &wall),
+                d.provenance["fix"]
+            );
+            face_centric::generate(&d.input).unwrap();
+        }
+    }
+
+    /// A merge needs the target near the whole line, not only near its vertices
+    /// and segment midpoints: here another breakline, then the perimeter, turns
+    /// away in between.
+    #[test]
+    fn a_line_is_kept_where_the_line_beside_it_turns_away() {
+        let mut s = settings(200.0);
+        let straight = vec![[300.0, 1000.0], [1100.0, 1000.0]];
+        let mut detour = straight.clone();
+        detour.splice(1..1, [[450.0, 1000.0], [500.0, 1200.0], [550.0, 1000.0]]);
+        for (name, line) in [("straight", &straight), ("detour", &detour)] {
+            s.breaklines
+                .push(breakline(name, line.clone(), 200.0, 200.0, 0));
+        }
+        let d = derive(&big(&s), &DeriveOptions::default()).unwrap();
+        assert!(stray(&d, &straight) < 1e-6 && stray(&d, &detour) < 1e-6);
+
+        let along = vec![[100.0, 0.0], [1700.0, 0.0]];
+        s.breaklines = vec![breakline("along", along.clone(), 200.0, 200.0, 0)];
+        let mut area = big(&s);
+        area.perimeter[0].splice(
+            1..1,
+            [
+                [900.0, 0.0],
+                [900.0, -400.0],
+                [1200.0, -400.0],
+                [1200.0, 0.0],
+            ],
+        );
+        let d = derive(&area, &DeriveOptions::default()).unwrap();
+        assert!(stray(&d, &along) < 1e-6);
+    }
+
+    /// The join cannot keep a line shorter than its own distance, so the record
+    /// names the line. Without the join nothing is lost and nothing recorded.
+    #[test]
+    fn a_line_the_join_cannot_keep_is_recorded_by_name() {
+        let mut s = settings(200.0);
+        let stub = vec![[300.0, 1000.0], [301.5, 1000.0]];
+        s.breaklines.push(breakline("stub", stub, 200.0, 200.0, 0));
+        let d = derive_meshable(&big(&s), &DeriveOptions::default()).unwrap();
+        assert_eq!(d.provenance.get("lost_lines"), None);
+        s.breaklines.extend(crossing_pair());
+        let d = derive_meshable(&big(&s), &DeriveOptions::default()).unwrap();
+        let lost = d.provenance["lost_lines"].as_array().unwrap();
+        assert_eq!(lost.len(), 1, "{lost:?}");
+        assert_eq!(
+            [&lost[0]["code"], &lost[0]["feature"], &lost[0]["name"]],
+            [LINE_DROPPED, "breakline", "stub"]
+        );
+        assert_eq!(lost[0]["lost_length"], 1.5);
+        assert_eq!(lost[0]["near"], json!([300.75, 1000.0]));
+        assert_eq!(d.input.derivation, Some(d.provenance));
     }
 
     // ---- rascmdr-7x mesh tags ----

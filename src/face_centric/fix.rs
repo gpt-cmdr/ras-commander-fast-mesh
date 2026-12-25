@@ -19,7 +19,8 @@
 //! 3. Arcs are split there. Each piece keeps its arc's controls; the first
 //!    keeps the arc's id, the others get new ids. A count arc's count is
 //!    shared by length (at least 1 per piece).
-//! 4. Pieces that duplicate an earlier piece (an overlap) are dropped.
+//! 4. Pieces that duplicate an earlier piece (an overlap) are dropped. A
+//!    stretch that one arc walks out and back is kept once.
 //! 5. Hanging arcs (no region on either side) and nodes no arc touches are
 //!    removed, repeatedly, until none is left.
 //!
@@ -316,7 +317,7 @@ fn fix_pass(
         pts.push(end);
         let length: f64 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
         let closed = s == e;
-        if length < tol || (closed && pts.len() < 4) || (!closed && pts.len() < 2) {
+        if length < tol || (closed && pts.len() < 3) || (!closed && pts.len() < 2) {
             rep.dropped_short_arcs += 1;
             continue;
         }
@@ -465,12 +466,26 @@ fn fix_pass(
         let mut cur = vec![l.pts[0]];
         let mut start = l.ends[0];
         let mut k = 0usize;
-        let flush = |pieces: &mut Vec<Piece>,
-                     cur: &mut Vec<Point>,
-                     start: &mut usize,
-                     end: usize,
-                     p: Point| {
+        let mut flush = |reg: &mut Registry,
+                         pieces: &mut Vec<Piece>,
+                         cur: &mut Vec<Point>,
+                         start: &mut usize,
+                         end: usize,
+                         p: Point| {
             if end == *start && cur.len() < 3 {
+                // Out to a vertex and back: two copies of one segment. Keep
+                // one, as step 4 does.
+                if let [from, tip] = cur[..] {
+                    let pid = reg.get_or_add(tip);
+                    let tip = reg.pts[pid];
+                    pieces.push(Piece {
+                        arc: l.arc,
+                        pts: vec![from, tip],
+                        ends: [end, pid],
+                        length: dist(from, tip),
+                    });
+                    rep.duplicate_pieces += 1;
+                }
                 cur.clear();
                 cur.push(p);
                 return;
@@ -490,24 +505,20 @@ fn fix_pass(
             while k < sp.len() && sp[k].seg == seg {
                 let p = reg.pts[sp[k].pid];
                 if dist(p, cur[cur.len() - 1]) >= tol {
-                    flush(&mut pieces, &mut cur, &mut start, sp[k].pid, p);
+                    flush(&mut reg, &mut pieces, &mut cur, &mut start, sp[k].pid, p);
                 }
                 k += 1;
             }
             let v = l.pts[seg + 1];
             if seg + 1 == l.pts.len() - 1 {
-                flush(
-                    &mut pieces,
-                    &mut cur,
-                    &mut start,
-                    l.ends[1],
-                    reg.pts[l.ends[1]],
-                );
+                let p = reg.pts[l.ends[1]];
+                flush(&mut reg, &mut pieces, &mut cur, &mut start, l.ends[1], p);
             } else if let Some(pid) = reg.find(v) {
                 // A vertex that is a shared point of another arc (or of this
                 // arc: a line passing through its own end node) ends a piece.
                 if dist(v, cur[cur.len() - 1]) >= tol {
-                    flush(&mut pieces, &mut cur, &mut start, pid, reg.pts[pid]);
+                    let p = reg.pts[pid];
+                    flush(&mut reg, &mut pieces, &mut cur, &mut start, pid, p);
                 }
             } else if dist(v, cur[cur.len() - 1]) >= tol {
                 cur.push(v);
@@ -702,7 +713,7 @@ mod tests {
         i
     }
 
-    fn planar(out: &FaceCentricInput) -> bool {
+    fn geoms(out: &FaceCentricInput) -> Vec<ArcGeom> {
         let p = |id: u32| {
             out.nodes
                 .iter()
@@ -710,8 +721,7 @@ mod tests {
                 .map(|n| [n.x, n.y])
                 .unwrap()
         };
-        let geoms: Vec<ArcGeom> = out
-            .arcs
+        out.arcs
             .iter()
             .map(|a| {
                 let mut points = vec![p(a.from)];
@@ -724,8 +734,59 @@ mod tests {
                     points,
                 }
             })
-            .collect();
-        arrangement::check_planar(&geoms, false).is_ok()
+            .collect()
+    }
+
+    fn planar(out: &FaceCentricInput) -> bool {
+        arrangement::check_planar(&geoms(out), false).is_ok()
+    }
+
+    /// A stretch one line walks out and back is a segment drawn twice. One copy
+    /// is kept, as for two arcs that overlap, wherever the line turns.
+    #[test]
+    fn a_stretch_walked_out_and_back_is_kept_once() {
+        // From (20, 50) through these vertices to node 5, the start, or node 6:
+        // out and back, a spur, and a return part of the way.
+        let cases: [(u32, &[[f64; 2]], f64); 3] = [
+            (5, &[[80.0, 50.0]], 60.0),
+            (6, &[[40.0, 50.0], [40.0, 80.0], [40.0, 50.0]], 90.0),
+            (
+                6,
+                &[[40.0, 50.0], [40.0, 80.0], [40.0, 60.0], [80.0, 60.0]],
+                100.0,
+            ),
+        ];
+        for (to, vertices, length) in cases {
+            let i = input_with_vertices(
+                &[
+                    (1, 0.0, 0.0),
+                    (2, 100.0, 0.0),
+                    (3, 100.0, 100.0),
+                    (4, 0.0, 100.0),
+                    (5, 20.0, 50.0),
+                    (6, 80.0, 50.0),
+                ],
+                &[
+                    (1, 1, 2, &[]),
+                    (2, 2, 3, &[]),
+                    (3, 3, 4, &[]),
+                    (4, 4, 1, &[]),
+                    (5, 5, to, vertices),
+                ],
+            );
+            let (out, r) = fix_conceptual(&i, RAS2025_TOLERANCE).unwrap();
+            assert!(planar(&out), "{r:?}");
+            let total: f64 = geoms(&out)
+                .iter()
+                .flat_map(|g| g.points.windows(2))
+                .map(|w| dist(w[0], w[1]))
+                .sum();
+            // The square's sides are 400.
+            assert!(
+                (total - 400.0 - length).abs() < 1e-9,
+                "{vertices:?}: {total}, {r:?}"
+            );
+        }
     }
 
     /// Two lines crossing exactly at a vertex both carry (snapped digitizing

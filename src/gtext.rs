@@ -9,7 +9,8 @@
 //! Coordinate data follows the fixed-width layout HEC-RAS writes: 16-character
 //! fields, several per line, with no guaranteed separator between adjacent
 //! values (for example `409074.7789704671802876.35923891`). Values are read
-//! field by field until the count announced on the header line is reached.
+//! field by field until the count announced on the header line is reached. A
+//! record that holds fewer values, or more, is an error.
 //! Interpretation of the values (defaults, units) lives in [`crate::settings`].
 
 use crate::geom::Point;
@@ -45,7 +46,7 @@ pub enum GtextError {
     },
     /// A fixed-width field is not a number.
     BadNumber { line: usize, field: String },
-    /// The file ended (or the block ended) before the announced values.
+    /// The record holds fewer values than its header line announces, or more.
     Truncated {
         line: usize,
         key: String,
@@ -397,12 +398,20 @@ fn read_fixed(
         }
         out
     };
-    if total < n {
+    // Values beyond the announced ones (on the last line read, or on number
+    // lines after it) would be lost without a word.
+    let rest = lines[start..i].last().map_or(0, |l| count_fixed_fields(l))
+        - line_limits.last().copied().unwrap_or(0);
+    let after = lines[i..]
+        .iter()
+        .take_while(|l| parse_hec_f64(l.get(..FIELD_WIDTH).unwrap_or(l)).is_some());
+    let found = total + rest + after.map(|l| count_fixed_fields(l)).sum::<usize>();
+    if found != n {
         return Err(GtextError::Truncated {
             line: header_line,
             key: key.to_string(),
             expected: n,
-            found: out.len(),
+            found,
         });
     }
     debug_assert_eq!(out.len(), n);
@@ -793,6 +802,36 @@ Storage Area Point Generation Data=0,0,,
             parse_blocks(&["x".to_string()], &[]),
             Err(GtextError::MissingHeader { .. })
         ));
+    }
+
+    /// A line record with more coordinates than it announces would be cut short
+    /// without a word: on its last row, or in rows after it.
+    #[test]
+    fn values_beyond_the_announced_count_are_an_error() {
+        let row = "             1.0             2.0             3.0             4.0\n";
+        for (count, rows, found) in [(1, 1, 4), (2, 3, 12), (0, 1, 4)] {
+            let bl = format!(
+                "BreakLine Name=b\nBreakLine Polyline= {count} \n{}",
+                row.repeat(rows)
+            );
+            assert_eq!(
+                parse(&bl),
+                Err(GtextError::Truncated {
+                    line: 2,
+                    key: "BreakLine Polyline".into(),
+                    expected: 2 * count,
+                    found,
+                })
+            );
+            let c = parse(
+                &bl.replace("BreakLine Name=b", "Connection=c,,")
+                    .replace("BreakLine Polyline", "Connection Line"),
+            );
+            assert!(c.unwrap().connections[0].unreadable);
+        }
+        // Text after the data is not data.
+        let bl = format!("BreakLine Name=b\nBreakLine Polyline= 2\n{row}other text\n");
+        assert_eq!(parse(&bl).unwrap().breaklines[0].points.len(), 2);
     }
 
     #[test]

@@ -5,8 +5,10 @@
 //! HEC-RAS 7.x stores refinement regions and lateral-structure centerlines
 //! (often derived from the river stationing) only in the geometry HDF, so they
 //! come from the source `.g##.hdf`. SA/2D connection centerlines are also in
-//! the text (`Connection Line=`): without a source HDF they are read from the
-//! text ([`text_connections`]), as `Ras.exe` compiles them. Features the text
+//! the text (`Connection Line=`): without a source HDF, or when it has no
+//! structure table, they are read from the text ([`text_connections`]), as
+//! `Ras.exe` compiles them. A table that lacks one of the text's connections
+//! still governs; [`unenforced_connections`] names it. Features the text
 //! alone cannot give (lateral structures that end in the area, unreadable
 //! structure records) are listed in [`AreaLines::unrepresented`]. Breaklines come from the `.g##` text; when
 //! the source HDF has the same breaklines (paired one to one, in any order, by
@@ -501,8 +503,45 @@ pub fn text_connections(g: &GeometryText) -> Vec<Feature> {
         .collect()
 }
 
-/// Without a source HDF: structures HEC-RAS 7.0.1 would enforce in the area
-/// (`name`, `perimeter`) that the text cannot reproduce.
+/// SA/2D connections of the text that belong to the area (`name`, `perimeter`)
+/// but that [`area_lines_for`] cannot enforce as drawn: (name, reason).
+pub fn unenforced_connections(
+    g: &GeometryText,
+    name: &str,
+    perimeter: &[Point],
+    src: &SourceFeatures,
+) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for c in &g.connections {
+        let mut rows = src.structures.iter().flatten().filter(|f| {
+            let row = f.attributes.get("Connection").and_then(Value::as_str);
+            row.map(str::trim) == Some(c.name.trim())
+        });
+        let reason = if c.unreadable {
+            let ends: Vec<&str> = ["Connection Up SA", "Connection Dn SA"]
+                .iter()
+                .filter_map(|k| c.keys.get(*k).map(|v| v.trim()))
+                .collect();
+            let here = ends.is_empty() || ends.contains(&name.trim());
+            (here && rows.next().is_none())
+                .then(|| format!("unreadable Connection Line (geometry text line {})", c.line))
+        } else {
+            let stored = src.structures.is_none()
+                || rows.any(|f| same_points(&f.points, &c.points) || first_part_is(f, &c.points));
+            let here = || c.points.len() > 1 && touches(&c.points, &[], perimeter, false);
+            (!stored && here()).then(|| {
+                "the source geometry HDF, which supplies the connections, lacks it or draws it \
+                 elsewhere; save the geometry in HEC-RAS to update that file"
+                    .to_string()
+            })
+        };
+        out.extend(reason.map(|r| (c.name.trim().to_string(), r)));
+    }
+    out
+}
+
+/// Without a source HDF's structure table: structures HEC-RAS 7.0.1 would
+/// enforce in the area (`name`, `perimeter`) that the text cannot reproduce.
 pub fn unrepresented_in_text(g: &GeometryText, name: &str, perimeter: &[Point]) -> Vec<String> {
     let mut out = Vec::new();
     for c in g.connections.iter().filter(|c| c.unreadable) {
@@ -654,8 +693,10 @@ pub fn area_lines_for(
             parts: f.parts,
         })
         .collect();
-    // Without a source HDF the SA/2D connections come from the text.
-    let text_structures = src.source.is_none().then(|| Some(text_connections(g)));
+    // Without a source HDF, or a structure table in it, the SA/2D connections
+    // come from the text.
+    let from_text = src.source.is_none() || (src.structures.is_none() && !g.connections.is_empty());
+    let text_structures = from_text.then(|| Some(text_connections(g)));
     let structure_rows = text_structures.as_ref().unwrap_or(&src.structures);
     let structures: Vec<StructureInput> = touching(structure_rows, false)
         .into_iter()
@@ -927,6 +968,54 @@ mod tests {
         let l = area_lines(&g, &SQ, &src);
         assert_eq!(l.structure_source, "source HDF");
         assert_eq!(l.lines, vec![vec![[-5.0, 5.0], [15.0, 5.0]]]);
+    }
+
+    /// The source HDF's structure table governs. A text connection that it
+    /// lacks or draws elsewhere is named, as is one the text cannot give; an HDF
+    /// without the table leaves the connections to the text.
+    #[test]
+    fn connections_the_source_hdf_lacks_are_named() {
+        let text = "Storage Area=A,0,0\nStorage Area Is2D=-1\n\n\
+            Connection=c               ,0,0\nConnection Line=2\n\
+            \x20              2               2               8               8\n\n\
+            Connection=bad,0,0\nConnection Line=2\n   not a number\nConnection Up SA=A\n";
+        let g = crate::gtext::parse(text).unwrap();
+        assert!(g.connections[1].unreadable);
+        let row = |pts: &[Point]| Feature {
+            attributes: [("Connection".to_string(), json!("c"))]
+                .into_iter()
+                .collect(),
+            ..feat(0, "", pts.to_vec())
+        };
+        let same = row(&[[2.0, 2.0], [8.0, 8.0]]);
+        let mut two_parts = row(&[[2.0, 2.0], [8.0, 8.0], [3.0, 6.0], [4.0, 7.0]]);
+        two_parts.parts = vec![[0, 2], [2, 2]];
+        let moved = row(&[[2.0, 2.0], [8.0, 7.0]]);
+        for (structures, unenforced) in [
+            (None, vec!["bad"]),
+            (Some(vec![same]), vec!["bad"]),
+            (Some(vec![two_parts]), vec!["bad"]),
+            (Some(vec![moved]), vec!["c", "bad"]),
+            (Some(Vec::new()), vec!["c", "bad"]),
+        ] {
+            let src = SourceFeatures {
+                source: Some("x.g01.hdf".into()),
+                structures,
+                ..SourceFeatures::default()
+            };
+            let found = |name: &str, ring: &[Point]| -> Vec<String> {
+                let v = unenforced_connections(&g, name, ring, &src);
+                v.into_iter().map(|(name, _)| name).collect()
+            };
+            assert_eq!(found("A", &SQ), unenforced, "{:?}", src.structures);
+            let elsewhere = SQ.map(|p| [p[0] + 100.0, p[1]]);
+            assert!(found("B", &elsewhere).is_empty());
+            if src.structures.is_none() {
+                let l = area_lines(&g, &SQ, &src);
+                assert_eq!(l.structure_source, "geometry text");
+                assert_eq!(l.lines, vec![vec![[2.0, 2.0], [8.0, 8.0]]]);
+            }
+        }
     }
 
     /// A lateral structure whose tail water is the area, or whose stored
