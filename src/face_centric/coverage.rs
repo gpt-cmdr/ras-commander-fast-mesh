@@ -17,8 +17,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 pub(crate) const LINE_LOST: &str = "line_lost";
 /// `lost_lines` code: a documented rule left the line, or part of it, out.
 pub(crate) const LINE_DROPPED: &str = "line_dropped";
-/// `moved_lines` code: the mesh follows the line, but away from it.
+/// `moved_lines` code: the arcs that stand for the line are away from it.
 pub(crate) const LINE_MOVED: &str = "line_moved";
+/// `straightened_lines` code: a face is away from the line, which bends there.
+pub(crate) const LINE_STRAIGHTENED: &str = "line_straightened";
 
 /// A line farther than this fraction of its face length from its arcs is lost,
 /// or than this many fix tolerances, which can be a large part of a short face.
@@ -370,6 +372,10 @@ impl Check<'_> {
             if let Some(r) = r.as_object_mut() {
                 r.remove("lost_length");
                 r.insert("moved_by".into(), json!(by));
+                r.insert("face_length".into(), json!(size));
+                if let Some((into, _)) = &s.merged {
+                    r.insert("merged_into".into(), json!(into));
+                }
             }
             out.moved.push(r);
         }

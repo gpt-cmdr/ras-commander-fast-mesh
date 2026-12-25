@@ -1699,6 +1699,8 @@ pub fn generate(input: &FaceCentricInput) -> Result<FaceCentricMesh, FcError> {
 pub(crate) struct Notes {
     /// Stretches that "Fix Conceptual Mesh" left out.
     pub left_out: Vec<fix::LeftOut>,
+    /// Arcs, or pieces of them, that it removed for having no region beside them.
+    pub hanging: Vec<fix::LeftOut>,
     /// Faces drawn straight because their arc's bends would cross another face.
     pub straightened: Vec<Straightened>,
 }
@@ -3379,6 +3381,7 @@ fn generate_fixed(
     };
     let notes = Notes {
         left_out: trace.left_out,
+        hanging: trace.hanging,
         straightened,
     };
     Ok(Generated::Mesh(Box::new((mesh, notes))))

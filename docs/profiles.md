@@ -79,17 +79,26 @@ fast-mesh enforces what `Ras.exe` enforces when it compiles the text:
 
 BLE TXB2 (four connections) and TXB3 (one) give 15 / 15 tables from text
 alone against HEC-RAS 7.0.1's terrain-less compile. The area manifest records
-`enforced_lines.structure_source` (`geometry text`, `source HDF` or `none`).
+`enforced_lines.structure_source` (`geometry text`, `source HDF`, `source HDF and geometry text`
+or `none`).
 
-**When a source HDF and the text differ,** the text decides, for connections as for breaklines:
+**When a source HDF and the text differ,** the text decides, for connections as for breaklines. The
+connections are compared one by one:
 
-| Case | Connections in the mesh | Reported |
+| Connection | In the mesh | Reported |
 |---|---|---|
-| Every connection of the text has a row of its name in the HDF's structure table, with the same points (within 1e-4, in either vertex order; of a row with several parts, the first part counts), and the table has no other connection | the HDF rows, unchanged | nothing |
-| One is drawn elsewhere, is missing from the table, or is only in the table | the text's | warning that names each difference |
-| The HDF has no structure table (as in a file that fast-mesh wrote from scratch) | the text's | warning |
-| A connection of the text has no line (fewer than two distinct points) | the HDF row of its name, if there is one | warning, once per run |
-| A `Connection Line=` cannot be read, holds more or fewer values than it announces, or is followed by a different one in its block | the HDF row of its name, if there is one | **error** (`line_lost`); with `--no-enforce-breaklines` a warning |
+| It has a row of its name in the HDF's structure table with the same points: within 1e-4, in either vertex order | the HDF row, unchanged, with all its parts | nothing |
+| It is drawn elsewhere in the HDF, or is not in the table, or the HDF has no structure table (as in a file that fast-mesh wrote from scratch) | the text's line, in place of the HDF's rows of its name | warning |
+| It is only in the HDF | nothing | warning |
+| The text has no line for it (fewer than two distinct points) | the HDF row of its name, if there is one | warning, once per run |
+| Its `Connection Line=` cannot be read: the count or a number is not valid, there are more or fewer values than the count announces, or a second record with other points follows in its block | the HDF row of its name, if there is one | **error** (`line_lost`); with `--no-enforce-breaklines` a warning |
+
+The text has no field for parts. Of an HDF row with several parts, only the first part is compared
+with the text's line, never all points in a row: between two parts there is no line. A row whose part
+ranges do not fit its points counts as different. A second record without points changes nothing. The
+warning names ten connections. The manifest area lists all of them under `connection_differences`
+(in `derivation` for a derived conceptual mesh, otherwise in `enforced_lines`), with what differs and
+the HDF rows that are left out.
 
 Only the points are compared. If a connection's cell spacing was edited in the text alone, the
 HDF's value is used and nothing is reported. Lateral structures always come from the HDF: a

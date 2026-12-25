@@ -4,28 +4,42 @@
 
 ### Fixes
 
-- `mesh` no longer drops a supplied line silently when it derives a conceptual mesh from 7.x
-  geometry (`ras2025-exact` without `--conceptual`, `rascmdr-7x`). "Fix Conceptual Mesh" lost a
-  stretch that a line draws out and back, or failed on it (`ArcSelfIntersection`). Where chords
-  cross anywhere in a 2D area, the whole area is joined at 1% of the cell size, and it then also
-  lost a line whose two sides are closer than that (a thin wall's outline, a hairpin). Such a line
-  is now reduced to one path, however its sides are digitized. `--conceptual` inputs with
-  `fix_conceptual` get the same. This changes only meshes in which a line lost such a stretch or
-  still ran back along itself. If a mesh fails with the path in it, it is made without it, as
-  before, and the line is reported.
-- A line is no longer merged into another line, or into the perimeter, that turns away from it
-  between its vertices and segment midpoints.
-- Each breakline, connection and refinement region is compared with the arcs that stand for it in
-  the derived mesh. A line that is missing, whole or in part, is listed in `derivation.lost_lines`
-  and fails validation (`line_lost`). A line that a rule leaves out gives a warning
-  (`line_dropped`), and so does a line that the mesh follows from more than 3% of its face length
-  away (`line_moved`, `derivation.moved_lines` and `straightened_lines`). Arcs that
-  `fix_conceptual` removes from a supplied conceptual mesh are named in a warning. See
-  [the documentation](docs/face-centric.md#supplied-lines-and-the-derived-mesh).
-- SA/2D connections follow the rule that breaklines follow: where the source HDF's structure table
-  and the text differ, or the HDF has no such table, the text's connections are enforced, with a
-  warning. The table's were enforced silently. The same line in the other vertex order counts as
-  equal.
+- **Lines of a derived conceptual mesh.** When `mesh` derives a conceptual mesh from 7.x geometry
+  (`ras2025-exact` without `--conceptual`, `rascmdr-7x`), it could lose part of a breakline or SA/2D
+  connection without a message:
+  - "Fix Conceptual Mesh" lost a stretch that a line draws out and back, or failed on it
+    (`ArcSelfIntersection`). Where chords cross anywhere in a 2D area, the whole area is joined at 1%
+    of the cell size, and a line whose two sides are closer than that (a thin wall's outline, a
+    hairpin) could be lost, too. Two sides that stay within 1.5 times the fix tolerance of each other
+    now become one path, also when they have different vertices. A stretch that ends less than 10% of
+    the line's face length (or 5 fix tolerances) from the rest of the line is still left out, now with
+    a warning. If the mesh fails with the path in it and can be made without it, it is made without
+    it, and the line is reported. `--conceptual` inputs with `fix_conceptual` get the same.
+  - A line beside another one, or beside the perimeter, was merged into it although the other one
+    turns away from it between the line's vertices and segment midpoints. The part there was lost. The
+    line is now kept.
+
+  Meshes that had lost such a part can now have shorter faces and smaller cells and angles there: at
+  a narrow detour, or between two lines that are close to each other and are not merged.
+- **Lines are compared with the derived mesh.** Each breakline, connection and refinement region that
+  the derivation uses is compared with the arcs that stand for it. With `s` its face length (or the
+  cell size, if that is smaller) and `t` the fix tolerance, a part of it that has no arc within
+  `max(0.10 s, 5 t)`, on top of the distance of a merge, is a validation error (`line_lost`). Three
+  cases are warnings: a rule leaves the line out, whole or in part (`line_dropped`), its arcs are more
+  than `max(0.03 s, 1.5 t)` away (`line_moved`), or a face is straight where the line bends and is
+  more than 3% of its own length away (`line_straightened`). There is one warning for each cause, with
+  the number of lines and ten of them; of moved and straightened lines, the farthest ones for their
+  face length. The manifest lists all of them (`derivation.lost_lines`, `derivation.moved_lines`,
+  `straightened_lines`), and also the arcs that `fix_conceptual` removes from a supplied conceptual
+  mesh (`removed_arcs`). See
+  [the limits and what is not reported](docs/face-centric.md#supplied-lines-and-the-derived-mesh).
+- **SA/2D connections follow the text**, as breaklines do. A source HDF's structure table used to
+  decide, without a message. Now each connection is compared with the table. A row with the points of
+  the text's line, in either vertex order, is used as it is, with all its parts (the text can hold
+  only the first part). Where the two differ, the text's line is used, and a connection that is only
+  in the HDF is left out, with a warning. If the HDF has no structure table, the text's lines are
+  used, also with a warning. The manifest lists all differences (`connection_differences`). See
+  [the rules](docs/profiles.md).
 - **A record of the geometry text has to hold what it announces.** A `Connection Line=` that cannot be
   read, that holds more or fewer values than it announces, or that a second record with other points
   follows in its block, is a validation error (`line_lost`) in both modes, with and without a source
@@ -36,13 +50,14 @@
   were ignored. The library reports both cases as `GtextError::Truncated`; its name stays because the
   enum is public. A count that is too large, and an exponent that is out of range, no longer make the
   reader panic.
-- A run warns once about each breakline that has fewer than two distinct points or touches no 2D
-  area, and about each SA/2D connection of the text that has fewer than two distinct points.
-- Deriving a conceptual mesh is faster. "Fix Conceptual Mesh" finds the same crossings with a sweep
-  instead of a grid whose cells were as long as the longest segment. A 4,000-vertex perimeter with
-  400 to 2,000 segments along it takes 0.4 to 0.5 times as long as in 0.2.0, with the comparison
-  above included. The join of BLE TXB4 takes about 1 minute instead of 16, and 0.3 GB of memory
-  instead of more than 10.
+- A run warns once about the breaklines that have fewer than two distinct points or touch no 2D area,
+  and about the SA/2D connections of the text that have fewer than two distinct points. The manifest
+  lists all of them (`areas[0].lines_in_no_mesh`).
+- **Deriving a conceptual mesh is faster.** "Fix Conceptual Mesh" finds the same crossings with a sweep
+  instead of a grid whose cells were as long as the longest segment. A 4,000-vertex perimeter with 400
+  to 2,000 segments along it takes 0.35 to 0.5 times as long as in 0.2.0 (best of 24 runs), with the
+  comparison above included. The join of BLE TXB4 takes about 1 minute instead of 16, and 0.3 GB of
+  memory instead of more than 10 (single runs). 2,000 identical breaklines take 1.3 times as long.
 
 ## 0.2.0
 

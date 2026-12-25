@@ -216,6 +216,8 @@ pub(crate) struct Trace {
     /// The input arcs an arc stands for, unless that is the one with its id.
     origins: HashMap<u32, Vec<u32>>,
     pub left_out: Vec<LeftOut>,
+    /// Arcs, or pieces of them, that had no region on either side.
+    pub hanging: Vec<LeftOut>,
 }
 
 /// A stretch of input arc `arc` that the fix left out.
@@ -486,6 +488,15 @@ fn fix_run(
             break;
         }
         rep.hanging_arcs_removed += hanging.len();
+        for g in hanging.iter().map(|&a| &geoms[a]) {
+            for arc in trace.origins(g.id) {
+                trace.hanging.push(LeftOut {
+                    arc,
+                    line: g.points.clone(),
+                    reason: "it has no region on either side".into(),
+                });
+            }
+        }
         let drop: std::collections::HashSet<u32> = hanging.iter().map(|&a| geoms[a].id).collect();
         out.arcs.retain(|a| !drop.contains(&a.id));
     }

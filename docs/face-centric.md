@@ -180,23 +180,28 @@ works, both as a separate ring and when tied to the perimeter by an arc.
   did not see. Then hanging arcs (no region on either side) and isolated nodes are
   removed until none is left. The result must pass the exact planarity check,
   so anything the fix cannot resolve still fails with the typed error.
-  `stats.fix` reports every change. For a supplied conceptual mesh, `mesh` names
-  the arcs that were left out, and where, in a warning (`line_dropped` in the
-  validation), and counts the hanging arcs. Not compared with RAS2025 output (the
-  GUI command cannot be run headlessly).
+  `stats.fix` reports every change. For a supplied conceptual mesh, `mesh` reports
+  the arcs that were left out, whole or in part, hanging ones too, in a warning
+  (`line_dropped` in the validation). The manifest area lists all of them, with
+  the place and the reason, under `removed_arcs`. Not compared with RAS2025 output
+  (the GUI command cannot be run headlessly).
 - **Stretches drawn twice.** The steps above lose a stretch that one arc draws out
   and back (a spur, a hairpin) or as the two sides of a wall narrower than the
   tolerance, leave its two sides beside each other, or fail on it, depending on
   how each side is digitized. Such an arc is reduced to one path (`fold.rs`) and
-  the steps run again. An input without such an arc gives the mesh it gave in
-  0.2.0, bit for bit. Three kinds of stretch are left as they were:
+  the steps run again, at most three times. The two sides can have different
+  vertices, but they have to stay within 1.5 tolerances of each other; at a bend
+  of a wall, up to three vertices of the outer corner can lie farther out. For an
+  input without such an arc these steps give what they gave in 0.2.0. Three kinds
+  of stretch are left as they were:
   - one that ends less than 10% of the arc's face length, or less than 5
     tolerances, from the rest of the arc is left out, so that a digitizing
     overshoot does not make a tiny face;
   - one with another arc within 2 tolerances all along it is left to that arc;
   - one outside every region would be a hanging arc.
 
-  If the mesh fails with the path in it, it is made without it.
+  If the mesh fails with the path in it and can be made without it, it is made
+  without it, and the stretch is reported.
 
 ### Arc discretization and multipoint faces
 
@@ -1218,7 +1223,7 @@ uses RAS2025's defaults for a newly drawn region and arc:
 | breakline, each part (HDF rows when they pair with the text, else the text) | an arc, face length = its near spacing (blank, 0 or NaN: the area cell size) |
 | SA/2D connection centerline, each part (HDF rows when they pair with the text, else the text) | an arc, face length = its near spacing |
 | refinement region, each ring (source HDF) | a closed arc at its perimeter spacing around a triangle-paver region of size min(dx, dy) |
-| a breakline or connection on another one (within 1% of the cell size) or on the perimeter (within 25%) | merged into it; the kept arc takes the smaller face length (`derivation.merged_lines`). The distance is taken at the line's vertices and segment midpoints; a line that is more than another 1% away anywhere in between is not merged. A line that ends up more than 3% of its face length from the one that replaces it is [reported](#supplied-lines-and-the-derived-mesh) |
+| a breakline or connection on another one (within 1% of the cell size) or on the perimeter (within 25%) | merged into it; the kept arc takes the smaller face length (`derivation.merged_lines`). The distance is taken at the line's vertices and segment midpoints, and may be up to another 1% of the cell size in between; a line that is farther away there is not merged. A line that ends up more than 3% of its face length from the one that replaces it is [reported](#supplied-lines-and-the-derived-mesh) |
 | breakline far spacing, near repeats, protection radius; refinement far spacing and repeats; dx ≠ dy | no RAS2025 equivalent: recorded under `derivation.approximations`, with a manifest warning |
 | boundary-condition lines; lateral and inline structures | not mesh features: they stay in the geometry text, and HEC-RAS 7.0.1 assigns them to faces when it preprocesses (RAS Mapper 7.0.1 also enforces only SA/2D connection lines) |
 
@@ -1314,34 +1319,45 @@ This is still fast-mesh's own mapping, not a RAS2025 rule.
 
 #### Supplied lines and the derived mesh
 
-After these steps the mapping compares every breakline, connection and refinement ring with the
-arcs that stand for it: those it became, the line it was merged into, and the perimeter. An
-unrelated arc that runs close by does not count. Only the part inside the area is compared.
-Two limits apply, both a fraction of the line's own face length (or of the cell size, if that is
-smaller):
-- **3%** (or 1.5 fix tolerances): from here on the line is reported. A smaller displacement is not;
-  merged lines are always listed under `derivation.merged_lines`.
-- **10%** (or 5 fix tolerances), on top of the distance of a merge: the line is lost there.
+After these steps the mapping compares each breakline, connection and refinement ring that it used
+with the arcs that stand for it: those it became, the line it was merged into, and the perimeter. An
+unrelated arc that runs close by does not count. Only the part inside the area is compared. With `s`
+the line's face length (or the cell size, if that is smaller) and `t` the tolerance of Fix
+Conceptual Mesh (1e-4, or 1% of the cell size after the join):
+- **Moved:** the line is more than `max(0.03 s, 1.5 t)` from its arcs. A smaller displacement is not
+  reported; merged lines are always listed under `derivation.merged_lines`.
+- **Lost:** a part of it is more than `max(0.10 s, 5 t)` from its arcs, on top of the distance of a
+  merge.
 
-The tolerance matters only for face lengths under 50 times it: 100 ft after the join of a 200 ft
-area.
+The tolerance decides only for face lengths under 50 `t`: 100 ft after the join of a 200 ft area.
 
-Each record names the line and a place, and is repeated in a manifest warning and in the
-validation:
+The faces are compared separately. Where the bends of a line would cross another face, the face is
+drawn straight. If the line is then more than 3% of the length of that face away from it, it is
+reported as **straightened**.
 
-| Code | Meaning | Severity | Listed in |
+| Code | Meaning | Severity | Listed in (manifest `areas[]`) |
 |---|---|---|---|
-| `line_lost` | The line, or part of it, has no arc within the 10% limit. Also a `Connection Line=` that cannot be read ([Profiles](profiles.md)). | error: without `--force` the output is refused | `derivation.lost_lines` |
+| `line_lost` | The line, or part of it, has no arc within the second limit. Also a `Connection Line=` that cannot be read ([Profiles](profiles.md)). | error: without `--force` the output is refused | `derivation.lost_lines` |
 | `line_dropped` | A rule leaves the line, or part of it, out: it fits within the fix tolerance, it is a short stretch drawn out and back, or it ends inside a tagged corridor ([Mesh tags](mesh-tags.md)). Also a refinement region in which no cell lies. | warning | `derivation.lost_lines` |
-| `line_moved` | The mesh follows the line, but from more than the 3% limit away: it was merged into another line, through any number of merges, or into the perimeter. | warning | `derivation.moved_lines` |
-| `line_moved` | A face is more than 3% of its length from the line because the line's bends would cross another face there. | warning | `straightened_lines` |
+| `line_dropped` | Fix Conceptual Mesh left out an arc of a supplied conceptual mesh, or part of it. | warning | `removed_arcs` |
+| `line_moved` | The mesh follows the line, but from beyond the first limit: it was merged into another line, through any number of merges, or into the perimeter, or the fix moved it. | warning | `derivation.moved_lines` |
+| `line_straightened` | A face is straight where the line bends, as above. One record for each line: its farthest place. | warning | `straightened_lines` |
+
+There is one warning for each cause, with the number of lines: lost lines first, then those left out,
+then those that moved and those that were straightened. A moved or straightened line is given with
+its distance, a place, and the distance as a part of the face length, the largest part first. A
+warning names ten lines, and the validation keeps five examples for each code. The lists in the
+table have a record of every line.
 
 `lost_length` is the length of the supplied line that is missing; a stretch drawn out and back
 counts twice, as it does in `length`. If a mesh was made without a stretch drawn twice because it
 failed with it, `derivation.folds_left_out` gives the error.
 
 Not reported:
-- a displacement below the 3% limit;
+- a displacement within the first limit;
+- short faces between lines. Two lines that are not merged make faces as short as the distance
+  between them. The manifest gives the shortest face,
+  the smallest cell and the smallest angle of a triangle (`quality`), but not the lines they are at;
 - a part of a line outside the 2D area;
 - an SA/2D connection that touches no 2D area. The dam of BaldEagleDamBrk is one: it is drawn
   between the reservoir and the 2D area;
@@ -1357,10 +1373,11 @@ HDF reader as having "fewer than 2 distinct feature vertices". `ras2025-exact` a
 for breakline rows only, since the mapping has nothing to derive from such a line (the label still
 carries `source-hdf-features-skipped`); `hec701-exact` still refuses it. A reader that keeps such a
 row with no points gives the same mesh: the mapping drops parts with fewer than two vertices and
-counts them as `degenerate_parts`. A run names each breakline and SA/2D connection of the text that
-has fewer than two distinct points once, in a warning. A blank line ends a record block of the text,
-so a `BreakLine Polyline=` after a blank line does not belong to the breakline before it, which then
-has no points.
+counts them as `degenerate_parts`. A run gives one warning about the breaklines of the text that have
+fewer than two distinct points or touch no 2D area, and about the SA/2D connections with fewer than
+two distinct points. The manifest lists all of them (`areas[0].lines_in_no_mesh`). A blank line ends a
+record block of the text, so a `BreakLine Polyline=` after a blank line does not belong to the
+breakline before it, which then has no points.
 
 Measured results (`mesh --profile ras2025-exact --source-hdf ... --hdf replace`, release build
 with `--features hdf5`, 2026-11-25; inputs copied from the organized BLE folders). Crossing pairs
@@ -1386,8 +1403,9 @@ again: one breakline of LBSG_505 gets back 240 ft that the join lost, and one of
 runs 13 ft back beside itself. The other five derive the same conceptual mesh as in the table;
 LBSG_503, meshed again on 2026-12-25, has the same cells and faces. One breakline of LBSG_504
 overshoots a bend by 11 ft and turns back. That is less than 10% of its 200 ft face length, so the
-overshoot is still left out, now with a warning. The table does not count the `line_dropped` and
-`line_moved` warnings, which are new: LBSG_503 has 200 of them.
+overshoot is still left out, now with a warning. The table does not count the `line_dropped`,
+`line_moved` and `line_straightened` warnings, which are new: LBSG_503 has 9 lines that moved and 191
+that were straightened.
 
 The RAS2025 GUI caps a mesh at 600,000 real cells, so four of these meshes could not be checked
 against a RAS2025 export of the same derived JSON. The three Brazos meshes are the slowest cases
