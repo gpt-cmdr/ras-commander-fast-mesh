@@ -35,6 +35,7 @@ use crate::face_centric::coverage::{
     LINE_DROPPED, LINE_LOST, LINE_MOVED, LINE_STRAIGHTENED, MOVED_FRACTION, TINY_FACES,
 };
 use crate::face_centric::fix::rounded;
+use crate::face_centric::from701::ArcLines;
 use crate::face_centric::quality::{Narrow, narrow_cells};
 use crate::face_centric::{self, FaceCentricInput};
 use crate::geom::{self, Point};
@@ -882,20 +883,24 @@ fn derive_area(
     Ok((traced, warnings))
 }
 
-/// The lines that `arc` stands for, or its own number.
-fn names_of(lines: &HashMap<u32, Vec<String>>, arc: u32) -> Vec<String> {
-    (lines.get(&arc).cloned()).unwrap_or_else(|| vec![format!("arc {arc}")])
+/// The lines that `arc` stands for at its point `p`, or its own number.
+fn names_at(lines: &ArcLines, arc: u32, p: Point) -> Vec<String> {
+    let names: Vec<String> = lines.at(arc, p).map(String::from).collect();
+    if names.is_empty() {
+        return vec![format!("arc {arc}")];
+    }
+    names
 }
 
 /// Where faces are shorter than 1% of the cell size, or cells narrower: a record
 /// for each group of lines that meet there, the narrowest first. Lines this close
-/// to each other are merged, or joined by the fix, but not everywhere: a line
-/// beside another one that makes a detour is kept. `on_arcs` lists the
+/// to each other are merged, or joined by the fix, but not everywhere: some lines
+/// beside another one that makes a detour are kept. `on_arcs` lists the
 /// facepoints on the arcs of the mesh, and `lines` names the lines of the arcs.
 fn tiny_faces(
     mesh: &MeshTopology,
     on_arcs: &[(Vec<u32>, Vec<u32>)],
-    lines: &HashMap<u32, Vec<String>>,
+    lines: &ArcLines,
     cell_size: f64,
 ) -> Vec<Value> {
     // Lines that are exactly 1% apart count, although their distance is rounded.
@@ -908,7 +913,8 @@ fn tiny_faces(
     for (arcs, points) in on_arcs {
         for p in points {
             if let Some(names) = names.get_mut(p) {
-                names.extend(arcs.iter().flat_map(|&arc| names_of(lines, arc)));
+                let at = mesh.facepoints[*p as usize];
+                names.extend(arcs.iter().flat_map(|&arc| names_at(lines, arc, at)));
             }
         }
     }
@@ -945,16 +951,13 @@ fn tiny_faces(
 
 /// Supplied lines that faces leave by more than [`MOVED_FRACTION`] of their
 /// length, because the bends of the line would cross another face there: the
-/// farthest place of each line. `lines` names the lines of a derived mesh by arc.
-fn straightened_lines(
-    straightened: &[face_centric::Straightened],
-    lines: &HashMap<u32, Vec<String>>,
-) -> Vec<Value> {
+/// farthest place of each line. `lines` are those of a derived mesh.
+fn straightened_lines(straightened: &[face_centric::Straightened], lines: &ArcLines) -> Vec<Value> {
     let mut worst: BTreeMap<String, &face_centric::Straightened> = BTreeMap::new();
     let far = |s: &&face_centric::Straightened| s.distance > MOVED_FRACTION * s.face_length;
     for s in straightened.iter().filter(far) {
         for &arc in &s.arcs {
-            for name in names_of(lines, arc) {
+            for name in names_at(lines, arc, s.at) {
                 let w = worst.entry(name).or_insert(s);
                 if s.distance > w.distance {
                     *w = s;
@@ -1630,7 +1633,7 @@ fn face_centric_area(
     // next to the manifest.
     let derived_701 = matches!(&source, ConceptualSource::Derived(_));
     // The supplied lines that the arcs of a derived input stand for.
-    let mut lines = HashMap::new();
+    let mut lines = face_centric::from701::ArcLines::default();
     let (input, input_record, json_input, derived_file) = match source {
         ConceptualSource::Json(json_path) => {
             let raw = std::fs::read(json_path).map_err(|e| fsx::io_err(json_path, e))?;

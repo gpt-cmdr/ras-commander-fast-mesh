@@ -33,18 +33,20 @@
 //! containing ring), otherwise the area region.
 
 use super::arrangement::{self, ArcGeom};
-use super::coverage::{Check, EdgeIndex, Edges, Findings, LINE_DROPPED, Supplied};
+use super::coverage::{
+    Check, EdgeIndex, Edges, Findings, Follows, LINE_DROPPED, Piece, Supplied, lost_beyond,
+};
 use super::fix;
 use super::input::{
     ArcRules, ArcSpec, FaceCentricInput, NodeSpec, Options, RegionSpec, RegionType, SCHEMA_V0,
 };
-use super::predicates::winding_inside;
+use super::predicates::{point_segment_distance, winding_inside};
 use super::tagmap::{self, FaceClass, Role, TagOptions};
 use super::tags::TagError;
 use crate::geom::{self, Point};
 use crate::settings::{BreaklineSettings, LegacyMeshSettings, RefinementRegion, Setting, Source};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 /// Schema of the `derivation` record written into a derived input.
@@ -570,8 +572,45 @@ pub fn derive(area: &Area701, opts: &DeriveOptions) -> Result<Derived, DeriveErr
 /// A derived conceptual mesh and what its arcs stand for.
 pub(crate) struct Traced {
     pub derived: Derived,
-    /// The supplied lines, by arc id.
-    pub lines: HashMap<u32, Vec<String>>,
+    pub lines: ArcLines,
+}
+
+/// The supplied lines that the arcs of a derived conceptual mesh stand for.
+#[derive(Default)]
+pub(crate) struct ArcLines {
+    lines: Vec<ArcLine>,
+    /// Indices into `lines`, by arc id.
+    of_arc: HashMap<u32, Vec<usize>>,
+}
+
+struct ArcLine {
+    name: String,
+    /// Of a line that is merged into another one, whose arcs can go farther than
+    /// it does: the line, and how far from it they are where they stand for it.
+    beside: Option<(Vec<Point>, f64)>,
+}
+
+impl ArcLines {
+    fn add(&mut self, line: ArcLine, arcs: impl IntoIterator<Item = u32>) {
+        for arc in arcs {
+            self.of_arc.entry(arc).or_default().push(self.lines.len());
+        }
+        self.lines.push(line);
+    }
+
+    /// The names of the lines that `arc` stands for at its point `p`.
+    pub fn at(&self, arc: u32, p: Point) -> impl Iterator<Item = &str> {
+        let is_at = move |l: &&ArcLine| {
+            l.beside.as_ref().is_none_or(|(line, reach)| {
+                (line.windows(2)).any(|w| point_segment_distance(p, w[0], w[1]) <= *reach)
+            })
+        };
+        let lines = self.of_arc.get(&arc).into_iter().flatten();
+        lines
+            .map(|&k| &self.lines[k])
+            .filter(is_at)
+            .map(|l| &*l.name)
+    }
 }
 
 /// [`fix::with_folds`], recording why it left a stretch out.
@@ -585,6 +624,246 @@ fn without_failing_folds(
         d.input.derivation = Some(d.provenance.clone());
     }
     Ok(t)
+}
+
+/// What a part of a line is merged into, or ends at.
+#[derive(Clone, Copy)]
+enum Onto {
+    Perimeter,
+    Part(usize),
+}
+
+/// A part of a breakline or connection, or a line of the tag plan.
+struct Part {
+    feature: usize,
+    line: Vec<Point>,
+    spacing: f64,
+    merged_into: Option<usize>,
+    on_perimeter: bool,
+    /// The farthest it is from what it is merged into, or from `across`.
+    offset: f64,
+    /// A tag-plan line (`rascmdr-7x`): never merged away, keeps its size.
+    planned: Option<usize>,
+    /// It is a piece of a part that is merged in part ([`merge_parts`]).
+    is_piece: bool,
+    /// For a piece that is not merged: what is drawn for it, and the line whose
+    /// vertices are its ends.
+    across: Option<(Vec<Point>, Onto)>,
+}
+
+impl Part {
+    fn new(feature: usize, line: Vec<Point>, spacing: f64) -> Self {
+        Self {
+            feature,
+            line,
+            spacing,
+            merged_into: None,
+            on_perimeter: false,
+            offset: 0.0,
+            planned: None,
+            is_piece: false,
+            across: None,
+        }
+    }
+
+    fn is_merged(&self) -> bool {
+        self.merged_into.is_some() || self.on_perimeter
+    }
+
+    fn drawn(&self) -> &[Point] {
+        self.across.as_ref().map_or(&self.line, |a| &a.0)
+    }
+}
+
+/// Follow a chain of merges: the part that is kept, and the number of steps.
+fn kept_of(parts: &[Part], mut k: usize) -> (usize, usize) {
+    let mut steps = 0;
+    while let Some(m) = parts[k].merged_into {
+        k = m;
+        steps += 1;
+    }
+    (k, steps)
+}
+
+/// Merge the parts that lie on another line part, or on the perimeter (7.x
+/// models often carry a breakline along a dam or levee connection): two
+/// near-coincident arcs would only make slivers.
+///
+/// A part that would be merged but for a detour of the other line is cut there,
+/// once: the pieces beside the other line are merged, and one across its detour
+/// is kept, between the vertices where that begins and ends.
+fn merge_parts(parts: &mut Vec<Part>, perimeter: &EdgeIndex, h: f64) {
+    let snap = SNAP_FRACTION * h;
+    // A line that turns away from the other one between its vertices and
+    // midpoints, by another 1% of a cell, is not merged.
+    let near = PERIMETER_SNAP_FRACTION * h;
+    let (perimeter_limit, line_limit) = (near + snap, 2.0 * snap);
+    let own_spacing: Vec<f64> = parts.iter().map(|p| p.spacing).collect();
+    let is_planned = |&k: &usize| parts[k].planned.is_some();
+    let planned: Vec<usize> = (0..parts.len()).filter(is_planned).collect();
+    for cut in [false, true] {
+        let part_edges: Vec<Edges> = (parts.iter())
+            .map(|p| Edges::new([p.drawn()], false))
+            .collect();
+        let part_edges: Vec<EdgeIndex> = part_edges.iter().map(Edges::index).collect();
+        // Lines beside another one that makes a detour.
+        let mut detours: Vec<(usize, Onto)> = Vec::new();
+        for k in 0..parts.len() {
+            if parts[k].planned.is_some() || parts[k].is_merged() {
+                continue;
+            }
+            match perimeter.follows(&parts[k].line, near, perimeter_limit) {
+                Follows::Within(d) => {
+                    parts[k].on_perimeter = true;
+                    parts[k].offset = d;
+                    continue;
+                }
+                Follows::WithGaps => detours.push((k, Onto::Perimeter)),
+                Follows::No => {}
+            }
+            let tagged_target = planned.iter().find_map(|&m| {
+                let offset = part_edges[m].offset(&parts[k].line, snap, snap)?;
+                Some((m, offset))
+            });
+            if let Some((m, offset)) = tagged_target {
+                parts[k].offset = offset;
+                parts[k].merged_into = Some(m);
+                continue;
+            }
+            for m in 0..parts.len() {
+                if m == k || parts[m].planned.is_some() || parts[m].is_merged() {
+                    continue;
+                }
+                let d = match part_edges[m].follows(&parts[k].line, snap, line_limit) {
+                    Follows::Within(d) => d,
+                    Follows::WithGaps => {
+                        detours.push((k, Onto::Part(m)));
+                        continue;
+                    }
+                    Follows::No => continue,
+                };
+                // Mutually covering parts: the later one merges into the earlier.
+                if m < k
+                    || part_edges[k]
+                        .offset(&parts[m].line, snap, line_limit)
+                        .is_none()
+                {
+                    parts[k].merged_into = Some(m);
+                    parts[k].offset = d;
+                    parts[m].spacing = parts[m].spacing.min(parts[k].spacing);
+                    break;
+                }
+            }
+        }
+        if !cut {
+            // Only at corners that would make a sliver with the line.
+            let pieces = |k: usize, onto| {
+                let line = &parts[k].line;
+                match onto {
+                    Onto::Perimeter => perimeter.pieces(line, snap, near, perimeter_limit),
+                    Onto::Part(m) => part_edges[m].pieces(line, snap, snap, line_limit),
+                }
+            };
+            let cuts = cuts_at_detours(parts, &detours, pieces);
+            if !cuts.is_empty() {
+                cut_parts(parts, cuts, &own_spacing);
+                continue;
+            }
+        }
+        // Measure how far away the part is that is kept: each step of a chain of
+        // merges adds to the distance.
+        for k in 0..parts.len() {
+            let (kept, steps) = kept_of(parts, k);
+            let last = parts[kept].on_perimeter;
+            if steps + usize::from(last) > 1 {
+                let most = steps as f64 * line_limit + if last { perimeter_limit } else { 0.0 };
+                let edges = if last { perimeter } else { &part_edges[kept] };
+                parts[k].offset = edges.offset(&parts[k].line, most, most).unwrap_or(most);
+            }
+        }
+        return;
+    }
+}
+
+/// The parts to cut at a detour of another line, with that line and the pieces.
+/// The other line stays whole, and so does a part that is merged into a whole one.
+fn cuts_at_detours(
+    parts: &[Part],
+    detours: &[(usize, Onto)],
+    pieces: impl Fn(usize, Onto) -> Option<Vec<Piece>>,
+) -> BTreeMap<usize, (Onto, Vec<Piece>)> {
+    let mut cuts = BTreeMap::new();
+    for &(k, onto) in detours {
+        let is_kept = !matches!(onto, Onto::Part(m) if parts[m].is_merged());
+        if is_kept
+            && !cuts.contains_key(&k)
+            && let Some(pieces) = pieces(k, onto)
+        {
+            cuts.insert(k, (onto, pieces));
+        }
+    }
+    // What is merged into a line that is cut is cut there as well, if it can be.
+    loop {
+        let with_it = |k: usize| {
+            let (onto, _) = cuts.get(&parts[k].merged_into?)?;
+            Some((k, (*onto, pieces(k, *onto)?)))
+        };
+        let uncut = (0..parts.len()).filter(|k| !cuts.contains_key(k));
+        let more: Vec<_> = uncut.filter_map(with_it).collect();
+        if more.is_empty() {
+            break;
+        }
+        cuts.extend(more);
+    }
+    loop {
+        let whole = |k: usize| !cuts.contains_key(&k);
+        let stays = |k: usize, onto: Onto| {
+            parts[k].merged_into.is_some_and(whole) || matches!(onto, Onto::Part(m) if !whole(m))
+        };
+        let stay: HashSet<usize> = (cuts.iter())
+            .filter_map(|(&k, &(onto, _))| stays(k, onto).then_some(k))
+            .collect();
+        if stay.is_empty() {
+            return cuts;
+        }
+        cuts.retain(|k, _| !stay.contains(k));
+    }
+}
+
+/// Undo all merges and replace parts by their pieces, the first one in place of
+/// the part and the others at the end. Those beside the other line are merged.
+fn cut_parts(
+    parts: &mut Vec<Part>,
+    cuts: BTreeMap<usize, (Onto, Vec<Piece>)>,
+    own_spacing: &[f64],
+) {
+    for (p, &spacing) in parts.iter_mut().zip(own_spacing) {
+        (p.spacing, p.offset) = (spacing, 0.0);
+        (p.merged_into, p.on_perimeter) = (None, false);
+    }
+    for (k, (onto, pieces)) in cuts {
+        let (feature, spacing) = (parts[k].feature, parts[k].spacing);
+        for (i, piece) in pieces.into_iter().enumerate() {
+            let mut p = Part {
+                offset: piece.offset,
+                is_piece: true,
+                ..Part::new(feature, piece.line, spacing)
+            };
+            match (piece.across, onto) {
+                (Some(line), _) => p.across = Some((line, onto)),
+                (None, Onto::Perimeter) => p.on_perimeter = true,
+                (None, Onto::Part(m)) => {
+                    p.merged_into = Some(m);
+                    parts[m].spacing = parts[m].spacing.min(spacing);
+                }
+            }
+            if i == 0 {
+                parts[k] = p;
+            } else {
+                parts.push(p);
+            }
+        }
+    }
 }
 
 fn derive_with(
@@ -678,22 +957,7 @@ fn derive_with(
             "arcs": arcs, "face_length": perimeter_spacing,
         }));
     }
-    // Breakline and connection parts. A part that lies on another line part,
-    // or on the perimeter, within `snap` everywhere is merged into it
-    // (7.x models often carry a breakline along a dam or levee connection):
-    // two near-coincident arcs would only make slivers.
-    let snap = SNAP_FRACTION * h;
-    struct Part {
-        feature: usize,
-        line: Vec<Point>,
-        spacing: f64,
-        merged_into: Option<usize>,
-        on_perimeter: bool,
-        /// The farthest it is from what it is merged into.
-        offset: f64,
-        /// A tag-plan line (`rascmdr-7x`): never merged away, keeps its size.
-        planned: Option<usize>,
-    }
+    // Breakline and connection parts.
     let mut parts: Vec<Part> = Vec::new();
     let mut part_features: Vec<(&'static str, &BreaklineSettings, usize)> = Vec::new();
     for (kind, list) in [
@@ -719,109 +983,31 @@ fn derive_with(
                     degenerate += 1;
                     continue;
                 }
-                parts.push(Part {
-                    feature: fi,
-                    line,
-                    spacing: b.near_spacing.value,
-                    merged_into: None,
-                    on_perimeter: false,
-                    offset: 0.0,
-                    planned: None,
-                });
+                parts.push(Part::new(fi, line, b.near_spacing.value));
             }
             part_features.push((kind, b, degenerate));
         }
     }
-    let first_planned = parts.len();
     if let Some(p) = &plan {
         for (li, l) in p.lines.iter().enumerate() {
             parts.push(Part {
-                feature: usize::MAX,
-                line: l.points.clone(),
-                spacing: l.spacing.unwrap_or(f64::INFINITY),
-                merged_into: None,
-                on_perimeter: false,
-                offset: 0.0,
                 planned: Some(li),
+                ..Part::new(
+                    usize::MAX,
+                    l.points.clone(),
+                    l.spacing.unwrap_or(f64::INFINITY),
+                )
             });
         }
     }
     let ring_edges = Edges::new(rings.iter().map(Vec::as_slice), true);
     let outline = ring_edges.round(&rings);
-    let part_edges: Vec<Edges> = (parts.iter())
-        .map(|p| Edges::new([&p.line[..]], false))
-        .collect();
-    let part_edges: Vec<EdgeIndex> = part_edges.iter().map(Edges::index).collect();
-    // A line that turns away from the other one between its vertices and
-    // midpoints, by another 1% of a cell, is not merged.
-    let near = PERIMETER_SNAP_FRACTION * h;
-    let (perimeter_limit, line_limit) = (near + snap, 2.0 * snap);
-    for k in 0..parts.len() {
-        if parts[k].planned.is_some() {
-            continue;
-        }
-        if let Some(d) = outline.offset(&parts[k].line, near, perimeter_limit) {
-            parts[k].on_perimeter = true;
-            parts[k].offset = d;
-            continue;
-        }
-        let tagged_target = (first_planned..parts.len()).find_map(|m| {
-            let offset = part_edges[m].offset(&parts[k].line, snap, snap)?;
-            Some((m, offset))
-        });
-        if let Some((m, offset)) = tagged_target {
-            parts[k].offset = offset;
-            parts[k].merged_into = Some(m);
-            continue;
-        }
-        for m in 0..parts.len() {
-            if m == k
-                || parts[m].planned.is_some()
-                || parts[m].merged_into.is_some()
-                || parts[m].on_perimeter
-            {
-                continue;
-            }
-            // Mutually covering parts: the later one merges into the earlier.
-            if let Some(d) = part_edges[m].offset(&parts[k].line, snap, line_limit)
-                && (m < k
-                    || part_edges[k]
-                        .offset(&parts[m].line, snap, line_limit)
-                        .is_none())
-            {
-                parts[k].merged_into = Some(m);
-                parts[k].offset = d;
-                let sp = parts[k].spacing;
-                if parts[m].planned.is_none() && sp < parts[m].spacing {
-                    parts[m].spacing = sp;
-                }
-                break;
-            }
-        }
-    }
-    // Follow merge chains to the part that is kept, and measure how far away
-    // that is: each step of a chain adds to the distance.
-    let kept_of = |parts: &[Part], mut k: usize| {
-        let mut steps = 0;
-        while let Some(m) = parts[k].merged_into {
-            k = m;
-            steps += 1;
-        }
-        (k, steps)
-    };
-    for k in 0..parts.len() {
-        let (kept, steps) = kept_of(&parts, k);
-        let last = parts[kept].on_perimeter;
-        if steps + usize::from(last) > 1 {
-            let most = steps as f64 * line_limit + if last { perimeter_limit } else { 0.0 };
-            let edges = if last { &outline } else { &part_edges[kept] };
-            parts[k].offset = edges.offset(&parts[k].line, most, most).unwrap_or(most);
-        }
-    }
+    merge_parts(&mut parts, &outline, h);
+    let snap = SNAP_FRACTION * h;
     let mut part_arcs: Vec<Option<u32>> = vec![None; parts.len()];
     for (k, p) in parts.iter().enumerate() {
-        if p.merged_into.is_none() && !p.on_perimeter {
-            let id = topo.line(&p.line, p.spacing);
+        if !p.is_merged() {
+            let id = topo.line(p.drawn(), p.spacing);
             part_arcs[k] = Some(id);
             if let (Some(li), Some(pl)) = (p.planned, &plan) {
                 let l = &pl.lines[li];
@@ -854,8 +1040,16 @@ fn derive_with(
             continue;
         }
         let (kind, b, _) = part_features[p.feature];
+        // Of a line that is merged in part, from where to where.
+        let merge = |mut record: Value| {
+            if p.is_piece {
+                record["from"] = json!(p.line[0]);
+                record["to"] = json!(p.line[p.line.len() - 1]);
+            }
+            record
+        };
         if p.on_perimeter {
-            merges.push(json!({"feature": kind, "name": b.name, "onto": "perimeter", "max_offset": p.offset}));
+            merges.push(merge(json!({"feature": kind, "name": b.name, "onto": "perimeter", "max_offset": p.offset})));
             if p.spacing < h {
                 approx(
                     &mut approximations,
@@ -870,10 +1064,10 @@ fn derive_with(
             }
         } else if p.merged_into.is_some() {
             let q = &parts[kept_of(&parts, k).0];
-            merges.push(json!({
+            merges.push(merge(json!({
                 "feature": kind, "name": b.name, "onto": label_of(q),
                 "max_offset": p.offset, "face_length": q.spacing,
-            }));
+            })));
         }
     }
     for (fi, (kind, b, degenerate)) in part_features.iter().enumerate() {
@@ -908,10 +1102,16 @@ fn derive_with(
             line: p.line.clone(),
             arcs: part_arcs[kept].into_iter().collect(),
             merged: if parts[kept].on_perimeter {
-                Some(("the perimeter".into(), p.offset))
+                Some(Onto::Perimeter)
+            } else if kept != k {
+                Some(Onto::Part(kept))
             } else {
-                (kept != k).then(|| (label_of(&parts[kept]), p.offset))
-            },
+                p.across.as_ref().map(|a| a.1)
+            }
+            .map(|onto| match onto {
+                Onto::Perimeter => ("the perimeter".into(), p.offset),
+                Onto::Part(m) => (label_of(&parts[m]), p.offset),
+            }),
             face_length: (planned.and_then(|l| l.count)).map_or(p.spacing, |n| {
                 tagmap::polyline_length(&p.line) / f64::from(n.max(1))
             }),
@@ -1125,17 +1325,23 @@ fn derive_with(
     {
         perimeter[*i] = true;
     }
-    let mut lines: HashMap<u32, Vec<String>> = HashMap::new();
+    let tolerance = opts.fix_tolerance.min(snap);
+    let mut lines = ArcLines::default();
     for s in &supplied {
-        for i in s.arcs.iter().filter_map(|a| became.get(a)).flatten() {
-            let names = lines.entry(planar.arcs[*i].id).or_default();
-            names.push(format!("{} {:?}", s.feature.replace('_', " "), s.name));
-            names.dedup();
-        }
+        let lost = lost_beyond(s.face_length.min(h), tolerance);
+        let line = ArcLine {
+            name: format!("{} {:?}", s.feature.replace('_', " "), s.name),
+            beside: (s.merged.as_ref()).map(|m| (s.line.clone(), m.1 + lost)),
+        };
+        let arcs = s.arcs.iter().filter_map(|a| became.get(a)).flatten();
+        lines.add(line, arcs.map(|&i| planar.arcs[i].id));
     }
     for (a, _) in planar.arcs.iter().zip(&perimeter).filter(|(_, p)| **p) {
-        let names = lines.entry(a.id).or_default();
-        names.push(format!("perimeter arc {}", a.id));
+        let line = ArcLine {
+            name: format!("perimeter arc {}", a.id),
+            beside: None,
+        };
+        lines.add(line, [a.id]);
     }
     let arc_lines: Vec<Vec<Point>> = (geoms.iter())
         .map(|g| {
@@ -1153,7 +1359,7 @@ fn derive_with(
         perimeter,
         left_out: trace.left_out,
         cell_size: h,
-        tolerance: opts.fix_tolerance.min(snap),
+        tolerance,
     };
     let mut findings = Findings::default();
     for s in &supplied {
@@ -2060,6 +2266,388 @@ mod tests {
         assert!(stray(&d, &along) < 1e-6);
     }
 
+    fn area(s: &LegacyMeshSettings) -> Area701<'_> {
+        Area701 {
+            name: "A",
+            perimeter: vec![square(0.0, 0.0, 1000.0)],
+            settings: s,
+        }
+    }
+
+    /// A line with a detour from x = 384 to 444, `dy` beside y = 460.
+    fn detour(dy: f64) -> Vec<Point> {
+        let (y, top) = (460.0 + dy, 752.0);
+        vec![
+            [100.0, y],
+            [384.0, y],
+            [384.0, top],
+            [444.0, top],
+            [444.0, y],
+            [900.0, y],
+        ]
+    }
+
+    /// Name, target, largest offset, and the ends if it is a piece, of each merge.
+    fn merges(d: &Derived) -> Vec<(&str, &str, f64, Option<[Point; 2]>)> {
+        let point = |v: &Value| Some([v[0].as_f64()?, v[1].as_f64()?]);
+        (d.provenance["merged_lines"].as_array().unwrap().iter())
+            .map(|m| {
+                let ends = point(&m["from"]).zip(point(&m["to"]));
+                let text = |key: &str| m[key].as_str().unwrap();
+                let offset = m["max_offset"].as_f64().unwrap();
+                (
+                    text("name"),
+                    text("onto"),
+                    offset,
+                    ends.map(|(a, b)| [a, b]),
+                )
+            })
+            .collect()
+    }
+
+    /// The shortest face of the mesh.
+    fn shortest(d: &Derived) -> f64 {
+        let m = face_centric::generate(&d.input).unwrap();
+        m.quality.face_length.min
+    }
+
+    /// Of a line beside another one that makes a detour, the parts beside it are
+    /// merged and the part across the detour is kept, whatever the order and the
+    /// direction of the two. 0.2.0 lost the part across. Both lines all the way
+    /// would make faces as short as the distance between them.
+    #[test]
+    fn a_line_beside_a_detour_is_merged_in_part() {
+        let mut s = settings(60.0);
+        let with = detour(0.0);
+        for (dy, later, back) in [
+            (1.00e-4, true, false),
+            (1.01e-4, true, false),
+            (5.00e-4, true, true),
+            (0.599, false, false),
+            (-1.01e-4, false, true),
+            (-0.599, true, false),
+        ] {
+            let y = 460.0 + dy;
+            let mut beside = vec![[100.0, y], [900.0, y]];
+            let mut ends = [[[100.0, y], [384.0, y]], [[444.0, y], [900.0, y]]];
+            if back {
+                beside.reverse();
+                ends = [ends[1], ends[0]].map(|[a, b]| [b, a]);
+            }
+            s.breaklines = vec![
+                breakline("detour", with.clone(), 60.0, 60.0, 0),
+                breakline("beside", beside.clone(), 60.0, 60.0, 0),
+            ];
+            if !later {
+                s.breaklines.reverse();
+            }
+            let d = derive_meshable(&area(&s), &DeriveOptions::default()).unwrap();
+            let found = merges(&d);
+            assert_eq!(found.len(), 2, "{dy}: {found:?}");
+            for ((name, onto, offset, piece), ends) in found.into_iter().zip(ends) {
+                assert_eq!((name, onto), ("beside", "breakline \"detour\""));
+                assert!((offset - dy.abs()).abs() < 1e-9, "{dy}: {offset}");
+                let piece = piece.unwrap();
+                let off = (0..2).map(|i| geom::distance(piece[i], ends[i]));
+                assert!(off.sum::<f64>() < 1e-9, "{dy}: {piece:?}");
+            }
+            assert!(stray(&d, &with) < 1e-9, "{dy}");
+            assert!(stray(&d, &beside) <= dy.abs() + 1e-9, "{dy}");
+            for key in ["lost_lines", "moved_lines"] {
+                assert!(records(&d, key).is_empty(), "{dy}");
+            }
+            assert!(shortest(&d) > 42.0, "{dy}: {}", shortest(&d));
+        }
+        // Farther away the line is another one, and all of it is kept. So it is,
+        // as in 0.2.0, with vertices where the detour begins and ends: the
+        // middle between them is not beside the other line.
+        let at = |xs: &[f64], y: f64| xs.iter().map(|&x| [x, y]).collect::<Vec<Point>>();
+        for beside in [
+            at(&[100.0, 900.0], 460.601),
+            at(&[100.0, 384.0, 444.0, 900.0], 460.2),
+        ] {
+            s.breaklines[1] = breakline("beside", beside.clone(), 60.0, 60.0, 0);
+            let d = derive(&area(&s), &DeriveOptions::default()).unwrap();
+            assert!(merges(&d).is_empty(), "{beside:?}");
+            assert!(stray(&d, &beside) < 1e-9, "{beside:?}");
+        }
+    }
+
+    /// The perimeter can make the detour, too: a bay. A line across it is merged
+    /// in part if it passes the corners of the bay within 1% of a cell. Farther
+    /// away it stays whole, and its faces are as short as that distance at worst.
+    /// A vertex of it at the mouth of the bay makes no difference.
+    #[test]
+    fn a_line_beside_a_bay_of_the_perimeter_is_merged_in_part() {
+        let mut s = settings(60.0);
+        for (dy, right, pieces) in [
+            (0.3, 900.0, 2),
+            (0.59, 700.0, 2),
+            (0.61, 900.0, 0),
+            (14.0, 900.0, 0),
+            (16.0, 900.0, 0),
+        ] {
+            let along = vec![[100.0, dy], [387.0, dy], [right, dy]];
+            s.breaklines = vec![breakline("along", along.clone(), 60.0, 60.0, 0)];
+            let mut a = area(&s);
+            let bay = [[384.0, 0.0], [384.0, -292.0], [444.0, -292.0], [444.0, 0.0]];
+            a.perimeter[0].splice(1..1, bay);
+            let d = derive_meshable(&a, &DeriveOptions::default()).unwrap();
+            let found = merges(&d);
+            assert_eq!(found.len(), pieces, "{found:?}");
+            for (name, onto, offset, piece) in found {
+                assert_eq!((name, onto), ("along", "perimeter"));
+                assert!(
+                    (offset - dy).abs() < 1e-9 && piece.is_some(),
+                    "{dy}: {offset} {piece:?}"
+                );
+            }
+            let most = if pieces > 0 { dy + 1e-9 } else { 1e-9 };
+            assert!(stray(&d, &along) <= most, "{dy}: {}", stray(&d, &along));
+            assert!(shortest(&d) > if pieces > 0 { 30.0 } else { dy - 1e-9 });
+        }
+    }
+
+    /// Of a line along the perimeter, the part outside the area does not count:
+    /// it is merged across a notch, as in 0.2.0. Nodes where it leaves the area
+    /// would let one face cut the notch off, with cells on both sides of it.
+    /// Neither does the middle of a piece count that is in the notch.
+    #[test]
+    fn a_line_across_a_notch_of_the_area_is_merged() {
+        let mut s = settings(100.0);
+        let notch = [[315.0, 0.0], [344.0, 91.0], [397.0, 58.0], [432.0, 0.0]];
+        let bay = [[700.0, 0.0], [700.0, -200.0], [800.0, -200.0], [800.0, 0.0]];
+        let both = [notch, bay].concat();
+        for (dy, wall, pieces) in [(0.0, &notch[..], 0), (4.0, &notch, 0), (0.5, &both, 2)] {
+            let along = vec![[922.0, dy], [47.0, dy]];
+            s.breaklines = vec![breakline("along", along, 100.0, 100.0, 0)];
+            let mut a = area(&s);
+            a.perimeter[0].splice(1..1, wall.iter().copied());
+            let d = derive_meshable(&a, &DeriveOptions::default()).unwrap();
+            // It is cut at the bay only.
+            let found = merges(&d);
+            assert_eq!(found.len(), pieces.max(1), "{found:?}");
+            for (_, onto, offset, piece) in found {
+                assert_eq!((onto, piece.is_some()), ("perimeter", pieces > 0));
+                assert!((offset - dy).abs() < 1e-9, "{offset}");
+            }
+            let m = face_centric::generate(&d.input).unwrap();
+            let report = crate::validate::validate(&m.topology, &Default::default());
+            assert_eq!(report.count("face_crossing"), 0, "{dy}");
+        }
+    }
+
+    /// A line keeps its face length when it is merged in part. The piece across
+    /// the detour is compared with the supplied line, whose ends are up to 1% of
+    /// a cell away: a large part of a short face, but nothing is lost.
+    #[test]
+    fn a_piece_of_a_line_keeps_its_face_length() {
+        let short = |d: &Derived| {
+            let arcs = d.input.arcs.iter();
+            arcs.filter(|a| a.spacing == Some(4.0)).count()
+        };
+        let mut s = settings(60.0);
+        let beside = vec![[100.0, 460.5], [900.0, 460.5]];
+        s.breaklines = vec![
+            breakline("detour", detour(0.0), 60.0, 60.0, 0),
+            breakline("beside", beside, 4.0, 60.0, 0),
+        ];
+        let d = derive(&area(&s), &DeriveOptions::default()).unwrap();
+        assert!(records(&d, "lost_lines").is_empty());
+        let moved = records(&d, "moved_lines");
+        assert_eq!(moved.len(), 3, "{moved:?}");
+        let list = d.provenance["moved_lines"].as_array().unwrap();
+        for (r, m) in list.iter().zip(&moved) {
+            assert_eq!((m.0, m.2), ("line_moved", "beside"));
+            assert!((m.3 - 0.5).abs() < 1e-3, "{moved:?}");
+            assert_eq!(r["face_length"], 4.0);
+            assert_eq!(r["merged_into"], "breakline \"detour\"");
+        }
+        // The detour takes the shorter face length, as in a whole merge.
+        assert_eq!(short(&d), 4);
+        // Cutting one line changes no other one.
+        s.breaklines[1].near_spacing.value = 60.0;
+        let other = vec![[100.0, 200.0], [900.0, 200.0]];
+        let same = [("other", 4.0), ("same", 60.0)];
+        (s.breaklines).extend(same.map(|(n, h)| breakline(n, other.clone(), h, 60.0, 0)));
+        let d = derive(&area(&s), &DeriveOptions::default()).unwrap();
+        assert_eq!((merges(&d).len(), short(&d)), (3, 1));
+        // Nor does one that is no longer merged into the line that is cut. It has
+        // three arcs, for the detour crosses it twice.
+        s.breaklines.truncate(2);
+        let beyond = vec![[100.0, 460.75], [900.0, 460.75]];
+        (s.breaklines).push(breakline("beyond", beyond, 4.0, 60.0, 0));
+        let d = derive(&area(&s), &DeriveOptions::default()).unwrap();
+        assert_eq!((merges(&d).len(), short(&d)), (3, 3));
+    }
+
+    /// What is merged into a line that is cut is cut as well, or stays whole if
+    /// it is too far from the detour. The line that makes the detour stays whole.
+    #[test]
+    fn a_line_is_cut_with_what_is_merged_into_it() {
+        let beside = |dy: f64| vec![[100.0, 460.0 + dy], [900.0, 460.0 + dy]];
+        // The derived mesh, and which line is merged into which one; whole?
+        type Found = (Derived, Vec<(String, String, bool)>);
+        let derived = |lines: &[(&str, Vec<Point>)]| -> Found {
+            let mut s = settings(60.0);
+            s.breaklines = (lines.iter())
+                .map(|(name, l)| breakline(name, l.clone(), 60.0, 60.0, 0))
+                .collect();
+            let d = derive(&area(&s), &DeriveOptions::default()).unwrap();
+            let mut found: Vec<_> = (merges(&d).into_iter())
+                .map(|(name, onto, _, piece)| (name.into(), onto.into(), piece.is_none()))
+                .collect();
+            found.sort();
+            (d, found)
+        };
+        let expected = |list: &[(&str, &str, bool)]| -> Vec<(String, String, bool)> {
+            let own = |&(name, onto, whole): &(&str, &str, bool)| {
+                (name.to_string(), format!("breakline {onto:?}"), whole)
+            };
+            list.iter().map(own).collect()
+        };
+        // Twice the same line, before or after the other one: one piece is left.
+        for first in [0, 1, 2] {
+            let mut lines = vec![("b", beside(0.2)), ("c", beside(0.2))];
+            lines.insert(first, ("detour", detour(0.0)));
+            let (d, found) = derived(&lines);
+            assert_eq!(
+                found,
+                expected(&[
+                    ("b", "detour", false),
+                    ("b", "detour", false),
+                    ("c", "b", false),
+                    ("c", "detour", false),
+                    ("c", "detour", false),
+                ])
+            );
+            assert!(shortest(&d) > 42.0);
+        }
+        // "c" is beside "b" but not beside the detour.
+        let (d, found) = derived(&[
+            ("detour", detour(0.0)),
+            ("b", beside(0.2)),
+            ("c", beside(0.75)),
+        ]);
+        assert_eq!(
+            found,
+            expected(&[
+                ("b", "c", false),
+                ("b", "detour", false),
+                ("b", "detour", false),
+            ])
+        );
+        assert!(stray(&d, &beside(0.75)) < 1e-9);
+        assert!(shortest(&d) > 0.74, "{}", shortest(&d));
+        // The first line with the detour is merged into the second one, so that
+        // is the one to end at, before or after them. The corners of the first
+        // one are beside it.
+        let mut short = detour(0.3);
+        let dx = [10.0, 0.3, 0.3, -0.3, -0.3, -10.0];
+        short.iter_mut().zip(dx).for_each(|(p, dx)| p[0] += dx);
+        let within = vec![[120.0, 460.1], [880.0, 460.1]];
+        for at in [0, 2] {
+            let mut lines = vec![("short", short.clone()), ("long", detour(0.0))];
+            lines.insert(at, ("b", within.clone()));
+            let (d, found) = derived(&lines);
+            assert_eq!(
+                found,
+                expected(&[
+                    ("b", "long", false),
+                    ("b", "long", false),
+                    ("short", "long", true),
+                ])
+            );
+            assert!(shortest(&d) > 40.0, "{at}: {}", shortest(&d));
+        }
+    }
+
+    /// A line stays whole if another one takes all of it, or if the line with
+    /// the detour is cut itself: its pieces could not stand for all of this one.
+    #[test]
+    fn a_line_that_cannot_be_cut_stays_whole() {
+        let straight = |x0: f64, x1: f64, y: f64| vec![[x0, y], [x1, y]];
+        let mut two = detour(0.0);
+        let down = [
+            [600.0, 460.0],
+            [600.0, 200.0],
+            [660.0, 200.0],
+            [660.0, 460.0],
+        ];
+        two.splice(5..5, down);
+        let mut s = settings(60.0);
+        for (lines, expected, whole) in [
+            // "c" goes past both ends of "b" and is too far from the detour.
+            (
+                [
+                    ("detour", detour(0.0)),
+                    ("b", straight(100.0, 900.0, 460.2)),
+                    ("c", straight(50.0, 950.0, 460.75)),
+                ],
+                vec![("b", "breakline \"c\"", false)],
+                "c",
+            ),
+            // "one" is cut at the second detour of "two".
+            (
+                [
+                    ("b", straight(100.0, 900.0, 460.2)),
+                    ("one", detour(0.1)),
+                    ("two", two),
+                ],
+                vec![
+                    ("one", "breakline \"two\"", true),
+                    ("one", "breakline \"b\"", true),
+                    ("one", "breakline \"two\"", true),
+                ],
+                "b",
+            ),
+        ] {
+            s.breaklines = (lines.iter())
+                .map(|(name, l)| breakline(name, l.clone(), 60.0, 60.0, 0))
+                .collect();
+            let d = derive(&area(&s), &DeriveOptions::default()).unwrap();
+            let found = merges(&d).into_iter().map(|m| (m.0, m.1, m.3.is_some()));
+            assert_eq!(found.collect::<Vec<_>>(), expected);
+            for (name, line) in &lines {
+                let most = if *name == whole { 1e-9 } else { 0.6 };
+                assert!(stray(&d, line) < most, "{name}: {}", stray(&d, line));
+            }
+        }
+    }
+
+    /// An arc is named after a line that is merged into it only where the line
+    /// is: not in the detour that the other line makes.
+    #[test]
+    fn a_merged_line_is_named_only_where_it_is() {
+        let mut s = settings(60.0);
+        let across = |x0: f64, x1: f64, y: f64| vec![[x0, y], [x1, y]];
+        s.breaklines = vec![
+            breakline("detour", detour(0.0), 60.0, 60.0, 0),
+            breakline("beside", across(120.0, 850.0, 460.2), 60.0, 60.0, 0),
+            breakline("within", across(150.0, 350.0, 460.1), 60.0, 60.0, 0),
+        ];
+        let t = derive_meshable_traced(&area(&s), &DeriveOptions::default()).unwrap();
+        // The names at a point of the arcs that go through it.
+        let (o, _, arcs) = planar_geoms(&t.derived.input);
+        let at = |p: Point| -> Vec<&str> {
+            let q = [p[0] - o[0], p[1] - o[1]];
+            let on = |a: &&ArcGeom| tagmap::dist_to_polyline(q, &a.points) < 1e-9;
+            let names = arcs.iter().filter(on).flat_map(|a| t.lines.at(a.id, p));
+            let mut names: Vec<&str> = names.collect();
+            names.sort();
+            names.dedup();
+            names
+        };
+        let [detour, beside, within] =
+            ["detour", "beside", "within"].map(|n| format!("breakline {n:?}"));
+        assert_eq!(at([384.0, 700.0]), [&*detour]);
+        assert_eq!(at([880.0, 460.0]), [&*detour]);
+        assert_eq!(at([414.0, 460.0]), [&*beside]);
+        assert_eq!(at([600.0, 460.0]), [&*beside, &*detour]);
+        assert_eq!(at([200.0, 460.0]), [&*beside, &*detour, &*within]);
+        assert!(at([0.0, 500.0])[0].starts_with("perimeter arc "));
+    }
+
     /// The join cannot keep a line shorter than its own distance, so the record
     /// names the line. Without the join nothing is lost and nothing recorded.
     #[test]
@@ -2087,39 +2675,6 @@ mod tests {
         let mut w: Vec<Point> = vec![[300.0, y], [800.0, y], [800.0, y + 1.5], [300.0, y + 1.5]];
         w.push(w[0]);
         w
-    }
-
-    fn area(s: &LegacyMeshSettings) -> Area701<'_> {
-        Area701 {
-            name: "A",
-            perimeter: vec![square(0.0, 0.0, 1000.0)],
-            settings: s,
-        }
-    }
-
-    /// A line along the perimeter is not away from it where it is outside the
-    /// area: it is merged across a notch, as in 0.2.0. Nodes where it leaves the
-    /// area would let one face cut the notch off, with cells on both sides of it.
-    #[test]
-    fn a_line_across_a_notch_of_the_area_is_merged() {
-        let mut s = settings(100.0);
-        let notch = [[315.0, 0.0], [344.0, 91.0], [397.0, 58.0], [432.0, 0.0]];
-        for dy in [0.0, 4.0] {
-            let along = vec![[922.0, dy], [47.0, dy]];
-            s.breaklines = vec![breakline("along", along, 100.0, 100.0, 0)];
-            let mut a = area(&s);
-            a.perimeter[0].splice(1..1, notch);
-            let d = derive_meshable(&a, &DeriveOptions::default()).unwrap();
-            let merged = d.provenance["merged_lines"].as_array().unwrap();
-            assert_eq!(merged.len(), 1, "{merged:?}");
-            assert_eq!(merged[0]["onto"], "perimeter");
-            let offset = merged[0]["max_offset"].as_f64().unwrap();
-            assert!((offset - dy).abs() < 1e-9, "{offset}");
-            assert!(records(&d, "lost_lines").is_empty());
-            let m = face_centric::generate(&d.input).unwrap();
-            let report = crate::validate::validate(&m.topology, &Default::default());
-            assert_eq!(report.count("face_crossing"), 0, "{dy}");
-        }
     }
 
     /// `key` of the provenance: code, feature and name of each record, and how

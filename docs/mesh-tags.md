@@ -148,7 +148,8 @@ Untagged features keep the v1 mapping
 ([face-centric.md](face-centric.md#from-hec-ras-7x-geometry-no-json)). A breakline is an arc at its
 near spacing. A refinement region is a triangle-paver region of min(dx, dy). The area is a
 triangle-paver region at the area cell size. One difference: v1 merges a line lying within 1% of
-the cell size of another line, or within 25% of the cell size of the perimeter, into it. A tagged line is never
+the cell size of another line, or within 25% of the cell size of the perimeter, into it
+([in part](face-centric.md#lines-merged-in-part) where the other line makes a detour). A tagged line is never
 merged into an untagged line. Coincident portions of untagged lines keep the tagged spacing
 and FollowExactly setting. Overlapping tagged arcs with incompatible controls or roles return
 `tag-conflict`.

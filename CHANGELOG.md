@@ -17,21 +17,15 @@
     it, and the line is reported. `--conceptual` inputs with `fix_conceptual` get the same.
   - A line beside another one, or beside the perimeter, was merged into it although the other one
     makes a detour between the line's vertices and segment midpoints. The part across the detour was
-    lost. The line is now kept.
+    lost. The line is now [merged in part](docs/face-centric.md#lines-merged-in-part), and this part
+    is kept. A line that cannot be cut at the detour stays whole.
 
   Meshes that had lost such a part can now have shorter faces and smaller cells and angles there.
-- **Known regression: tiny faces beside a detour.** A line that is now kept because the other one makes
-  a detour also stays beside it before and after the detour, where 0.2.0 made the two one line. If
-  they are less than 1% of a cell apart, the faces or cells between them are tiny. An example: two
-  breaklines 0.0005 ft apart in an area with 60 ft cells, one with a detour of 60 ft by 292 ft. The
-  shortest face is 0.0005 ft long instead of 40 ft, and 22 of the 679 cells have an angle under 5
-  degrees, none in 0.2.0. A new warning (`tiny_faces`) names the lines wherever a face is shorter, or a
-  cell narrower, than 1% of the cell size, also where this was so in 0.2.0. The manifest lists all of
-  them (`tiny_faces`). In rare cases (2 of 5,982 generated ones) the mesh even fails with
-  `face_crossing` where 0.2.0 made one: beside a perimeter that has a bay and also a notch shallower
-  than a cell. To avoid both, split the line without the detour into three, with the new ends on the
-  corners of the other line where the detour begins and ends. See
-  [the documentation](docs/face-centric.md#lines-beside-a-detour).
+- **Tiny faces are reported.** A new warning (`tiny_faces`) names the lines wherever a face is shorter,
+  or a cell narrower, than 1% of the cell size, also where this was so in 0.2.0. A line that stays
+  whole beside another one, or the piece across a narrow detour, can now cause such faces where 0.2.0
+  had none. The manifest lists all of them (`tiny_faces`). See
+  [the documentation](docs/face-centric.md#lines-merged-in-part).
 - **Lines are compared with the derived mesh.** Each breakline, connection and refinement region that
   the derivation uses is compared with the arcs that stand for it. With `s` its face length (or the
   cell size, if that is smaller) and `t` the fix tolerance, a part of it that has no arc within

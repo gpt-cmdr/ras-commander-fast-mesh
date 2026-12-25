@@ -109,6 +109,29 @@ pub(super) struct EdgeIndex<'a> {
     area: Vec<RingIndex<'a>>,
 }
 
+/// Whether a line follows some edges ([`EdgeIndex::follows`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Follows {
+    /// A vertex or a segment midpoint of it is away from them.
+    No,
+    /// All of these are near them, but the line is away from them in between.
+    WithGaps,
+    /// All of it does, and this is the largest distance.
+    Within(f64),
+}
+
+/// A piece of a line that was cut at the vertices of another one
+/// ([`EdgeIndex::pieces`]).
+#[derive(Debug, PartialEq)]
+pub(super) struct Piece {
+    pub line: Vec<Point>,
+    /// For a piece that the other line leaves: `line` with its ends on the
+    /// vertices of that one.
+    pub across: Option<Vec<Point>>,
+    /// The largest distance of `line` from the other one, or from `across`.
+    pub offset: f64,
+}
+
 impl EdgeIndex<'_> {
     /// The edges, of the lines that satisfy `of`, that can be within `reach` of
     /// segment `s`.
@@ -127,21 +150,33 @@ impl EdgeIndex<'_> {
     /// at the vertices and segment midpoints of `line` and at most `limit` in
     /// between; `None` otherwise.
     pub fn offset(&self, line: &[Point], snap: f64, limit: f64) -> Option<f64> {
+        match self.follows(line, snap, limit) {
+            Follows::Within(d) => Some(d),
+            Follows::No | Follows::WithGaps => None,
+        }
+    }
+
+    /// Whether `line` is within `snap` of the edges at its vertices and segment
+    /// midpoints, and within `limit` in between.
+    pub fn follows(&self, line: &[Point], snap: f64, limit: f64) -> Follows {
         let mut worst = 0.0f64;
         let middles = line.windows(2).map(|w| middle(w[0], w[1]));
         let (lo, hi) = (self.edges.lo, self.edges.hi);
         let outside = |p: Point| (0..2).any(|k| p[k] < lo[k] - snap || p[k] > hi[k] + snap);
         for p in line.iter().copied().chain(middles) {
             if outside(p) || self.index.farther_than(p, snap, point_segment_distance) {
-                return None;
+                return Follows::No;
             }
             worst = worst.max(self.index.distance(p, point_segment_distance));
         }
         let covered = |r: f64| self.gaps(line, r).is_empty();
         if covered(worst + 1e-6 * limit) {
-            return Some(worst);
+            Follows::Within(worst)
+        } else if covered(limit) {
+            Follows::Within(smallest(worst, limit, covered))
+        } else {
+            Follows::WithGaps
         }
-        covered(limit).then(|| smallest(worst, limit, covered))
     }
 
     /// The stretches of `line` farther than `reach` from every edge.
@@ -175,6 +210,95 @@ impl EdgeIndex<'_> {
             })
             .map(|t| [at(t[0]), at(t[1])])
             .collect()
+    }
+
+    /// [`Self::offset`] of the parts of a line that are inside the area.
+    fn offset_inside(&self, line: &[Point], snap: f64, limit: f64) -> Option<f64> {
+        let mut parts = line.windows(2).flat_map(|w| self.clip([w[0], w[1]]));
+        parts.try_fold(0.0f64, |d, s| Some(d.max(self.offset(&s, snap, limit)?)))
+    }
+
+    /// Cut a line that [`Follows::WithGaps`] where the edges leave it: at their
+    /// last vertex within `corner` of it before each gap and the first one after
+    /// it. `None` unless each piece between two gaps follows the edges, one of
+    /// them for more than `limit`.
+    pub fn pieces(&self, line: &[Point], corner: f64, snap: f64, limit: f64) -> Option<Vec<Piece>> {
+        // Places on the line are lengths from its start.
+        let mut at = vec![0.0f64];
+        let mut vertices: Vec<(f64, Point)> = Vec::new();
+        let mut gaps: Vec<[f64; 2]> = Vec::new();
+        for w in line.windows(2) {
+            let (start, length) = (at[at.len() - 1], distance(w[0], w[1]));
+            let axis = [0, 1].map(|k| (w[1][k] - w[0][k]) / length);
+            let place = |p: Point| {
+                let along = (p[0] - w[0][0]) * axis[0] + (p[1] - w[0][1]) * axis[1];
+                start + along.clamp(0.0, length)
+            };
+            let near = self.near([w[0], w[1]], corner, |_| true);
+            let near = near.iter().flatten().copied();
+            let near = near.filter(|&p| point_segment_distance(p, w[0], w[1]) <= corner);
+            vertices.extend(near.map(|p| (place(p), p)));
+            gaps.extend(self.gaps(w, limit).into_iter().map(|g| g.map(place)));
+            at.push(start + length);
+        }
+        let last = line.len() - 1;
+        let point = |s: f64| {
+            let i = at.partition_point(|&x| x <= s).clamp(1, last);
+            let t = (s - at[i - 1]) / (at[i] - at[i - 1]);
+            match t {
+                1.0.. => line[i],
+                _ => [0, 1].map(|k| line[i - 1][k] + t * (line[i][k] - line[i - 1][k])),
+            }
+        };
+        let stretch = |from: f64, to: f64| -> Vec<Point> {
+            let inner = (at.iter().zip(line)).filter(|(s, _)| from < **s && **s < to);
+            let inner = inner.map(|(_, p)| *p);
+            ([point(from)].into_iter().chain(inner).chain([point(to)])).collect()
+        };
+        // From where to where each detour goes. Two gaps without a vertex in
+        // between belong to one. Without a vertex the line's own end counts.
+        let order = |v: &&(f64, Point), w: &&(f64, Point)| v.0.total_cmp(&w.0);
+        let detour = |[from, to]: [f64; 2]| {
+            let before = vertices.iter().filter(|v| v.0 <= from).max_by(order);
+            let after = vertices.iter().filter(|v| v.0 >= to).min_by(order);
+            [
+                before.copied().unwrap_or((0.0, line[0])),
+                after.copied().unwrap_or((at[last], line[last])),
+            ]
+        };
+        let mut detours: Vec<[(f64, Point); 2]> = gaps.into_iter().map(detour).collect();
+        detours.dedup();
+        let mut pieces = Vec::new();
+        let (mut done, mut longest) = (0.0, 0.0f64);
+        for [from, to] in detours.into_iter().chain([[(at[last], line[last]); 2]]) {
+            if from.0 > done {
+                let line = stretch(done, from.0);
+                // The middle of this piece can be outside the area.
+                let offset = (self.offset(&line, snap, limit))
+                    .or_else(|| self.offset_inside(&line, snap, limit))?;
+                longest = longest.max(from.0 - done);
+                pieces.push(Piece {
+                    line,
+                    across: None,
+                    offset,
+                });
+            }
+            if to.0 > from.0 {
+                let line = stretch(from.0, to.0);
+                let mut across = line.clone();
+                across[0] = from.1;
+                across[line.len() - 1] = to.1;
+                let edges = Edges::new([&across[..]], false);
+                let offset = edges.index().offset(&line, snap, limit)?;
+                pieces.push(Piece {
+                    line,
+                    across: Some(across),
+                    offset,
+                });
+            }
+            done = to.0;
+        }
+        (longest > limit).then_some(pieces)
     }
 }
 
@@ -432,11 +556,131 @@ mod tests {
         assert_eq!(offset(&away, 0.5, 1.9), None);
     }
 
+    /// A line is cut at the vertices of the other one where that leaves it and
+    /// comes back, and is not cut when nothing beside the other one is left.
+    #[test]
+    fn a_line_is_cut_where_the_other_one_makes_a_detour() {
+        let pieces = |line: &[Point], onto: &[Point]| {
+            let onto = Edges::new([onto], false);
+            assert_eq!(onto.index().follows(line, 0.5, 1.0), Follows::WithGaps);
+            onto.index().pieces(line, 0.5, 0.5, 1.0)
+        };
+        let beside = |line: &[Point], offset| Piece {
+            line: line.to_vec(),
+            across: None,
+            offset,
+        };
+        let over = |line: &[Point], across: &[Point], offset| Piece {
+            line: line.to_vec(),
+            across: Some(across.to_vec()),
+            offset,
+        };
+        // Up at 20 and down at 28, a quarter foot beside the line.
+        let bump = |x: f64| [[x, 0.25], [x, 9.0], [x + 8.0, 9.0], [x + 8.0, 0.25]];
+        let mut onto = vec![[-1.0, 0.25]];
+        onto.extend(bump(20.0));
+        onto.push([99.0, 0.25]);
+        let line = [[0.0, 0.0], [80.0, 0.0]];
+        let first = [
+            beside(&[[0.0, 0.0], [20.0, 0.0]], 0.25),
+            over(
+                &[[20.0, 0.0], [28.0, 0.0]],
+                &[[20.0, 0.25], [28.0, 0.25]],
+                0.25,
+            ),
+            beside(&[[28.0, 0.0], [80.0, 0.0]], 0.25),
+        ];
+        assert_eq!(pieces(&line, &onto).as_deref(), Some(&first[..]));
+        // The other way round, and with a vertex of the line under the bump,
+        // which the drawn piece keeps.
+        let back = [[80.0, 0.0], [0.0, 0.0]];
+        let reversed = pieces(&back, &onto).unwrap();
+        assert_eq!(reversed[1].line, [[28.0, 0.0], [20.0, 0.0]]);
+        assert_eq!(reversed[1].across, Some(vec![[28.0, 0.25], [20.0, 0.25]]));
+        // Two bumps, the second one where the first one ends.
+        let mut twice = vec![[-1.0, 0.25]];
+        twice.extend(bump(20.0));
+        twice.extend(&bump(28.0)[1..]);
+        twice.push([99.0, 0.25]);
+        let found = pieces(&line, &twice).unwrap();
+        let kinds: Vec<bool> = found.iter().map(|p| p.across.is_some()).collect();
+        assert_eq!(kinds, [false, true, true, false]);
+        assert_eq!(found[2].line, [[28.0, 0.0], [36.0, 0.0]]);
+        // It leaves at the first vertex and comes back past the last one.
+        let ends = [
+            [0.0, 0.0],
+            [0.0, 9.0],
+            [30.0, 9.0],
+            [30.0, 0.0],
+            [40.0, 0.0],
+        ];
+        let ends: Vec<Point> = (ends.into_iter())
+            .chain([[50.0, 0.0], [50.0, 9.0], [90.0, 9.0], [80.4, 0.0]])
+            .collect();
+        let found = pieces(&line, &ends).unwrap();
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert_eq!(found[1], beside(&[[30.0, 0.0], [50.0, 0.0]], 0.0));
+        assert_eq!(found[2].across, Some(vec![[50.0, 0.0], [80.4, 0.0]]));
+        assert!((found[2].offset - 0.0).abs() < 1e-9, "{found:?}");
+        // It crosses the line, without a vertex there, on its way back.
+        let crossing = [
+            [-1.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 9.0],
+            [60.0, -9.0],
+            [60.0, 0.0],
+            [99.0, 0.0],
+        ];
+        let found = pieces(&line, &crossing).unwrap();
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert_eq!(found[1].line, [[20.0, 0.0], [60.0, 0.0]]);
+        // It only touches the line, or is beside it for less than the limit, 1.
+        for (stay, found) in [(0.0, None), (0.9, None), (1.1, Some(3))] {
+            let mut onto = vec![[0.0, 0.0], [stay, 0.0], [20.0, 9.0], [40.0, 0.0]];
+            onto.extend([[60.0, 9.0], [80.0, 0.0]]);
+            assert_eq!(pieces(&line, &onto).map(|p| p.len()), found, "{stay}");
+        }
+        // Before the bump the other one sags, where a piece has its middle.
+        for (sag, found) in [(-0.4, Some(3)), (-0.6, None)] {
+            let mut onto = vec![[-1.0, 0.0], [9.0, 0.0], [10.0, sag], [11.0, 0.0]];
+            onto.extend(bump(20.0).map(|p| [p[0], p[1] - 0.25]));
+            onto.push([99.0, 0.0]);
+            assert_eq!(pieces(&line, &onto).map(|p| p.len()), found, "{sag}");
+        }
+    }
+
+    /// The piece across a detour keeps the vertices of the line, and only its
+    /// ends are the other line's.
+    #[test]
+    fn a_cut_line_keeps_its_vertices() {
+        let line = [[0.0, 0.0], [20.2, 0.0], [24.0, 4.0], [48.0, 4.0]];
+        let onto = [
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, -9.0],
+            [30.0, -9.0],
+            [30.0, 4.0],
+            [48.0, 4.0],
+        ];
+        let edges = Edges::new([&onto[..]], false);
+        let found = edges.index().pieces(&line, 0.5, 0.5, 1.0).unwrap();
+        assert_eq!(found.len(), 3, "{found:?}");
+        // A vertex as near to the corner as this one becomes the corner.
+        assert_eq!(found[1].line, [[20.2, 0.0], [24.0, 4.0], [30.0, 4.0]]);
+        assert_eq!(
+            found[1].across,
+            Some(vec![[20.0, 0.0], [24.0, 4.0], [30.0, 4.0]])
+        );
+        assert!(found[1].offset > 0.1 && found[1].offset < 0.2, "{found:?}");
+        let ends: Vec<Point> = found.iter().map(|p| p.line[0]).collect();
+        assert_eq!(ends, [[0.0, 0.0], [20.2, 0.0], [30.0, 4.0]]);
+    }
+
     /// Outside the area a line is not away from the perimeter, at a notch that
     /// goes into the area. At a bay that belongs to the area it is.
     #[test]
     fn a_line_leaves_the_perimeter_only_inside_the_area() {
-        for (depth, found) in [(9.0, Some(0.0)), (-9.0, None)] {
+        for (depth, found) in [(9.0, Follows::Within(0.0)), (-9.0, Follows::WithGaps)] {
             let wall = [[20.0, 0.0], [20.0, depth], [28.0, depth], [28.0, 0.0]];
             let mut ring = vec![[0.0, 0.0]];
             ring.extend(wall);
@@ -444,8 +688,8 @@ mod tests {
             let rings = [ring];
             let edges = Edges::new(rings.iter().map(Vec::as_slice), true);
             let line = [[1.0, 0.0], [79.0, 0.0]];
-            assert_eq!(edges.round(&rings).offset(&line, 0.5, 1.0), found);
-            assert_eq!(edges.index().offset(&line, 0.5, 1.0), None);
+            assert_eq!(edges.round(&rings).follows(&line, 0.5, 1.0), found);
+            assert_eq!(edges.index().follows(&line, 0.5, 1.0), Follows::WithGaps);
         }
     }
 
