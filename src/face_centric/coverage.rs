@@ -76,6 +76,25 @@ impl Edges {
         EdgeIndex {
             edges: self,
             index: RingIndex::with_next(&self.points, self.next.clone()),
+            area: Vec::new(),
+        }
+    }
+
+    /// The edges of a perimeter, round the inside of any of its `rings`, as the
+    /// mapping reads it (a ring inside another one is meshed too).
+    pub fn round<'a>(&'a self, rings: &'a [Vec<Point>]) -> EdgeIndex<'a> {
+        EdgeIndex {
+            area: rings.iter().map(|r| RingIndex::new(r)).collect(),
+            ..self.index()
+        }
+    }
+
+    /// Edges that together go round an area, all in one direction, holes in the
+    /// other one.
+    pub fn outline(&self) -> EdgeIndex<'_> {
+        EdgeIndex {
+            area: vec![RingIndex::with_next(&self.points, self.next.clone())],
+            ..self.index()
         }
     }
 }
@@ -83,6 +102,9 @@ impl Edges {
 pub(super) struct EdgeIndex<'a> {
     edges: &'a Edges,
     index: RingIndex<'a>,
+    /// Rings round the area that the edges enclose, if they do. A stretch of a
+    /// line outside it does not count as away from them.
+    area: Vec<RingIndex<'a>>,
 }
 
 impl EdgeIndex<'_> {
@@ -113,11 +135,44 @@ impl EdgeIndex<'_> {
             }
             worst = worst.max(self.index.distance(p, point_segment_distance));
         }
-        let covered = |r: f64| uncovered(line, |s| self.near(s, r, |_| true), r).is_empty();
+        let covered = |r: f64| self.gaps(line, r).is_empty();
         if covered(worst + 1e-6 * limit) {
             return Some(worst);
         }
         covered(limit).then(|| smallest(worst, limit, covered))
+    }
+
+    /// The stretches of `line` farther than `reach` from every edge.
+    fn gaps(&self, line: &[Point], reach: f64) -> Vec<[Point; 2]> {
+        let gaps = uncovered(line, |s| self.near(s, reach, |_| true), reach);
+        gaps.into_iter().flat_map(|gap| self.clip(gap)).collect()
+    }
+
+    /// The parts of a segment that are inside the area, if there is one.
+    pub fn clip(&self, [a, b]: [Point; 2]) -> Vec<[Point; 2]> {
+        if self.area.is_empty() {
+            return vec![[a, b]];
+        }
+        let at = |t: f64| [0, 1].map(|k| a[k] + t * (b[k] - a[k]));
+        let side = |p: Point, q: Point, r: Point| {
+            (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+        };
+        let mut cuts = vec![0.0, 1.0];
+        for [c, d] in self.near([a, b], 0.0, |_| true) {
+            let (from, to) = (side(c, d, a), side(c, d, b));
+            if from != to && side(a, b, c) * side(a, b, d) <= 0.0 {
+                cuts.push((from / (from - to)).clamp(0.0, 1.0));
+            }
+        }
+        cuts.sort_unstable_by(f64::total_cmp);
+        cuts.windows(2)
+            .filter(|t| t[1] > t[0])
+            .filter(|t| {
+                let p = at(0.5 * (t[0] + t[1]));
+                self.area.iter().any(|r| r.inside(p))
+            })
+            .map(|t| [at(t[0]), at(t[1])])
+            .collect()
     }
 }
 
@@ -207,61 +262,6 @@ fn uncovered(
     gaps
 }
 
-/// The inside of the 2D area: any ring of its perimeter, as the mapping reads
-/// it (a ring inside another one is meshed too).
-pub(super) struct Inside<'a> {
-    rings: Vec<RingIndex<'a>>,
-    edges: EdgeIndex<'a>,
-}
-
-impl<'a> Inside<'a> {
-    pub fn new(rings: &'a [Vec<Point>], edges: &'a Edges) -> Self {
-        Self {
-            rings: rings.iter().map(|r| RingIndex::new(r)).collect(),
-            edges: edges.index(),
-        }
-    }
-
-    /// The inside of `edges` that together go round an area, all in one
-    /// direction, holes in the other one.
-    pub fn of(edges: &'a Edges) -> Self {
-        let edges = edges.index();
-        let ring = RingIndex::with_next(&edges.edges.points, edges.edges.next.clone());
-        Self {
-            rings: vec![ring],
-            edges,
-        }
-    }
-
-    pub fn perimeter(&self) -> &EdgeIndex<'a> {
-        &self.edges
-    }
-
-    /// The parts of a segment that are inside.
-    pub fn clip(&self, [a, b]: [Point; 2]) -> Vec<[Point; 2]> {
-        let at = |t: f64| [0, 1].map(|k| a[k] + t * (b[k] - a[k]));
-        let side = |p: Point, q: Point, r: Point| {
-            (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
-        };
-        let mut cuts = vec![0.0, 1.0];
-        for [c, d] in self.edges.near([a, b], 0.0, |_| true) {
-            let (from, to) = (side(c, d, a), side(c, d, b));
-            if from != to && side(a, b, c) * side(a, b, d) <= 0.0 {
-                cuts.push((from / (from - to)).clamp(0.0, 1.0));
-            }
-        }
-        cuts.sort_unstable_by(f64::total_cmp);
-        cuts.windows(2)
-            .filter(|t| t[1] > t[0])
-            .filter(|t| {
-                let p = at(0.5 * (t[0] + t[1]));
-                self.rings.iter().any(|r| r.inside(p))
-            })
-            .map(|t| [at(t[0]), at(t[1])])
-            .collect()
-    }
-}
-
 /// A supplied line and what stands for it.
 pub(super) struct Supplied<'a> {
     pub feature: &'a str,
@@ -276,7 +276,8 @@ pub(super) struct Supplied<'a> {
 
 /// The conceptual mesh that supplied lines are compared with.
 pub(super) struct Check<'a> {
-    pub inside: Inside<'a>,
+    /// The perimeter of the 2D area.
+    pub area: EdgeIndex<'a>,
     /// The arcs of the conceptual mesh.
     pub arcs: EdgeIndex<'a>,
     /// The arcs that each arc given to the fix became.
@@ -313,7 +314,7 @@ impl Check<'_> {
                 edges
             };
             (uncovered(line, edges, reach).into_iter())
-                .flat_map(|gap| self.inside.clip(gap))
+                .flat_map(|gap| self.area.clip(gap))
                 .collect()
         };
         // The parts of the line that no record accounts for yet.
@@ -429,6 +430,23 @@ mod tests {
         assert_eq!(offset(&away, 0.5, 1.9), None);
     }
 
+    /// Outside the area a line is not away from the perimeter, at a notch that
+    /// goes into the area. At a bay that belongs to the area it is.
+    #[test]
+    fn a_line_leaves_the_perimeter_only_inside_the_area() {
+        for (depth, found) in [(9.0, Some(0.0)), (-9.0, None)] {
+            let wall = [[20.0, 0.0], [20.0, depth], [28.0, depth], [28.0, 0.0]];
+            let mut ring = vec![[0.0, 0.0]];
+            ring.extend(wall);
+            ring.extend([[80.0, 0.0], [80.0, 80.0], [0.0, 80.0]]);
+            let rings = [ring];
+            let edges = Edges::new(rings.iter().map(Vec::as_slice), true);
+            let line = [[1.0, 0.0], [79.0, 0.0]];
+            assert_eq!(edges.round(&rings).offset(&line, 0.5, 1.0), found);
+            assert_eq!(edges.index().offset(&line, 0.5, 1.0), None);
+        }
+    }
+
     /// The limits follow the face length down to where the tolerance is a large
     /// part of it.
     #[test]
@@ -449,14 +467,14 @@ mod tests {
         let total = |parts: &[[Point; 2]]| parts.iter().map(|p| distance(p[0], p[1])).sum::<f64>();
         let rings = [ring(0.0, 10.0), ring(4.0, 6.0)];
         let edges = Edges::new(rings.iter().map(Vec::as_slice), true);
-        let parts = Inside::new(&rings, &edges).clip(across);
+        let parts = edges.round(&rings).clip(across);
         assert_eq!((parts[0][0], total(&parts)), (inside[0], 10.0));
         let mut hole = ring(4.0, 6.0);
         hole.reverse();
         let mut open = [ring(0.0, 10.0), hole];
         open.iter_mut().for_each(|r| r.push(r[0]));
         let edges = Edges::new(open.iter().map(Vec::as_slice), false);
-        let parts = Inside::of(&edges).clip(across);
+        let parts = edges.outline().clip(across);
         assert_eq!((parts.len(), total(&parts)), (2, 8.0));
     }
 }

@@ -38,7 +38,7 @@
 
 use super::FcError;
 use super::arrangement::{self, ArcGeom};
-use super::coverage::{Edges, Inside, lost_beyond};
+use super::coverage::{Edges, lost_beyond};
 use super::fold::{self, Unfolded};
 use super::input::{ArcSpec, FaceCentricInput, NodeSpec};
 use super::tagmap::Role;
@@ -537,7 +537,7 @@ fn check_folds(
         .zip(shortest_kept(input, &drawn_lines(input, None), tol))
         .collect();
     let outline = Edges::new(outline.iter().map(Vec::as_slice), false);
-    let regions = Inside::of(&outline);
+    let regions = outline.outline();
     for mut l in std::mem::take(&mut trace.left_out) {
         let own = own.get(&l.arc).map_or(&[][..], Vec::as_slice);
         if l.reason.is_empty() && fold::within(own, &l.line, shortest[&l.arc]) {

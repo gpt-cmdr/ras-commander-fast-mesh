@@ -33,7 +33,7 @@
 //! containing ring), otherwise the area region.
 
 use super::arrangement::{self, ArcGeom};
-use super::coverage::{Check, EdgeIndex, Edges, Findings, Inside, LINE_DROPPED, Supplied};
+use super::coverage::{Check, EdgeIndex, Edges, Findings, LINE_DROPPED, Supplied};
 use super::fix;
 use super::input::{
     ArcRules, ArcSpec, FaceCentricInput, NodeSpec, Options, RegionSpec, RegionType, SCHEMA_V0,
@@ -747,7 +747,7 @@ fn derive_with(
         }
     }
     let ring_edges = Edges::new(rings.iter().map(Vec::as_slice), true);
-    let inside_area = Inside::new(&rings, &ring_edges);
+    let outline = ring_edges.round(&rings);
     let part_edges: Vec<Edges> = (parts.iter())
         .map(|p| Edges::new([&p.line[..]], false))
         .collect();
@@ -760,8 +760,7 @@ fn derive_with(
         if parts[k].planned.is_some() {
             continue;
         }
-        let perimeter = inside_area.perimeter();
-        if let Some(d) = perimeter.offset(&parts[k].line, near, perimeter_limit) {
+        if let Some(d) = outline.offset(&parts[k].line, near, perimeter_limit) {
             parts[k].on_perimeter = true;
             parts[k].offset = d;
             continue;
@@ -815,11 +814,7 @@ fn derive_with(
         let last = parts[kept].on_perimeter;
         if steps + usize::from(last) > 1 {
             let most = steps as f64 * line_limit + if last { perimeter_limit } else { 0.0 };
-            let edges = if last {
-                inside_area.perimeter()
-            } else {
-                &part_edges[kept]
-            };
+            let edges = if last { &outline } else { &part_edges[kept] };
             parts[k].offset = edges.offset(&parts[k].line, most, most).unwrap_or(most);
         }
     }
@@ -1152,7 +1147,7 @@ fn derive_with(
         .collect();
     let arc_edges = Edges::new(arc_lines.iter().map(Vec::as_slice), false);
     let check = Check {
-        inside: inside_area,
+        area: outline,
         arcs: arc_edges.index(),
         became,
         perimeter,
@@ -2092,6 +2087,39 @@ mod tests {
         let mut w: Vec<Point> = vec![[300.0, y], [800.0, y], [800.0, y + 1.5], [300.0, y + 1.5]];
         w.push(w[0]);
         w
+    }
+
+    fn area(s: &LegacyMeshSettings) -> Area701<'_> {
+        Area701 {
+            name: "A",
+            perimeter: vec![square(0.0, 0.0, 1000.0)],
+            settings: s,
+        }
+    }
+
+    /// A line along the perimeter is not away from it where it is outside the
+    /// area: it is merged across a notch, as in 0.2.0. Nodes where it leaves the
+    /// area would let one face cut the notch off, with cells on both sides of it.
+    #[test]
+    fn a_line_across_a_notch_of_the_area_is_merged() {
+        let mut s = settings(100.0);
+        let notch = [[315.0, 0.0], [344.0, 91.0], [397.0, 58.0], [432.0, 0.0]];
+        for dy in [0.0, 4.0] {
+            let along = vec![[922.0, dy], [47.0, dy]];
+            s.breaklines = vec![breakline("along", along, 100.0, 100.0, 0)];
+            let mut a = area(&s);
+            a.perimeter[0].splice(1..1, notch);
+            let d = derive_meshable(&a, &DeriveOptions::default()).unwrap();
+            let merged = d.provenance["merged_lines"].as_array().unwrap();
+            assert_eq!(merged.len(), 1, "{merged:?}");
+            assert_eq!(merged[0]["onto"], "perimeter");
+            let offset = merged[0]["max_offset"].as_f64().unwrap();
+            assert!((offset - dy).abs() < 1e-9, "{offset}");
+            assert!(records(&d, "lost_lines").is_empty());
+            let m = face_centric::generate(&d.input).unwrap();
+            let report = crate::validate::validate(&m.topology, &Default::default());
+            assert_eq!(report.count("face_crossing"), 0, "{dy}");
+        }
     }
 
     /// `key` of the provenance: code, feature and name of each record, and how
