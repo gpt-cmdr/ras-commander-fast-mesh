@@ -1223,7 +1223,7 @@ uses RAS2025's defaults for a newly drawn region and arc:
 | breakline, each part (HDF rows when they pair with the text, else the text) | an arc, face length = its near spacing (blank, 0 or NaN: the area cell size) |
 | SA/2D connection centerline, each part (HDF rows when they pair with the text, else the text) | an arc, face length = its near spacing |
 | refinement region, each ring (source HDF) | a closed arc at its perimeter spacing around a triangle-paver region of size min(dx, dy) |
-| a breakline or connection on another one (within 1% of the cell size) or on the perimeter (within 25%) | merged into it; the kept arc takes the smaller face length (`derivation.merged_lines`). The distance is taken at the line's vertices and segment midpoints, and may be up to another 1% of the cell size in between; a line that is farther away there is not merged. A line that ends up more than 3% of its face length from the one that replaces it is [reported](#supplied-lines-and-the-derived-mesh) |
+| a breakline or connection on another one (within 1% of the cell size) or on the perimeter (within 25%) | merged into it; the kept arc takes the smaller face length (`derivation.merged_lines`). The distance is taken at the line's vertices and segment midpoints, and may be up to another 1% of the cell size in between. A line that is farther away there, because the other one makes a detour, is [not merged](#lines-beside-a-detour); what is outside the area does not count. A line that ends up more than 3% of its face length from the one that replaces it is [reported](#supplied-lines-and-the-derived-mesh) |
 | breakline far spacing, near repeats, protection radius; refinement far spacing and repeats; dx ≠ dy | no RAS2025 equivalent: recorded under `derivation.approximations`, with a manifest warning |
 | boundary-condition lines; lateral and inline structures | not mesh features: they stay in the geometry text, and HEC-RAS 7.0.1 assigns them to faces when it preprocesses (RAS Mapper 7.0.1 also enforces only SA/2D connection lines) |
 
@@ -1317,6 +1317,30 @@ tolerance, rounds, and each refined piece with its face length before and after)
 Conceptual Mesh counts under `derivation.fix`. The label stays `derived-7x-conceptual-input`.
 This is still fast-mesh's own mapping, not a RAS2025 rule.
 
+#### Lines beside a detour
+
+Two lines that follow the same path a small distance apart become one line in the mesh, by the merge
+rule above. They do not where one of them makes a detour that the other one cuts off, such as a loop
+round a pond or a bay of the perimeter. 0.2.0 merged the other line all the same, and did not enforce
+its part across the detour. Now this line is kept as a whole. The mesh then has both lines where they
+run beside each other, and the faces or cells between them are as narrow as the distance between the
+lines. Only lines up to 1e-4 apart (1% of the cell size in an area that is joined, as above) still
+become one there.
+
+An example: two breaklines of 800 ft, 0.0005 ft apart, in an area with 60 ft cells; one of them makes
+a detour, 60 ft wide and 292 ft long. The shortest face is 0.0005 ft long, and 22 of the 679 cells have
+an angle under 5 degrees. In the mesh of 0.2.0 the shortest face was 40 ft long, and none of the 647
+cells had such an angle.
+
+The run names the lines in a warning (`tiny_faces`, below). To avoid the tiny faces, split the line
+without the detour into three, with the new ends on the corners of the other line where the detour
+begins and ends. The pieces before and after the detour are then merged into the other line, and the
+piece across the detour is kept. An end that is beside such a corner, not on it, can leave a tiny face.
+
+Along a side of the perimeter that has a bay and also a notch shallower than a cell, a line that is
+kept as a whole can make the mesh fail (`face_crossing`), because the perimeter then becomes one face
+round the notch. Splitting the line at the bay in the same way avoids this.
+
 #### Supplied lines and the derived mesh
 
 After these steps the mapping compares each breakline, connection and refinement ring that it used
@@ -1342,12 +1366,14 @@ reported as **straightened**.
 | `line_dropped` | Fix Conceptual Mesh left out an arc of a supplied conceptual mesh, or part of it. | warning | `removed_arcs` |
 | `line_moved` | The mesh follows the line, but from beyond the first limit: it was merged into another line, through any number of merges, or into the perimeter, or the fix moved it. | warning | `derivation.moved_lines` |
 | `line_straightened` | A face is straight where the line bends, as above. One record for each line: its farthest place. | warning | `straightened_lines` |
+| `tiny_faces` | A face is shorter than 1% of the cell size, or a cell narrower: one of its facepoints is that close to another of its faces. One record for each group of lines that meet there, with the number of cells, the narrowest one and the shortest face. | warning | `tiny_faces` |
 
 There is one warning for each cause, with the number of lines: lost lines first, then those left out,
-then those that moved and those that were straightened. A moved or straightened line is given with
-its distance, a place, and the distance as a part of the face length, the largest part first. A
-warning names ten lines, and the validation keeps five examples for each code. The lists in the
-table have a record of every line.
+those that force tiny faces, those that moved and those that were straightened. A moved or
+straightened line is given with its distance, a place, and the distance as a part of the face length,
+the largest part first. Of the groups with tiny faces, the one with the narrowest cell comes first. A
+warning names ten lines or groups, and the validation keeps five examples for each code. The lists in
+the table have a record of every line or group.
 
 `lost_length` is the length of the supplied line that is missing; a stretch drawn out and back
 counts twice, as it does in `length`. If a mesh was made without a stretch drawn twice because it
@@ -1355,9 +1381,10 @@ failed with it, `derivation.folds_left_out` gives the error.
 
 Not reported:
 - a displacement within the first limit;
-- short faces between lines. Two lines that are not merged make faces as short as the distance
-  between them. The manifest gives the shortest face,
-  the smallest cell and the smallest angle of a triangle (`quality`), but not the lines they are at;
+- short faces and narrow cells from 1% of the cell size on, for example between two lines 2% of a cell
+  apart. For a supplied conceptual mesh, none are reported: it has no cell size to compare them with.
+  The manifest gives the shortest face, the smallest cell and the smallest angle of a triangle
+  (`quality`), but not where they are;
 - a part of a line outside the 2D area;
 - an SA/2D connection that touches no 2D area. The dam of BaldEagleDamBrk is one: it is drawn
   between the reservoir and the 2D area;
@@ -1404,8 +1431,8 @@ runs 13 ft back beside itself. The other five derive the same conceptual mesh as
 LBSG_503, meshed again on 2026-12-25, has the same cells and faces. One breakline of LBSG_504
 overshoots a bend by 11 ft and turns back. That is less than 10% of its 200 ft face length, so the
 overshoot is still left out, now with a warning. The table does not count the `line_dropped`,
-`line_moved` and `line_straightened` warnings, which are new: LBSG_503 has 9 lines that moved and 191
-that were straightened.
+`line_moved`, `line_straightened` and `tiny_faces` warnings, which are new: LBSG_503 has 9 lines that
+moved, 191 that were straightened, and 54 narrow cells at 42 groups of lines.
 
 The RAS2025 GUI caps a mesh at 600,000 real cells, so four of these meshes could not be checked
 against a RAS2025 export of the same derived JSON. The three Brazos meshes are the slowest cases

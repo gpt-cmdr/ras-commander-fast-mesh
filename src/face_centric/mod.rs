@@ -1703,6 +1703,8 @@ pub(crate) struct Notes {
     pub hanging: Vec<fix::LeftOut>,
     /// Faces drawn straight because their arc's bends would cross another face.
     pub straightened: Vec<Straightened>,
+    /// The facepoints on each arc of the mesh, after the input arcs it is of.
+    pub on_arcs: Vec<(Vec<u32>, Vec<u32>)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -3379,10 +3381,17 @@ fn generate_fixed(
         quality,
         equivalence_reasons,
     };
+    let on_arcs = (arc_vertices.iter().enumerate())
+        .map(|(a, ids)| {
+            let used = ids.iter().map(|&v| remap[v]).filter(|&v| v != u32::MAX);
+            (trace.origins(input.arcs[a].id), used.collect())
+        })
+        .collect();
     let notes = Notes {
         left_out: trace.left_out,
         hanging: trace.hanging,
         straightened,
+        on_arcs,
     };
     Ok(Generated::Mesh(Box::new((mesh, notes))))
 }

@@ -32,17 +32,19 @@ pub mod text;
 
 use crate::export::{AreaExport, AreaSettings, dss_now};
 use crate::face_centric::coverage::{
-    LINE_DROPPED, LINE_LOST, LINE_MOVED, LINE_STRAIGHTENED, MOVED_FRACTION,
+    LINE_DROPPED, LINE_LOST, LINE_MOVED, LINE_STRAIGHTENED, MOVED_FRACTION, TINY_FACES,
 };
 use crate::face_centric::fix::rounded;
+use crate::face_centric::quality::{Narrow, narrow_cells};
 use crate::face_centric::{self, FaceCentricInput};
 use crate::geom::{self, Point};
 use crate::gtext::{self, GeometryText, TextArea};
 use crate::legacy::{self, LegacyOptions, seeds};
 use crate::settings::{LegacyMeshSettings, Setting};
+use crate::topology::MeshTopology;
 use crate::validate::{self, Severity, ValidationOptions};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -573,7 +575,7 @@ fn listed(items: Vec<String>) -> String {
 struct LineReport {
     severity: Severity,
     code: &'static str,
-    /// What is said of the lines.
+    /// What is said of the lines, after their number.
     what: &'static str,
     lines: Vec<String>,
     /// Where the manifest area lists every line with all its values.
@@ -587,7 +589,7 @@ impl LineReport {
         let lines = || listed(self.lines.clone());
         (n > 0).then(|| {
             format!(
-                "area {area:?}: {n} line(s) {what}: {} (manifest areas[].{list})",
+                "area {area:?}: {n} {what}: {} (manifest areas[].{list})",
                 lines()
             )
         })
@@ -646,12 +648,32 @@ fn moved_lines(mut records: Vec<&Value>) -> Vec<String> {
     records.into_iter().map(text).collect()
 }
 
+/// A record of [`tiny_faces`].
+fn tiny_text(l: &Value) -> String {
+    let names = l["lines"].as_array().into_iter().flatten();
+    let names: Vec<&str> = names.filter_map(Value::as_str).collect();
+    let number = |key: &str| rounded(l[key].as_f64().unwrap_or(f64::NAN));
+    format!(
+        "{}: {} cell(s), the narrowest {} wide{}, the shortest face {}",
+        match names[..] {
+            [] => "no line".into(),
+            _ => names.join(" and "),
+        },
+        l["cells"],
+        number("width"),
+        near(l),
+        number("shortest_face")
+    )
+}
+
 /// What the mesh of one area does with its lines, one report per cause: errors,
-/// then what is left out, then what is moved. `derivation` belongs to a derived
-/// conceptual mesh and `removed` ([`removed_arcs`]) to a supplied one.
+/// then what is left out, where lines force `tiny` faces ([`tiny_faces`]), and
+/// what is moved. `derivation` belongs to a derived conceptual mesh and
+/// `removed` ([`removed_arcs`]) to a supplied one.
 fn line_reports(
     derivation: Option<&Value>,
     removed: &[Value],
+    tiny: &[Value],
     straightened: &[Value],
 ) -> Vec<LineReport> {
     let records = |key: &str| -> Vec<&Value> {
@@ -675,42 +697,51 @@ fn line_reports(
         report(
             Severity::Error,
             LINE_LOST,
-            "are missing from the mesh, whole or in part, or cannot be checked",
+            "line(s) are missing from the mesh, whole or in part, or cannot be checked",
             missing(lost),
             "derivation.lost_lines",
         ),
         report(
             Severity::Warning,
             LINE_DROPPED,
-            "are left out by a rule, whole or in part",
+            "line(s) are left out by a rule, whole or in part",
             missing(dropped),
             "derivation.lost_lines",
         ),
         report(
             Severity::Warning,
             LINE_DROPPED,
-            "of the conceptual mesh are left out by Fix Conceptual Mesh, whole or in part",
+            "line(s) of the conceptual mesh are left out by Fix Conceptual Mesh, whole or in part",
             missing(removed.iter().collect()),
             "removed_arcs",
         ),
         report(
             Severity::Warning,
+            TINY_FACES,
+            "group(s) of lines force faces shorter, or cells narrower, than 1% of the cell size; \
+             narrowest first",
+            tiny.iter().map(tiny_text).collect(),
+            "tiny_faces",
+        ),
+        report(
+            Severity::Warning,
             LINE_MOVED,
-            "follow the line or perimeter that they are merged into; farthest first",
+            "line(s) follow the line or perimeter that they are merged into; farthest first",
             moved_lines(merged),
             "derivation.moved_lines",
         ),
         report(
             Severity::Warning,
             LINE_MOVED,
-            "are moved by Fix Conceptual Mesh; farthest first",
+            "line(s) are moved by Fix Conceptual Mesh; farthest first",
             moved_lines(moved),
             "derivation.moved_lines",
         ),
         report(
             Severity::Warning,
             LINE_STRAIGHTENED,
-            "have a straight face where their bends would cross another face; farthest first",
+            "line(s) have a straight face where their bends would cross another face; farthest \
+             first",
             moved_lines(straightened.iter().collect()),
             "straightened_lines",
         ),
@@ -851,6 +882,67 @@ fn derive_area(
     Ok((traced, warnings))
 }
 
+/// The lines that `arc` stands for, or its own number.
+fn names_of(lines: &HashMap<u32, Vec<String>>, arc: u32) -> Vec<String> {
+    (lines.get(&arc).cloned()).unwrap_or_else(|| vec![format!("arc {arc}")])
+}
+
+/// Where faces are shorter than 1% of the cell size, or cells narrower: a record
+/// for each group of lines that meet there, the narrowest first. Lines this close
+/// to each other are merged, or joined by the fix, but not everywhere: a line
+/// beside another one that makes a detour is kept. `on_arcs` lists the
+/// facepoints on the arcs of the mesh, and `lines` names the lines of the arcs.
+fn tiny_faces(
+    mesh: &MeshTopology,
+    on_arcs: &[(Vec<u32>, Vec<u32>)],
+    lines: &HashMap<u32, Vec<String>>,
+    cell_size: f64,
+) -> Vec<Value> {
+    // Lines that are exactly 1% apart count, although their distance is rounded.
+    let limit = face_centric::from701::SNAP_FRACTION * cell_size * (1.0 + 1e-6);
+    let narrow = narrow_cells(mesh, limit);
+    let mut names: HashMap<u32, Vec<String>> = (narrow.values())
+        .flat_map(|n| n.ends.iter().chain([&n.facepoint]))
+        .map(|&p| (p, Vec::new()))
+        .collect();
+    for (arcs, points) in on_arcs {
+        for p in points {
+            if let Some(names) = names.get_mut(p) {
+                names.extend(arcs.iter().flat_map(|&arc| names_of(lines, arc)));
+            }
+        }
+    }
+    // By the lines there: the cells, the narrowest place, and the shortest face.
+    let mut groups: BTreeMap<BTreeSet<&str>, (usize, &Narrow, f64)> = BTreeMap::new();
+    for (&c, n) in &narrow {
+        let at = n.ends.iter().chain([&n.facepoint]);
+        let key = at.flat_map(|p| &names[p]).map(|name| {
+            // The number of an arc of the perimeter says nothing here.
+            let numbered = name.starts_with("perimeter arc ");
+            if numbered { "the perimeter" } else { name }
+        });
+        let ring = mesh.ring_points(c);
+        let next = ring.iter().cycle().skip(1);
+        let faces = ring.iter().zip(next).map(|(a, b)| geom::distance(*a, *b));
+        let g = (groups.entry(key.collect())).or_insert((0, n, f64::INFINITY));
+        g.0 += 1;
+        if n.width < g.1.width {
+            g.1 = n;
+        }
+        g.2 = faces.fold(g.2, f64::min);
+    }
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_by(|(_, a), (_, b)| a.1.width.total_cmp(&b.1.width));
+    (groups.into_iter())
+        .map(|(names, (cells, n, face))| {
+            json!({
+                "code": TINY_FACES, "lines": names, "cells": cells, "width": n.width,
+                "near": mesh.facepoints[n.facepoint as usize], "shortest_face": face,
+            })
+        })
+        .collect()
+}
+
 /// Supplied lines that faces leave by more than [`MOVED_FRACTION`] of their
 /// length, because the bends of the line would cross another face there: the
 /// farthest place of each line. `lines` names the lines of a derived mesh by arc.
@@ -861,9 +953,8 @@ fn straightened_lines(
     let mut worst: BTreeMap<String, &face_centric::Straightened> = BTreeMap::new();
     let far = |s: &&face_centric::Straightened| s.distance > MOVED_FRACTION * s.face_length;
     for s in straightened.iter().filter(far) {
-        for arc in &s.arcs {
-            let names = lines.get(arc).cloned();
-            for name in names.unwrap_or_else(|| vec![format!("arc {arc}")]) {
+        for &arc in &s.arcs {
+            for name in names_of(lines, arc) {
                 let w = worst.entry(name).or_insert(s);
                 if s.distance > w.distance {
                     *w = s;
@@ -1613,15 +1704,19 @@ fn face_centric_area(
     // A derived input arrives fixed and lists its own losses.
     let removed = removed_arcs(&input, &notes);
     let straightened = straightened_lines(&notes.straightened, &lines);
-    let reports = line_reports(input.derivation.as_ref(), &removed, &straightened);
-    // What is missing comes before every other warning, what is moved after it.
-    let (moved, missing): (Vec<&LineReport>, Vec<&LineReport>) =
-        (reports.iter()).partition(|r| [LINE_MOVED, LINE_STRAIGHTENED].contains(&r.code));
+    let cell_size = (input.derivation.as_ref()).and_then(|d| d["cell_size"].as_f64());
+    let tiny = cell_size.map_or(Vec::new(), |h| {
+        tiny_faces(&mesh.topology, &notes.on_arcs, &lines, h)
+    });
+    let reports = line_reports(input.derivation.as_ref(), &removed, &tiny, &straightened);
+    // What is missing comes before every other warning, the rest after them.
+    let (missing, rest): (Vec<&LineReport>, Vec<&LineReport>) =
+        (reports.iter()).partition(|r| [LINE_LOST, LINE_DROPPED].contains(&r.code));
     let warned = |reports: Vec<&LineReport>| -> Vec<String> {
         reports.iter().filter_map(|r| r.warning(&name)).collect()
     };
     warnings_in.splice(0..0, warned(missing));
-    warnings_in.extend(warned(moved));
+    warnings_in.extend(warned(rest));
     let unrounded = mesh.topology.centers.clone();
     mesh.topology.centers = text::round_points(&mesh.topology.centers)?;
     let moved = unrounded
@@ -1725,6 +1820,7 @@ fn face_centric_area(
         }
         for (key, records) in [
             ("removed_arcs", &removed),
+            ("tiny_faces", &tiny),
             ("straightened_lines", &straightened),
         ] {
             if k == 0 && !records.is_empty() {
@@ -3150,6 +3246,157 @@ mod tests {
         );
     }
 
+    /// A line at `y` that makes a detour.
+    fn detour(name: &str, y: f64) -> String {
+        let top = y + 10.;
+        breakline(
+            name,
+            &[
+                [12., y],
+                [42., y],
+                [42., top],
+                [52., top],
+                [52., y],
+                [88., y],
+            ],
+        )
+    }
+
+    /// Lines at `y` from each of `x` to the next one.
+    fn along(name: &str, y: f64, x: &[f64]) -> String {
+        let piece = |x: &[f64]| breakline(name, &[[x[0], y], [x[1], y]]);
+        x.windows(2).map(piece).collect()
+    }
+
+    fn face_centric_area(text: &str, conceptual: Vec<Conceptual>) -> MeshedArea {
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        req.conceptual = conceptual;
+        let areas = mesh_geometry(&gtext::parse(text).unwrap(), &req, &NO_HDF);
+        let a = areas.unwrap().remove(0);
+        assert_eq!(a.validation.error_count(), 0, "{:?}", a.validation.counts);
+        a
+    }
+
+    /// Two lines less than 1% of a cell apart are one line in the mesh, but not
+    /// when one of them makes a detour. Both are kept then, and force tiny faces
+    /// or flat cells between them. The run names the two.
+    #[test]
+    fn lines_that_force_tiny_faces_are_named() {
+        let said = |a: &MeshedArea| -> Vec<String> {
+            let said = a.warnings.iter().filter(|w| w.contains("force faces"));
+            said.cloned().collect()
+        };
+        for (apart, n) in [
+            (0.0, 0),
+            (0.00005, 0),
+            (0.000101, 1),
+            (0.0005, 1),
+            (0.1, 1),
+            (0.11, 0),
+        ] {
+            let lines = detour("detour", 25.) + &along("straight", 25. + apart, &[12., 88.]);
+            let a = face_centric_area(&(G.to_string() + &lines), Vec::new());
+            let groups = a.info["tiny_faces"].as_array().cloned().unwrap_or_default();
+            let counts = [groups.len(), said(&a).len(), a.validation.count(TINY_FACES)];
+            assert_eq!(counts, [n; 3], "{apart}: {:?}", a.warnings);
+            for g in &groups {
+                let lines = json!(["breakline \"detour\"", "breakline \"straight\""]);
+                assert_eq!(g["lines"], lines);
+                assert!(g["cells"].as_u64() >= Some(10), "{g}");
+                for key in ["width", "shortest_face"] {
+                    let is = g[key].as_f64().unwrap() / apart;
+                    assert!(is > 0.9 && is < 1.001, "{apart}: {g}");
+                }
+            }
+        }
+        // One warning for all, the narrowest first.
+        let lines = detour("a", 12.) + &along("b", 12.05, &[12., 88.]);
+        let lines = lines + &detour("c", 36.) + &along("d", 36.0005, &[12., 88.]);
+        let a = face_centric_area(&(G.to_string() + &lines), Vec::new());
+        let said = said(&a);
+        assert_eq!(said.len(), 1, "{said:?}");
+        let begins = "area \"Box\": 2 group(s) of lines force faces shorter, or cells narrower, \
+                      than 1% of the cell size; narrowest first: breakline \"c\" and breakline \
+                      \"d\": ";
+        assert!(said[0].starts_with(begins), "{said:?}");
+        assert!(said[0].contains("; breakline \"a\" and breakline \"b\": "));
+        assert!(said[0].ends_with(" (manifest areas[].tiny_faces)"));
+        // A group has its narrowest place and its shortest face, wherever they are.
+        for [from, to] in [[0.05, 0.01], [0.01, 0.05]] {
+            let slant = breakline("b", &[[12., 25. + from], [88., 25. + to]]);
+            let text = G.to_string() + &detour("a", 25.) + &slant;
+            let a = face_centric_area(&text, Vec::new());
+            for key in ["width", "shortest_face"] {
+                let is = a.info["tiny_faces"][0][key].as_f64().unwrap();
+                assert!(is > 0.009 && is < 0.0101, "{}", a.info["tiny_faces"]);
+            }
+        }
+        // The cells between a line and the perimeter, which has a bay, are flat,
+        // although none of their faces is short.
+        let last = "              0.              0.\nStorage Area Type";
+        let bay = rows(&[[60., 0.], [60., -20.], [40., -20.], [40., 0.], [0., 0.]]);
+        let bay = G.replacen("Line= 5", "Line= 9", 1).replacen(
+            last,
+            &format!("{bay}Storage Area Type"),
+            1,
+        );
+        let a = face_centric_area(&(bay.clone() + &along("a", 0.0005, &[5., 95.])), Vec::new());
+        let groups = a.info["tiny_faces"].as_array().unwrap();
+        assert_eq!(groups.len(), 1, "{groups:?}");
+        let lines = json!(["breakline \"a\"", "the perimeter"]);
+        assert_eq!(groups[0]["lines"], lines);
+        assert!(groups[0]["width"].as_f64() < Some(0.0006));
+        assert!(groups[0]["shortest_face"].as_f64() > Some(1.0));
+        // The advice of the docs: in three pieces, with the new ends on the corners
+        // of the other line, the line is merged before and after the detour. It
+        // can be on either side of the other line.
+        let in_three = |x: [f64; 4], y: f64, apart: f64| -> String {
+            let points = [[x[0], y + apart], [x[1], y], [x[2], y], [x[3], y + apart]];
+            points.windows(2).map(|p| breakline("b", p)).collect()
+        };
+        let beside =
+            |apart| G.to_string() + &detour("a", 25.) + &in_three([12., 42., 52., 88.], 25., apart);
+        for text in [
+            beside(0.0005),
+            beside(-0.0005),
+            beside(0.099),
+            beside(-0.099),
+            bay + &in_three([5., 40., 60., 95.], 0., 0.0005),
+        ] {
+            let a = face_centric_area(&text, Vec::new());
+            assert_eq!(a.validation.count(TINY_FACES), 0, "{:?}", a.warnings);
+            let merged = a.info["derivation"]["merged_lines"].as_array();
+            assert_eq!(merged.unwrap().len(), 2);
+        }
+    }
+
+    /// What counts as tiny depends on the cell size of the 7.x area. Without it,
+    /// nothing is said: the user drew that conceptual mesh.
+    #[test]
+    fn tiny_faces_are_reported_where_the_cell_size_is_known() {
+        let text = G.to_string() + &detour("a", 25.) + &along("b", 25.0005, &[12., 88.]);
+        let derived = face_centric_area(&text, Vec::new());
+        let bytes = derived.derived_conceptual.unwrap().bytes;
+        let mut input: Value = serde_json::from_slice(&bytes).unwrap();
+        let dir = std::env::temp_dir().join(format!("fm-pipe-tiny-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("box.json");
+        let again = |input: &Value| {
+            std::fs::write(&path, input.to_string()).unwrap();
+            let path = path.clone();
+            face_centric_area(&text, vec![Conceptual { area: None, path }])
+        };
+        let known = again(&input);
+        input.as_object_mut().unwrap().remove("derivation").unwrap();
+        let drawn = again(&input);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_ne!(known.validation.count(TINY_FACES), 0);
+        assert_eq!(drawn.validation.count(TINY_FACES), 0);
+        assert!(drawn.info.get("tiny_faces").is_none());
+        assert_eq!(known.export.mesh.cells, drawn.export.mesh.cells);
+    }
+
     /// What a run says of the lines of an area comes in one warning per cause:
     /// what is missing first, then what is moved, farthest first for the length
     /// of its faces. Each warning has a number and says where all lines are.
@@ -3244,7 +3491,11 @@ mod tests {
         ];
         let straightened = [json!({"code": LINE_STRAIGHTENED, "line": "perimeter",
             "moved_by": 3.0, "near": null, "face_length": 20.0})];
-        let reports = line_reports(Some(&derivation), &removed, &straightened);
+        let tiny = [
+            json!({"code": TINY_FACES, "lines": ["breakline \"d\"", "perimeter"],
+            "cells": 24, "width": 0.00012, "near": [7.0, 8.0], "shortest_face": 0.00034}),
+        ];
+        let reports = line_reports(Some(&derivation), &removed, &tiny, &straightened);
         let said: Vec<(&str, Vec<&str>)> = (reports.iter())
             .map(|r| (r.code, r.lines.iter().map(String::as_str).collect()))
             .collect();
@@ -3257,6 +3508,13 @@ mod tests {
             (
                 LINE_DROPPED,
                 vec!["arc 7, 1 of 2 near (5.000, 6.000): it has no region on either side"],
+            ),
+            (
+                TINY_FACES,
+                vec![
+                    "breakline \"d\" and perimeter: 24 cell(s), the narrowest 0.00012 wide near \
+                     (7.000, 8.000), the shortest face 0.00034",
+                ],
             ),
             (
                 LINE_MOVED,
@@ -3281,7 +3539,7 @@ mod tests {
         let errors = reports.iter().filter(|r| r.severity == Severity::Error);
         assert_eq!(errors.map(|r| r.code).collect::<Vec<_>>(), [LINE_LOST]);
         // Nothing to report, no warning.
-        let none = line_reports(None, &[], &[]);
+        let none = line_reports(None, &[], &[], &[]);
         assert!(none.iter().all(|r| r.warning("Box").is_none()));
     }
 

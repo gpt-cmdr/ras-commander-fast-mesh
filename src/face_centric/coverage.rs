@@ -21,6 +21,8 @@ pub(crate) const LINE_DROPPED: &str = "line_dropped";
 pub(crate) const LINE_MOVED: &str = "line_moved";
 /// `straightened_lines` code: a face is away from the line, which bends there.
 pub(crate) const LINE_STRAIGHTENED: &str = "line_straightened";
+/// `tiny_faces` code: lines are so close that faces or cells there are tiny.
+pub(crate) const TINY_FACES: &str = "tiny_faces";
 
 /// A line farther than this fraction of its face length from its arcs is lost,
 /// or than this many fix tolerances, which can be a large part of a short face.
