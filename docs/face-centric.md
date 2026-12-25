@@ -1334,11 +1334,17 @@ HDF.
 |---|---:|---:|---|---|---|---:|---:|
 | LBSG_501 `1207020501` | 458,802 | 689,628 | 0 / 100 | 41, 13; 3; 26 | 470, 344, 96, 3 | 98.6% | 89.5% |
 | LBSG_503 `1207020503` | 211,680 | 318,531 | 0 / 64 | 42, 21; 3; 42 | 510, 513, 3, 3 | 93.6% | 81.6% |
-| LBSG_504 `1207020504` | 862,404 | 1,296,027 | 0 / 252 | 62, 41; 5; 76 | 3,187, 1,769, 6, 4 | 94.5% | 75.5% |
-| LBSG_505 `1207020505` | 575,115 | 864,617 | 0 / 138 | 52, 31; 4; 62 | 1,312, 896, 10, 3 | 95.6% | 84.1% |
+| LBSG_504 `1207020504` | 862,848 | 1,296,693 | 0 / 255 | 62, 42; 5; 78 | 3,187, 1,770, 6, 4 | 94.5% | 75.5% |
+| LBSG_505 `1207020505` | 575,113 | 864,614 | 0 / 138 | 52, 31; 4; 62 | 1,312, 896, 10, 3 | 95.6% | 84.1% |
 | TXB2 `TXB2_Mesh` | 1,120,502 | 1,682,850 | 0 / 68 | 7, 1; 1; 2 | 107, 270, 15, 8 | 99.4% | 95.2% |
 | TXB3 `TXB_3` | 1,046,199 | 1,570,832 | 0 / 62 | 10, 1; 1; 2 | 54, 294, 36, 8 | 99.5% | 96.1% |
 | TXB4 `TXB4_Mesh` | 1,217,396 | 1,828,087 | 0 / 137 | 27, 15; 5; 30 | 251, 723, 121, 8 | 98.9% | 92.5% |
+
+LBSG_504 and LBSG_505 were measured again on 2026-12-24, after the join began to keep one copy of a
+doubled-back stretch. Before that, one breakline in each ran more than 8 ft from every derived arc,
+for 12 ft and 465 ft. Their coverage columns are still from 2026-11-25. LBSG_501 and LBSG_503 derive
+the same conceptual mesh as before. TXB4's now keeps nine more short stretches, which were at most
+5 ft from an arc before (724 T-junctions instead of 723). TXB2, TXB3 and TXB4 were not meshed again.
 
 The RAS2025 GUI caps a mesh at 600,000 real cells, so four of these meshes could not be checked
 against a RAS2025 export of the same derived JSON. The three Brazos meshes are the slowest cases
