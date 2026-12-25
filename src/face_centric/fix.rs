@@ -327,43 +327,30 @@ fn fix_pass(
             ends: [s, e],
         });
     }
-    // 2. Intersections of every pair of segments (grid of segment boxes).
+    // 2. Intersections of every pair of segments whose boxes, grown by the
+    //    tolerance, meet. The boxes are swept in x, so that one long segment
+    //    does not bring all others together.
     let mut segs: Vec<(usize, usize, Point, Point)> = Vec::new();
     for (li, l) in lines.iter().enumerate() {
         for k in 0..l.pts.len() - 1 {
             segs.push((li, k, l.pts[k], l.pts[k + 1]));
         }
     }
-    let span = segs
-        .iter()
-        .map(|s| dist(s.2, s.3))
-        .fold(0.0f64, f64::max)
-        .max(tol * 8.0);
-    let cell = span.max(1e-9);
-    let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
-    for (i, s) in segs.iter().enumerate() {
-        let (x0, x1) = (s.2[0].min(s.3[0]) - tol, s.2[0].max(s.3[0]) + tol);
-        let (y0, y1) = (s.2[1].min(s.3[1]) - tol, s.2[1].max(s.3[1]) + tol);
-        for x in (x0 / cell).floor() as i64..=(x1 / cell).floor() as i64 {
-            for y in (y0 / cell).floor() as i64..=(y1 / cell).floor() as i64 {
-                grid.entry((x, y)).or_default().push(i);
-            }
-        }
-    }
-    let mut pairs: Vec<(usize, usize)> = grid
-        .values()
-        .flat_map(|v| {
-            let mut out = Vec::new();
-            for (k, &i) in v.iter().enumerate() {
-                for &j in &v[k + 1..] {
-                    out.push((i.min(j), i.max(j)));
-                }
-            }
-            out
+    let mut boxes: Vec<(usize, Point, Point)> = (segs.iter().enumerate())
+        .map(|(i, (_, _, a, b))| {
+            let lo = [0, 1].map(|k| a[k].min(b[k]) - tol);
+            (i, lo, [0, 1].map(|k| a[k].max(b[k]) + tol))
         })
         .collect();
+    boxes.sort_unstable_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    for (k, &(i, lo, hi)) in boxes.iter().enumerate() {
+        let near = boxes[k + 1..].iter().take_while(|b| b.1[0] <= hi[0]);
+        for &(j, ..) in near.filter(|b| b.1[1] <= hi[1] && b.2[1] >= lo[1]) {
+            pairs.push((i.min(j), i.max(j)));
+        }
+    }
     pairs.sort_unstable();
-    pairs.dedup();
     let mut splits: Vec<Vec<Split>> = vec![Vec::new(); lines.len()];
     let mut add = |reg: &mut Registry, li: usize, seg: usize, t: f64, p: Point| -> usize {
         let pid = reg.get_or_add(p);
@@ -934,5 +921,43 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    /// A square of 100 with 10 long faces, and `lines` in it as arcs 5, 6, ...
+    fn square_with<L: AsRef<[Point]>>(lines: &[L]) -> FaceCentricInput {
+        let corners = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
+        let mut nodes: Vec<(u32, f64, f64)> =
+            (1..).zip(corners).map(|(i, (x, y))| (i, x, y)).collect();
+        let mut arcs: Vec<(u32, u32, u32, &[Point])> =
+            (1..=4).map(|i| (i, i, i % 4 + 1, &[][..])).collect();
+        for (id, line) in (5..).zip(lines.iter().map(L::as_ref)) {
+            let last = line.len() - 1;
+            let mut node = |p: Point| {
+                let new = nodes.len() as u32 + 1;
+                nodes.push((new, p[0], p[1]));
+                new
+            };
+            let from = node(line[0]);
+            let to = if line[last] == line[0] {
+                from
+            } else {
+                node(line[last])
+            };
+            arcs.push((id, from, to, &line[1..last]));
+        }
+        input_with_vertices(&nodes, &arcs)
+    }
+
+    /// An arc whose ends stop half a tolerance short of the two sides, in x and
+    /// in y, still splits them.
+    #[test]
+    fn ends_a_hair_short_of_other_arcs_split_them() {
+        let (near, far) = (0.00005, 99.99995);
+        for [a, b] in [[[near, 50.0], [far, 50.0]], [[50.0, near], [50.0, far]]] {
+            let i = square_with(&[[a, b]]);
+            let (out, r) = fix_conceptual(&i, RAS2025_TOLERANCE).unwrap();
+            assert_eq!((r.t_junctions, out.arcs.len()), (2, 7), "{r:?}");
+            assert!(planar(&out));
+        }
     }
 }

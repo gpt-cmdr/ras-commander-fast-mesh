@@ -20,6 +20,10 @@
   modes, a connection that the table lacks or draws elsewhere fails validation (`line_lost`).
 - A coordinate record of the geometry text that holds more values than it announces is refused, like
   one that holds fewer. The extra vertices were dropped without a warning.
+- Deriving a conceptual mesh is faster where a 2D area has long arcs. "Fix Conceptual Mesh" finds
+  the same crossings with a sweep instead of a grid whose cells were as long as the longest
+  segment. The join of BLE TXB4 takes about 1 minute instead of 16, and 0.3 GB of memory instead of
+  more than 10.
 
 ## 0.2.0
 

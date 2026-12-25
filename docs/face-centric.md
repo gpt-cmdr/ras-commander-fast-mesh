@@ -1349,7 +1349,10 @@ the same conceptual mesh as before. TXB4's now keeps nine more short stretches, 
 The RAS2025 GUI caps a mesh at 600,000 real cells, so four of these meshes could not be checked
 against a RAS2025 export of the same derived JSON. The three Brazos meshes are the slowest cases
 measured so far (`mesh_geometry` 24 to 44 minutes on a busy shared workstation, of which the
-derivation and crossing probes take 15 to 25 minutes); that cost is a known gap, not tuned here.
+derivation and crossing probes take 15 to 25 minutes). Of this, the join of TXB4 took 16 minutes and
+more than 10 GB of memory. It now takes about 1 minute and 0.3 GB, because the fix compares the arcs
+in a sweep instead of a grid whose cells were as long as the longest segment. The complete meshes
+were not timed again.
 
 **RAS2025 meshes the derived conceptual mesh as we do.** Each derived JSON was written into a
 RAS2025 project, meshed by RAS2025 (`examples/face_centric/ras2025/build_reference.py`) and
