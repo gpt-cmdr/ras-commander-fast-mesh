@@ -2,6 +2,7 @@
 name = "ras-commander-fast-mesh"
 version = "0.2.0"
 edition = "2024"
+rust-version = "1.88"
 publish = ["crates-io"]
 description = "Research-stage standalone Rust meshing for HEC-RAS 7.x"
 license = "MIT"
@@ -71,3 +72,16 @@ overflow-checks = true
 inherits = "release"
 debug = true
 strip = false
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_unsafe_on_extern = "deny"
+redundant_lifetimes = "warn"
+unexpected_cfgs = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+manual_div_ceil = "warn"
+# Guard against accidental FMA / mul_add introduction in parity crates:
+imprecise_flops = "allow"
+suboptimal_flops = "allow"
