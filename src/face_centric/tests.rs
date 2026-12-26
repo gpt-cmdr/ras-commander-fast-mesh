@@ -888,16 +888,27 @@ fn a_fold_that_breaks_the_mesh_is_left_out_and_named() {
         })
         .to_string()
     };
-    let (m, notes) = super::generate_noted(&parse(&spec(200.0))).unwrap();
+    let input = parse(&spec(200.0));
+    let (m, notes) = super::generate_noted(&input).unwrap();
     check(&m);
-    assert_eq!(
-        (m.topology.n_real_cells(), m.topology.faces.len()),
-        (60, 100)
-    );
     assert_eq!(notes.left_out.len(), 1);
     assert_eq!(notes.left_out[0].arc, 5);
     let reason = &notes.left_out[0].reason;
     assert!(reason.contains("the mesh fails with it"), "{reason}");
+    // The mesh is the one without the arc. Its size depends on the platform.
+    let mut without = input;
+    without.arcs.retain(|a| a.id != 5);
+    without.nodes.retain(|n| n.id != 5);
+    let (without, notes) = super::generate_noted(&without).unwrap();
+    assert_eq!(notes.left_out, []);
+    assert_eq!(m.topology.facepoints, without.topology.facepoints);
+    assert_eq!(
+        (m.topology.n_real_cells(), m.topology.faces.len()),
+        (
+            without.topology.n_real_cells(),
+            without.topology.faces.len()
+        )
+    );
     // Where the other arc's chord passes it, the arc is in the mesh.
     let (m, notes) = super::generate_noted(&parse(&spec(300.0))).unwrap();
     assert_eq!(notes.left_out, []);
