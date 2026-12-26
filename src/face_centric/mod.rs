@@ -28,9 +28,11 @@ pub mod boundary;
 pub mod cells;
 pub mod cleanup;
 pub mod compare;
+pub(crate) mod coverage;
 pub mod curved;
 pub mod discretize;
 pub mod fix;
+mod fold;
 pub mod from701;
 pub mod input;
 pub mod laplace;
@@ -1689,6 +1691,36 @@ fn ras_quad_banks(
 
 /// Generate a face-centric mesh.
 pub fn generate(input: &FaceCentricInput) -> Result<FaceCentricMesh, FcError> {
+    generate_noted(input).map(|(mesh, _)| mesh)
+}
+
+/// Where the mesh does not follow an arc of the input.
+#[derive(Debug, Default)]
+pub(crate) struct Notes {
+    /// Stretches that "Fix Conceptual Mesh" left out.
+    pub left_out: Vec<fix::LeftOut>,
+    /// Arcs, or pieces of them, that it removed for having no region beside them.
+    pub hanging: Vec<fix::LeftOut>,
+    /// Faces drawn straight because their arc's bends would cross another face.
+    pub straightened: Vec<Straightened>,
+    /// The facepoints on each arc of the mesh, after the input arcs it is of.
+    pub on_arcs: Vec<(Vec<u32>, Vec<u32>)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Straightened {
+    /// The input arcs the face is on.
+    pub arcs: Vec<u32>,
+    pub face_length: f64,
+    /// The farthest the arc is from the face, and where.
+    pub distance: f64,
+    pub at: Point,
+}
+
+/// [`generate`], and where the mesh does not follow the arcs.
+pub(crate) fn generate_noted(
+    input: &FaceCentricInput,
+) -> Result<(FaceCentricMesh, Notes), FcError> {
     match generate_impl(input, false)? {
         Generated::Mesh(m) => Ok(*m),
         Generated::Crossings(_) => Err(FcError::Internal("unexpected probe result".into())),
@@ -1787,24 +1819,44 @@ fn chord_lens_conflicts(
 }
 
 enum Generated {
-    Mesh(Box<FaceCentricMesh>),
+    Mesh(Box<(FaceCentricMesh, Notes)>),
     Crossings(Vec<(u32, u32)>),
 }
 
 fn generate_impl(input: &FaceCentricInput, probe: bool) -> Result<Generated, FcError> {
     input.validate()?;
+    let reasons = equivalence_controls(input);
+    if !input.options.fix_conceptual {
+        return generate_fixed(input, None, reasons, probe);
+    }
     // Opt-in RAS2025 "Fix Conceptual Mesh" (v5): repair, then mesh the result.
-    let fixed = if input.options.fix_conceptual {
-        let tol = input
-            .options
-            .fix_tolerance
-            .unwrap_or(fix::RAS2025_TOLERANCE);
-        Some(fix::fix_conceptual(input, tol)?)
-    } else {
-        None
+    let tol = (input.options.fix_tolerance).unwrap_or(fix::RAS2025_TOLERANCE);
+    let run = |folds, folded: &mut bool| {
+        let mut trace = fix::Trace::default();
+        let fixed = fix::fix_traced(input, tol, folds, None, &mut trace);
+        *folded = trace.folded;
+        let (fixed, report) = fixed?;
+        generate_fixed(&fixed, Some((report, trace)), reasons.clone(), probe)
     };
-    let mut equivalence_reasons = equivalence_controls(input);
-    let input: &FaceCentricInput = fixed.as_ref().map_or(input, |f| &f.0);
+    let good = |g: &Generated| !matches!(g, Generated::Crossings(v) if !v.is_empty());
+    let (mut generated, error) = fix::with_folds(run, good)?;
+    if let (Generated::Mesh(m), Some(e)) = (&mut generated, error) {
+        for l in m.1.left_out.iter_mut().filter(|l| l.reason.is_empty()) {
+            l.reason = format!("drawn out and back; the mesh fails with it ({e})");
+        }
+    }
+    Ok(generated)
+}
+
+/// Mesh an input whose arcs are planar. `fix` is what made them so.
+fn generate_fixed(
+    input: &FaceCentricInput,
+    fix: Option<(fix::FixReport, fix::Trace)>,
+    mut equivalence_reasons: Vec<&'static str>,
+    probe: bool,
+) -> Result<Generated, FcError> {
+    let (fix_report, trace) = fix.unzip();
+    let trace = trace.unwrap_or_default();
     let o = &input.options;
     if input.nodes.is_empty() || input.arcs.is_empty() {
         return Err(FcError::NoMeshedRegion);
@@ -1812,7 +1864,7 @@ fn generate_impl(input: &FaceCentricInput, probe: bool) -> Result<Generated, FcE
     let mut stats = BuildStats {
         nodes: input.nodes.len(),
         arcs: input.arcs.len(),
-        fix: fixed.as_ref().map(|f| f.1.clone()),
+        fix: fix_report,
         ..Default::default()
     };
 
@@ -3222,9 +3274,33 @@ fn generate_impl(input: &FaceCentricInput, probe: bool) -> Result<Generated, FcE
         .filter(|((u, v), _)| remap[*u] != u32::MAX && remap[*v] != u32::MAX)
         .map(|(&(u, v), pts)| ((remap[u], remap[v]), pts.iter().map(global).collect()))
         .collect();
-    let cs = curved::attach(&mut topology, &fp_map);
+    let (cs, straight) = curved::attach_listing(&mut topology, &fp_map);
     stats.curved_faces = cs.curved_faces;
     stats.straightened_faces = cs.straightened_faces;
+    let mut straightened = Vec::new();
+    if !straight.is_empty() {
+        let mut arc_of: HashMap<(u32, u32), usize> = HashMap::new();
+        for (a, ids) in arc_vertices.iter().enumerate() {
+            let faces = ids.windows(2).map(|w| ((remap[w[0]], remap[w[1]]), a));
+            arc_of.extend(faces);
+        }
+        for (u, v) in straight {
+            let Some(&a) = arc_of.get(&(u, v)) else {
+                continue; // an interior face of a quad region
+            };
+            let [p, q] = [u, v].map(|i| topology.facepoints[i as usize]);
+            let off = |x: &Point| predicates::point_segment_distance(*x, p, q);
+            let bends = fp_map[&(u, v)].iter().copied();
+            if let Some(at) = bends.max_by(|x, y| off(x).total_cmp(&off(y))) {
+                straightened.push(Straightened {
+                    arcs: trace.origins(input.arcs[a].id),
+                    face_length: geom::distance(p, q),
+                    distance: off(&at),
+                    at,
+                });
+            }
+        }
+    }
     let faces_of = curved::cell_faces(&topology);
     // Centers are independent per cell (each reads only its own ring and
     // faces): computed in parallel, then stored in cell order.
@@ -3296,7 +3372,7 @@ fn generate_impl(input: &FaceCentricInput, probe: bool) -> Result<Generated, FcE
     }
     equivalence_reasons.sort_unstable();
     equivalence_reasons.dedup();
-    Ok(Generated::Mesh(Box::new(FaceCentricMesh {
+    let mesh = FaceCentricMesh {
         topology,
         cell_region: cl.face,
         cell_kind: cl.kind,
@@ -3304,7 +3380,20 @@ fn generate_impl(input: &FaceCentricInput, probe: bool) -> Result<Generated, FcE
         stats,
         quality,
         equivalence_reasons,
-    })))
+    };
+    let on_arcs = (arc_vertices.iter().enumerate())
+        .map(|(a, ids)| {
+            let used = ids.iter().map(|&v| remap[v]).filter(|&v| v != u32::MAX);
+            (trace.origins(input.arcs[a].id), used.collect())
+        })
+        .collect();
+    let notes = Notes {
+        left_out: trace.left_out,
+        hanging: trace.hanging,
+        straightened,
+        on_arcs,
+    };
+    Ok(Generated::Mesh(Box::new((mesh, notes))))
 }
 
 fn equivalence_controls(input: &FaceCentricInput) -> Vec<&'static str> {

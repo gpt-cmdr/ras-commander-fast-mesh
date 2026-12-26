@@ -55,7 +55,7 @@ pub struct Report {
 }
 
 impl Report {
-    fn add(
+    pub(crate) fn add(
         &mut self,
         opts: &ValidationOptions,
         severity: Severity,

@@ -31,13 +31,21 @@ pub mod repair;
 pub mod text;
 
 use crate::export::{AreaExport, AreaSettings, dss_now};
+use crate::face_centric::coverage::{
+    Farthest, LINE_DROPPED, LINE_LOST, LINE_MOVED, LINE_STRAIGHTENED, MOVED_FRACTION, TINY_FACES,
+};
+use crate::face_centric::fix::rounded;
+use crate::face_centric::from701::ArcLines;
+use crate::face_centric::quality::{Narrow, narrow_cells};
 use crate::face_centric::{self, FaceCentricInput};
 use crate::geom::{self, Point};
 use crate::gtext::{self, GeometryText, TextArea};
 use crate::legacy::{self, LegacyOptions, seeds};
 use crate::settings::{LegacyMeshSettings, Setting};
+use crate::topology::MeshTopology;
 use crate::validate::{self, Severity, ValidationOptions};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -470,7 +478,7 @@ pub struct DerivedConceptual {
 /// Where an area's conceptual mesh comes from.
 enum ConceptualSource<'a> {
     Json(&'a Path),
-    Derived(Box<face_centric::from701::Derived>),
+    Derived(Box<face_centric::from701::Traced>),
     /// A native RAS2025 project (`*.ras`) or geometry (`*.h5`).
     Ras2025(&'a Path),
 }
@@ -553,18 +561,209 @@ fn read_ras2025(
     )))
 }
 
+/// The first ten `items` and how many more there are.
+fn listed(items: Vec<String>) -> String {
+    let more = items.len().saturating_sub(10);
+    let mut s = items[..items.len() - more].join("; ");
+    if more > 0 {
+        s += &format!("; and {more} more");
+    }
+    s
+}
+
+/// The lines that one cause concerns, as text: the source of a warning with
+/// their number and of one validation finding for each.
+struct LineReport {
+    severity: Severity,
+    code: &'static str,
+    /// What is said of the lines, after their number.
+    what: &'static str,
+    lines: Vec<String>,
+    /// Where the manifest area lists every line with all its values.
+    list: &'static str,
+}
+
+impl LineReport {
+    /// `None` when there is no line to report.
+    fn warning(&self, area: &str) -> Option<String> {
+        let (n, what, list) = (self.lines.len(), self.what, self.list);
+        let lines = || listed(self.lines.clone());
+        (n > 0).then(|| {
+            format!(
+                "area {area:?}: {n} {what}: {} (manifest areas[].{list})",
+                lines()
+            )
+        })
+    }
+}
+
+/// The line that a record names.
+fn line_name(l: &Value) -> String {
+    if let Some(line) = l["line"].as_str() {
+        return line.into();
+    }
+    match l["arc"].as_u64() {
+        Some(arc) => format!("arc {arc}"),
+        None => {
+            let feature = l["feature"].as_str().unwrap_or("line").replace('_', " ");
+            format!("{feature} {}", l["name"])
+        }
+    }
+}
+
+fn near(l: &Value) -> String {
+    match [0, 1].map(|i| l["near"][i].as_f64()) {
+        [Some(x), Some(y)] => format!(" near ({x:.3}, {y:.3})"),
+        _ => String::new(),
+    }
+}
+
+/// A record of a line that is missing, whole or in part.
+fn missing_line(l: &Value) -> String {
+    let length = match (l["lost_length"].as_f64(), l["length"].as_f64()) {
+        (Some(lost), Some(length)) => format!(", {} of {}", rounded(lost), rounded(length)),
+        _ => String::new(),
+    };
+    let reason = l["reason"].as_str().unwrap_or("");
+    format!("{}{length}{}: {reason}", line_name(l), near(l))
+}
+
+/// Records of lines that the mesh follows from some distance, the largest part
+/// of a face length first.
+fn moved_lines(mut records: Vec<&Value>) -> Vec<String> {
+    let number = |l: &Value, key: &str| l[key].as_f64().unwrap_or(f64::NAN);
+    let part = |l: &Value| number(l, "moved_by") / number(l, "face_length");
+    records.sort_by(|a, b| part(b).total_cmp(&part(a)));
+    let text = |l: &Value| {
+        let into = l["merged_into"].as_str();
+        let places = l["places"].as_u64().filter(|n| *n > 1);
+        format!(
+            "{}{}: {} away{}, {:.0}% of a face length of {}{}",
+            line_name(l),
+            into.map_or(String::new(), |m| format!(" (merged into {m})")),
+            rounded(number(l, "moved_by")),
+            near(l),
+            100.0 * part(l),
+            rounded(number(l, "face_length")),
+            places.map_or(String::new(), |n| format!(", the farthest of {n} places"))
+        )
+    };
+    records.into_iter().map(text).collect()
+}
+
+/// A record of [`tiny_faces`].
+fn tiny_text(l: &Value) -> String {
+    let names = l["lines"].as_array().into_iter().flatten();
+    let names: Vec<&str> = names.filter_map(Value::as_str).collect();
+    let number = |key: &str| rounded(l[key].as_f64().unwrap_or(f64::NAN));
+    format!(
+        "{}: {} cell(s), the narrowest {} wide{}, the shortest face {}",
+        match names[..] {
+            [] => "no line".into(),
+            _ => names.join(" and "),
+        },
+        l["cells"],
+        number("width"),
+        near(l),
+        number("shortest_face")
+    )
+}
+
+/// What the mesh of one area does with its lines, one report per cause: errors,
+/// then what is left out, where lines force `tiny` faces ([`tiny_faces`]), and
+/// what is moved. `derivation` belongs to a derived conceptual mesh and
+/// `removed` ([`removed_arcs`]) to a supplied one.
+fn line_reports(
+    derivation: Option<&Value>,
+    removed: &[Value],
+    tiny: &[Value],
+    straightened: &[Value],
+) -> Vec<LineReport> {
+    let records = |key: &str| -> Vec<&Value> {
+        let list = derivation.and_then(|d| d[key].as_array());
+        list.into_iter().flatten().collect()
+    };
+    let is_merged = |l: &&Value| l["merged_into"].is_string();
+    let (lost, dropped): (Vec<&Value>, Vec<&Value>) =
+        (records("lost_lines").into_iter()).partition(|l| l["code"] != LINE_DROPPED);
+    let (merged, moved): (Vec<&Value>, Vec<&Value>) =
+        records("moved_lines").into_iter().partition(is_merged);
+    let missing = |records: Vec<&Value>| records.into_iter().map(missing_line).collect();
+    let report = |severity, code, what, lines, list| LineReport {
+        severity,
+        code,
+        what,
+        lines,
+        list,
+    };
+    vec![
+        report(
+            Severity::Error,
+            LINE_LOST,
+            "line(s) are missing from the mesh, whole or in part, or cannot be checked",
+            missing(lost),
+            "derivation.lost_lines",
+        ),
+        report(
+            Severity::Warning,
+            LINE_DROPPED,
+            "line(s) are left out by a rule, whole or in part",
+            missing(dropped),
+            "derivation.lost_lines",
+        ),
+        report(
+            Severity::Warning,
+            LINE_DROPPED,
+            "line(s) of the conceptual mesh are left out by Fix Conceptual Mesh, whole or in part",
+            missing(removed.iter().collect()),
+            "removed_arcs",
+        ),
+        report(
+            Severity::Warning,
+            TINY_FACES,
+            "group(s) of lines force faces shorter, or cells narrower, than 1% of the cell size; \
+             narrowest first",
+            tiny.iter().map(tiny_text).collect(),
+            "tiny_faces",
+        ),
+        report(
+            Severity::Warning,
+            LINE_MOVED,
+            "line(s) follow the line or perimeter that they are merged into; farthest first",
+            moved_lines(merged),
+            "derivation.moved_lines",
+        ),
+        report(
+            Severity::Warning,
+            LINE_MOVED,
+            "line(s) are moved by Fix Conceptual Mesh or to the corner of another line; farthest \
+             first",
+            moved_lines(moved),
+            "derivation.moved_lines",
+        ),
+        report(
+            Severity::Warning,
+            LINE_STRAIGHTENED,
+            "line(s) are away from a face that is straight, because its bends would cross another \
+             face; farthest first",
+            moved_lines(straightened.iter().collect()),
+            "straightened_lines",
+        ),
+    ]
+}
+
 /// Derive the conceptual mesh of a 7.x area ([`face_centric::from701`]) from
-/// the settings `legacy_701` reads: the area's text, its breaklines (HDF
-/// rows when they pair with the text), refinement regions and SA/2D
-/// connection centerlines (source HDF).
+/// the settings `legacy_701` reads: the area's text, its breaklines and SA/2D
+/// connection centerlines (HDF rows when they pair with the text) and its
+/// refinement regions (source HDF).
 fn derive_area(
     g: &GeometryText,
     a: &TextArea,
     req: &MeshRequest,
-    enforced: lines::AreaLines,
-    source_unavailable: Option<&str>,
+    (enforced, differences): (lines::AreaLines, Vec<Value>),
+    src: &lines::SourceFeatures,
     tags: Option<&face_centric::tagmap::TagOptions>,
-) -> Result<(face_centric::from701::Derived, Vec<String>), PipelineError> {
+) -> Result<(face_centric::from701::Traced, Vec<String>), PipelineError> {
     use face_centric::from701::{self, AreaRegionType, DeriveError, DeriveOptions};
     let name = a.name.clone();
     let region_type = match req.region_type.as_deref() {
@@ -618,7 +817,7 @@ fn derive_area(
         tags: tags.cloned(),
         ..DeriveOptions::default()
     };
-    let mut derived = from701::derive_meshable(&area, &opts).map_err(|e| match e {
+    let mut traced = from701::derive_meshable_traced(&area, &opts).map_err(|e| match e {
         DeriveError::Tag(_) => PipelineError::Input(format!("area {name:?}: {e}")),
         DeriveError::Unsupported { .. } => {
             PipelineError::Unsupported(format!("area {name:?}: {e}"))
@@ -629,6 +828,7 @@ fn derive_area(
             message: e.to_string(),
         },
     })?;
+    let derived = &mut traced.derived;
     if let Some(h) = inferred
         && let Some(list) = derived.provenance["approximations"].as_array_mut()
     {
@@ -645,18 +845,33 @@ fn derive_area(
                 ),
             }),
         );
-        // The manifest reads the input's copy of the provenance.
-        derived.input.derivation = Some(derived.provenance.clone());
     }
+    if !differences.is_empty() {
+        derived.provenance["connection_differences"] = json!(differences);
+    }
+    // Connections of this area that never reached the derivation as drawn.
+    let unreadable = lines::unreadable_connections(g, &name, src, &enforced.inputs.structures);
+    if !unreadable.is_empty() {
+        let mut lost = derived.provenance["lost_lines"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        lost.extend(unreadable.into_iter().map(|(name, reason)| {
+            json!({"code": LINE_LOST, "feature": "connection", "name": name, "reason": reason})
+        }));
+        derived.provenance["lost_lines"] = json!(lost);
+    }
+    // The manifest reads the input's copy of the provenance.
+    derived.input.derivation = Some(derived.provenance.clone());
     let mut warnings: Vec<String> = enforced
         .warnings
         .iter()
         .map(|w| format!("area {name:?}: {w}"))
         .collect();
-    if let Some(r) = source_unavailable {
+    if let Some(r) = &src.unavailable {
         warnings.push(format!(
-            "area {name:?}: the source geometry HDF was not read ({r}); refinement regions and \
-             SA/2D connection lines are not in the derived conceptual mesh"
+            "area {name:?}: the source geometry HDF was not read ({r}); refinement regions are \
+             not in the derived conceptual mesh"
         ));
     }
     let n_appr = derived.provenance["approximations"]
@@ -668,7 +883,165 @@ fn derive_area(
              (manifest areas[].derivation.approximations)"
         ));
     }
-    Ok((derived, warnings))
+    Ok((traced, warnings))
+}
+
+/// The lines that `arc` stands for at its point `p`, or its own number.
+fn names_at(lines: &ArcLines, arc: u32, p: Point) -> Vec<String> {
+    let names: Vec<String> = lines.at(arc, p).map(String::from).collect();
+    if names.is_empty() {
+        return vec![format!("arc {arc}")];
+    }
+    names
+}
+
+/// Where faces are shorter than 1% of the cell size, or cells narrower: a record
+/// for each group of lines that meet there, the narrowest first. Lines this close
+/// to each other are merged, or joined by the fix, but not everywhere: some lines
+/// beside another one that makes a detour are kept. `on_arcs` lists the
+/// facepoints on the arcs of the mesh, and `lines` names the lines of the arcs.
+fn tiny_faces(
+    mesh: &MeshTopology,
+    on_arcs: &[(Vec<u32>, Vec<u32>)],
+    lines: &ArcLines,
+    cell_size: f64,
+) -> Vec<Value> {
+    // Lines that are exactly 1% apart count, although their distance is rounded.
+    let limit = face_centric::from701::SNAP_FRACTION * cell_size * (1.0 + 1e-6);
+    let narrow = narrow_cells(mesh, limit);
+    let mut names: HashMap<u32, Vec<String>> = (narrow.values())
+        .flat_map(|n| n.ends.iter().chain([&n.facepoint]))
+        .map(|&p| (p, Vec::new()))
+        .collect();
+    for (arcs, points) in on_arcs {
+        for p in points {
+            if let Some(names) = names.get_mut(p) {
+                let at = mesh.facepoints[*p as usize];
+                names.extend(arcs.iter().flat_map(|&arc| names_at(lines, arc, at)));
+            }
+        }
+    }
+    // By the lines there: the cells, the narrowest place, and the shortest face.
+    let mut groups: BTreeMap<BTreeSet<&str>, (usize, &Narrow, f64)> = BTreeMap::new();
+    for (&c, n) in &narrow {
+        let at = n.ends.iter().chain([&n.facepoint]);
+        let key = at.flat_map(|p| &names[p]).map(|name| {
+            // The number of an arc of the perimeter says nothing here.
+            let numbered = name.starts_with("perimeter arc ");
+            if numbered { "the perimeter" } else { name }
+        });
+        let ring = mesh.ring_points(c);
+        let next = ring.iter().cycle().skip(1);
+        let faces = ring.iter().zip(next).map(|(a, b)| geom::distance(*a, *b));
+        let g = (groups.entry(key.collect())).or_insert((0, n, f64::INFINITY));
+        g.0 += 1;
+        if n.width < g.1.width {
+            g.1 = n;
+        }
+        g.2 = faces.fold(g.2, f64::min);
+    }
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_by(|(_, a), (_, b)| a.1.width.total_cmp(&b.1.width));
+    (groups.into_iter())
+        .map(|(names, (cells, n, face))| {
+            json!({
+                "code": TINY_FACES, "lines": names, "cells": cells, "width": n.width,
+                "near": mesh.facepoints[n.facepoint as usize], "shortest_face": face,
+            })
+        })
+        .collect()
+}
+
+/// Lines that the mesh leaves where a face is straight, because its bends would
+/// cross another face: the farthest place of each. These are the supplied `lines`
+/// that are too far from the faces that stand for them, wherever they run, and
+/// whatever arc a face leaves by more than [`MOVED_FRACTION`] of its length.
+fn straightened_lines(
+    mesh: &MeshTopology,
+    notes: &face_centric::Notes,
+    lines: &ArcLines,
+) -> Vec<Value> {
+    let by_name = |places: Vec<(String, Farthest)>| {
+        let mut farthest: BTreeMap<String, Farthest> = BTreeMap::new();
+        for (name, place) in places {
+            let f = (farthest.entry(name)).or_insert(Farthest { places: 0, ..place });
+            let places = f.places + place.places;
+            if place.distance > f.distance {
+                *f = place;
+            }
+            f.places = places;
+        }
+        farthest
+    };
+    let ends = |a: u32, b: u32| (a.min(b), a.max(b));
+    let mut on_arcs: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
+    for (arcs, points) in &notes.on_arcs {
+        for w in points.windows(2) {
+            on_arcs.entry(ends(w[0], w[1])).or_default().extend(arcs);
+        }
+    }
+    let faces: Vec<(Vec<u32>, Vec<Point>)> = (mesh.faces.iter().enumerate())
+        .filter_map(|(i, f)| Some((on_arcs.get(&ends(f.a, f.b))?.clone(), mesh.face_polyline(i))))
+        .collect();
+    let mut farthest = by_name(lines.off_faces(&faces));
+    let mut of_arcs = Vec::new();
+    for s in &notes.straightened {
+        if s.distance > MOVED_FRACTION * s.face_length {
+            let place = Farthest {
+                distance: s.distance,
+                at: s.at,
+                face_length: s.face_length,
+                places: 1,
+            };
+            let names = s.arcs.iter().flat_map(|&arc| names_at(lines, arc, s.at));
+            of_arcs.extend(names.map(|name| (name, place)));
+        }
+    }
+    for (name, f) in by_name(of_arcs) {
+        farthest.entry(name).or_insert(f);
+    }
+    (farthest.into_iter())
+        .map(|(name, f)| {
+            json!({
+                "code": LINE_STRAIGHTENED, "line": name, "moved_by": f.distance, "near": f.at,
+                "face_length": f.face_length, "places": f.places,
+            })
+        })
+        .collect()
+}
+
+/// What "Fix Conceptual Mesh" took out of a supplied conceptual mesh: the pieces
+/// of each of `input`'s arcs, by reason.
+fn removed_arcs(input: &FaceCentricInput, notes: &face_centric::Notes) -> Vec<Value> {
+    use face_centric::tagmap::polyline_length;
+    let nodes: HashMap<u32, Point> = input.nodes.iter().map(|n| (n.id, [n.x, n.y])).collect();
+    let length = |arc: u32| {
+        let a = input.arcs.iter().find(|a| a.id == arc)?;
+        let ends = [a.from, a.to].map(|n| nodes.get(&n).copied());
+        let mut line = vec![ends[0]?];
+        line.extend(&a.vertices);
+        line.push(ends[1]?);
+        Some(polyline_length(&line))
+    };
+    let mut pieces: BTreeMap<(u32, &str), Vec<&[Point]>> = BTreeMap::new();
+    for l in notes.left_out.iter().chain(&notes.hanging) {
+        let reason = match l.reason.as_str() {
+            "" => "it could not be kept",
+            reason => reason,
+        };
+        pieces.entry((l.arc, reason)).or_default().push(&l.line);
+    }
+    (pieces.into_iter())
+        .map(|((arc, reason), pieces)| {
+            let of = |p: &&[Point]| polyline_length(p);
+            let longest = pieces.iter().max_by(|a, b| of(a).total_cmp(&of(b)));
+            json!({
+                "code": LINE_DROPPED, "arc": arc, "length": length(arc),
+                "lost_length": pieces.iter().map(of).sum::<f64>(),
+                "near": longest.map(|p| p[p.len() / 2]), "reason": reason,
+            })
+        })
+        .collect()
 }
 
 /// Why `hec701-exact` keeps `face_crossing` as a warning. HEC-RAS 7.0.1 has
@@ -911,7 +1284,7 @@ fn validation_json(r: &validate::Report) -> Value {
 }
 
 fn mesh_stats_json(m: &crate::topology::MeshTopology) -> Value {
-    let mut sides = std::collections::BTreeMap::new();
+    let mut sides = BTreeMap::new();
     for c in &m.cells {
         *sides.entry(c.len()).or_insert(0usize) += 1;
     }
@@ -968,8 +1341,14 @@ fn legacy_area_inner(
 ) -> Result<MeshedArea, PipelineError> {
     let name = a.name.clone();
     let perimeter = ccw_closed(&a.perimeter);
-    let mut enforced = lines::area_lines_for(g, &perimeter, src, req.numbering);
-    if src.source.is_none() {
+    let (mut enforced, differences) = lines::chosen_lines(g, &perimeter, src, req.numbering);
+    let unreadable: Vec<String> =
+        lines::unreadable_connections(g, &name, src, &enforced.inputs.structures)
+            .into_iter()
+            .map(|(c, why)| format!("connection {c:?}: {why}"))
+            .collect();
+    if src.structures.is_none() {
+        // This lists the unreadable connections too.
         enforced.unrepresented = lines::unrepresented_in_text(g, &name, &perimeter);
         for what in &enforced.unrepresented {
             enforced.warnings.push(format!(
@@ -977,6 +1356,9 @@ fn legacy_area_inner(
                  from HEC-RAS's"
             ));
         }
+    } else {
+        // Errors come first.
+        (enforced.warnings).splice(0..0, unreadable.iter().cloned());
     }
     let bls: Vec<&gtext::TextBreakline> = enforced.text_breaklines.iter().collect();
     let settings_err = |e: crate::settings::SettingsError| PipelineError::Settings {
@@ -1132,12 +1514,15 @@ fn legacy_area_inner(
         validate::validate_with_layout(&topology, layout.as_ref(), &ValidationOptions::default())
     });
     apply_profile_rules(&mut validation, req.resolved_profile());
+    for l in unreadable.into_iter().filter(|_| req.enforce_breaklines) {
+        validation.add(&ValidationOptions::default(), Severity::Error, LINE_LOST, l);
+    }
     let mut attr = area_settings_from_text(a);
     // Ratio escalation changed the area's setting: HEC-RAS must compile with it.
     if let Some(r) = new_ratio {
         attr.min_face_length_ratio = r as f32;
     }
-    let info = json!({
+    let mut info = json!({
         "name": name,
         "mode": Mode::Legacy701.as_str(),
         "settings": settings.as_ref().map_or(Value::Null, settings_json),
@@ -1154,6 +1539,9 @@ fn legacy_area_inner(
         "validation": validation_json(&validation),
         "locked": req.lock,
     });
+    if !differences.is_empty() {
+        info["enforced_lines"]["connection_differences"] = json!(differences);
+    }
     // `Cell Points` and the text keep the seeds HEC-RAS compiles from; the
     // cell centres are those seeds through HEC's TIN translation and back,
     // which can differ in the last bits.
@@ -1279,6 +1667,8 @@ fn face_centric_area(
     // The input, its manifest record and, for a derived one, the JSON written
     // next to the manifest.
     let derived_701 = matches!(&source, ConceptualSource::Derived(_));
+    // The supplied lines that the arcs of a derived input stand for.
+    let mut lines = face_centric::from701::ArcLines::default();
     let (input, input_record, json_input, derived_file) = match source {
         ConceptualSource::Json(json_path) => {
             let raw = std::fs::read(json_path).map_err(|e| fsx::io_err(json_path, e))?;
@@ -1318,7 +1708,9 @@ fn face_centric_area(
             };
             (input, record, Some(digest), Some(file))
         }
-        ConceptualSource::Derived(d) => {
+        ConceptualSource::Derived(t) => {
+            lines = t.lines;
+            let d = t.derived;
             let bytes = serde_json::to_vec_pretty(&d.input)
                 .map_err(|e| PipelineError::Internal(e.to_string()))?;
             let sha = fsx::sha256_bytes(&bytes);
@@ -1345,7 +1737,24 @@ fn face_centric_area(
             (d.input, record, None, Some(file))
         }
     };
-    let mut mesh = face_centric::generate(&input).map_err(|e| mesh_err(e.to_string()))?;
+    let (mut mesh, notes) =
+        face_centric::generate_noted(&input).map_err(|e| mesh_err(e.to_string()))?;
+    // A derived input arrives fixed and lists its own losses.
+    let removed = removed_arcs(&input, &notes);
+    let straightened = straightened_lines(&mesh.topology, &notes, &lines);
+    let cell_size = (input.derivation.as_ref()).and_then(|d| d["cell_size"].as_f64());
+    let tiny = cell_size.map_or(Vec::new(), |h| {
+        tiny_faces(&mesh.topology, &notes.on_arcs, &lines, h)
+    });
+    let reports = line_reports(input.derivation.as_ref(), &removed, &tiny, &straightened);
+    // What is missing comes before every other warning, the rest after them.
+    let (missing, rest): (Vec<&LineReport>, Vec<&LineReport>) =
+        (reports.iter()).partition(|r| [LINE_LOST, LINE_DROPPED].contains(&r.code));
+    let warned = |reports: Vec<&LineReport>| -> Vec<String> {
+        reports.iter().filter_map(|r| r.warning(&name)).collect()
+    };
+    warnings_in.splice(0..0, warned(missing));
+    warnings_in.extend(warned(rest));
     let unrounded = mesh.topology.centers.clone();
     mesh.topology.centers = text::round_points(&mesh.topology.centers)?;
     let moved = unrounded
@@ -1402,10 +1811,18 @@ fn face_centric_area(
         let new_area = geom::signed_area(&perimeter).abs();
         let mut text_perimeter = perimeter.clone();
         text_perimeter.reverse(); // HEC-RAS stores the surface line clockwise.
-        let (validation, tables) = validate::validate_face_centric_with_layout(
+        let (mut validation, tables) = validate::validate_face_centric_with_layout(
             &part.topology,
             &ValidationOptions::default(),
         );
+        if k == 0 {
+            let opts = ValidationOptions::default();
+            for r in &reports {
+                for line in &r.lines {
+                    validation.add(&opts, r.severity, r.code, line.clone());
+                }
+            }
+        }
         let centers = part.topology.centers.clone();
         let mut info = json!({
             "name": pname,
@@ -1438,6 +1855,15 @@ fn face_centric_area(
             && let Some(dv) = &input.derivation
         {
             info["derivation"] = dv.clone();
+        }
+        for (key, records) in [
+            ("removed_arcs", &removed),
+            ("tiny_faces", &tiny),
+            ("straightened_lines", &straightened),
+        ] {
+            if k == 0 && !records.is_empty() {
+                info[key] = json!(records);
+            }
         }
         if n_parts > 1 {
             info["split"] = json!({
@@ -1615,7 +2041,7 @@ fn mesh_geometry_with_sidecar(
             )));
         }
     }
-    match req.mode {
+    let mut areas: Vec<MeshedArea> = match req.mode {
         Mode::Legacy701 => {
             if !req.conceptual.is_empty() {
                 return Err(PipelineError::Usage(
@@ -1625,7 +2051,7 @@ fn mesh_geometry_with_sidecar(
             selected
                 .iter()
                 .map(|a| legacy_area(g, a, req, src))
-                .collect()
+                .collect::<Result<_, _>>()?
         }
         Mode::FaceCentric => {
             let unnamed: Vec<&Conceptual> =
@@ -1660,7 +2086,7 @@ fn mesh_geometry_with_sidecar(
                 ));
             }
             let area_lines = |a: &TextArea| {
-                lines::area_lines_for(
+                lines::chosen_lines(
                     g,
                     &ccw_closed(&a.perimeter),
                     src,
@@ -1681,8 +2107,8 @@ fn mesh_geometry_with_sidecar(
                         Feature::Area => selected.iter().any(|a| a.name.trim() == name),
                         Feature::Breakline => features
                             .iter()
-                            .any(|f| f.text_breaklines.iter().any(|b| b.name.trim() == name)),
-                        Feature::RefinementRegion => features.iter().any(|f| {
+                            .any(|(f, _)| f.text_breaklines.iter().any(|b| b.name.trim() == name)),
+                        Feature::RefinementRegion => features.iter().any(|(f, _)| {
                             f.inputs.refinement_regions.iter().any(|r| {
                                 r.attributes
                                     .get("Name")
@@ -1732,22 +2158,32 @@ fn mesh_geometry_with_sidecar(
                         // from the 7.x geometry (fast-mesh's own mapping).
                         None => {
                             let lines = tagged_lines.next().unwrap_or_else(|| area_lines(a));
-                            let (d, w) = derive_area(
-                                g,
-                                a,
-                                req,
-                                lines,
-                                src.unavailable.as_deref(),
-                                tags.as_ref(),
-                            )?;
+                            let (d, w) = derive_area(g, a, req, lines, src, tags.as_ref())?;
                             face_centric_area(g, a, ConceptualSource::Derived(Box::new(d)), w, req)
                         }
                     }
                 })
                 .collect::<Result<Vec<Vec<MeshedArea>>, PipelineError>>()
-                .map(|v| v.into_iter().flatten().collect())
+                .map(|v| v.into_iter().flatten().collect())?
+        }
+    };
+    if let Some(first) = areas.first_mut() {
+        // An area with a supplied conceptual mesh takes no lines from the text.
+        let supplied = |a: &TextArea| {
+            let mut names = req.conceptual.iter().map(|c| &c.area);
+            names.any(|n| n.as_ref().is_none_or(|n| *n == a.name))
+        };
+        let from_text: Vec<&str> = (selected.iter())
+            .filter(|a| !supplied(a))
+            .map(|a| a.name.trim())
+            .collect();
+        let (warnings, lines) = lines::text_warnings(g, src, &from_text);
+        first.warnings.extend(warnings);
+        if !lines.is_empty() {
+            first.info["lines_in_no_mesh"] = Value::Object(lines);
         }
     }
+    Ok(areas)
 }
 
 /// True when some selected area has no `--conceptual` JSON (its conceptual
@@ -1769,18 +2205,37 @@ fn needs_derivation(req: &MeshRequest) -> bool {
 
 /// Validation gate: an error summary when any area has validator errors.
 pub fn validation_summary(areas: &[MeshedArea]) -> Option<String> {
+    /// A cause in a derived mesh that the user can avoid.
+    const CROSSING_HINT: &str = "a line beside a bay of the perimeter can cause this: split it at \
+        the bay, see docs/face-centric.md#lines-merged-in-part";
     let bad: Vec<String> = areas
         .iter()
         .filter(|m| m.validation.error_count() > 0)
         .map(|m| {
+            let hint = |code: &str| match code {
+                "face_crossing" if m.info["derivation"].is_object() => {
+                    format!(" ({CROSSING_HINT})")
+                }
+                _ => String::new(),
+            };
             let mut codes: Vec<String> = m
                 .validation
                 .counts
                 .iter()
                 .filter(|(_, (s, _))| *s == Severity::Error)
-                .map(|(c, (_, n))| format!("{c} x{n}"))
+                .map(|(c, (_, n))| format!("{c} x{n}{}", hint(c)))
                 .collect();
             codes.sort();
+            // A refused run writes no manifest, so name the lines here.
+            let lost = m.validation.findings.iter().filter(|f| f.code == LINE_LOST);
+            let shown = codes.len();
+            codes.extend(lost.map(|f| f.message.clone()));
+            let more = m.validation.count(LINE_LOST) - (codes.len() - shown);
+            if more > 0 {
+                codes.push(format!(
+                    "and {more} more lost line(s) (--dry-run lists them all)"
+                ));
+            }
             format!("{:?}: {}", m.export.name, codes.join(", "))
         })
         .collect();
@@ -2733,6 +3188,768 @@ mod tests {
         assert!((geom::signed_area(&a.export.perimeter) - 6000.0).abs() < 1e-6);
     }
 
+    fn rows(points: &[Point]) -> String {
+        let rows = points.iter().map(|[x, y]| format!("{x:>16}{y:>16}\n"));
+        rows.collect()
+    }
+
+    fn breakline(name: &str, points: &[Point]) -> String {
+        format!(
+            "\nBreakLine Name={name}\nBreakLine Polyline= {}\n{}",
+            points.len(),
+            rows(points)
+        )
+    }
+
+    /// A supplied line that is not in the derived mesh is named in the warnings,
+    /// the record and the validation: an error, unless a documented rule left it
+    /// out. The refusal names it too.
+    #[test]
+    fn lines_missing_from_a_derived_mesh_are_named_and_fail_validation() {
+        // The chords of the first two lines cross, which joins the area at 0.1.
+        let text = G.to_string()
+            + &breakline("bend", &[[65., 45.], [70., 48.], [75., 45.]])
+            + &breakline("post", &[[70., 46.5], [70., 40.]])
+            + &breakline("stub", &[[30., 30.], [30.05, 30.]])
+            + "\nConnection=weir,0,0\nConnection Line=2\n   not a number\nConnection Up SA=Box\n";
+        let g = gtext::parse(&text).unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        let a = &areas[0];
+        assert_eq!(a.validation.error_count(), 1, "{:?}", a.validation.counts);
+        let record = a.info["derivation"]["lost_lines"].as_array().unwrap();
+        assert_eq!(record.len(), 2, "{record:?}");
+        for (l, code, name) in [
+            (&record[0], LINE_DROPPED, "breakline \"stub\""),
+            (&record[1], LINE_LOST, "connection \"weir\""),
+        ] {
+            assert_eq!(l["code"], code);
+            assert_eq!(a.validation.count(code), 1);
+            let f = a.validation.findings.iter().find(|f| f.code == code);
+            assert!(f.unwrap().message.contains(name), "{f:?}");
+            let warnings = &a.warnings;
+            assert!(warnings.iter().any(|w| w.contains(name)), "{warnings:?}");
+        }
+        let refusal = validation_summary(&areas).unwrap();
+        assert!(refusal.contains("connection \"weir\""), "{refusal}");
+    }
+
+    /// Breaklines that add nothing to the derived mesh are named: one with a
+    /// single point, and one the perimeter stands in for although it is more
+    /// than a merge distance away. Nothing is wrong with the mesh.
+    #[test]
+    fn breaklines_a_derived_mesh_leaves_out_by_rule_are_named() {
+        let text = G.to_string()
+            + &breakline("dot", &[[30., 30.]])
+            + &breakline("edge", &[[20., 1.], [60., 1.]])
+            + &breakline("on", &[[20., 0.], [60., 0.]]);
+        let g = gtext::parse(&text).unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        let a = &areas[0];
+        assert_eq!(a.validation.error_count(), 0, "{:?}", a.validation.counts);
+        let named = |name: &str| a.warnings.iter().filter(|w| w.contains(name)).count();
+        assert_eq!(
+            [named("\"dot\""), named("\"edge\""), named("\"on\"")],
+            [1, 1, 0],
+            "{:?}",
+            a.warnings
+        );
+        assert_eq!(a.validation.count(LINE_MOVED), 1);
+        let moved = &a.info["derivation"]["moved_lines"];
+        assert_eq!(moved.as_array().unwrap().len(), 1, "{moved}");
+        assert_eq!(moved[0]["name"], "edge");
+        assert_eq!(moved[0]["moved_by"].as_f64().map(f64::round), Some(1.0));
+    }
+
+    /// A face can be straight although its line bends: the bends would cross
+    /// the next face. The conceptual mesh follows such a line, the mesh does not.
+    #[test]
+    fn lines_that_faces_cut_short_are_named() {
+        let kink = breakline("kink", &[[45., 30.], [46., 34.], [54., 34.], [55., 30.]]);
+        let flat = breakline("flat", &[[20., 30.], [25., 30.1], [30., 30.]]);
+        let text = G.to_string() + &kink + "BreakLine CellSize Min=20\n" + &flat;
+        let g = gtext::parse(&text).unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        let a = &areas[0];
+        assert_eq!(a.validation.error_count(), 0, "{:?}", a.validation.counts);
+        assert!(a.info["derivation"].get("lost_lines").is_none());
+        assert!(a.info["derivation"].get("moved_lines").is_none());
+        let lines = a.info["straightened_lines"].as_array().unwrap();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0]["line"], "breakline \"kink\"");
+        assert!((lines[0]["moved_by"].as_f64().unwrap() - 4.0).abs() < 1e-6);
+        assert_eq!(a.validation.count(LINE_STRAIGHTENED), 1);
+        assert_eq!(a.validation.count(LINE_MOVED), 0);
+        let said = "\"kink\": 4 away near (50.000, 34.000), 40% of a face length of 10 (manifest";
+        assert!(
+            a.warnings.iter().any(|w| w.contains(said)),
+            "{:?}",
+            a.warnings
+        );
+    }
+
+    /// [`G`] with another perimeter.
+    fn with_perimeter(ring: &[Point]) -> String {
+        let (before, rest) = G.split_once(" 5 \n").unwrap();
+        let (_, after) = rest.split_once("Storage Area Type").unwrap();
+        let ring = [ring, &ring[..1]].concat();
+        let (n, rows) = (ring.len(), rows(&ring));
+        format!("{before} {n} \n{rows}Storage Area Type{after}")
+    }
+
+    /// A straight face is named for every line that it cuts off, not only for the
+    /// line or the perimeter that the others are merged into, however far they
+    /// are from the bend that is farthest away. Each has its own distance.
+    #[test]
+    fn a_straight_face_is_reported_for_every_line_it_cuts_off() {
+        let cut_off = |text: &str| -> Vec<(String, f64, u64)> {
+            let a = face_centric_area(text, Vec::new());
+            let lines = a.info["straightened_lines"].as_array().unwrap();
+            assert_eq!(a.validation.count(LINE_STRAIGHTENED), lines.len());
+            for l in lines {
+                let named = l["line"].as_str().unwrap();
+                let of = |w: &&String| w.contains(named) && w.contains("a face that is straight");
+                assert_eq!(a.warnings.iter().filter(of).count(), 1, "{:?}", a.warnings);
+            }
+            (lines.iter())
+                .map(|l| {
+                    let by = (100.0 * l["moved_by"].as_f64().unwrap()).round() / 100.0;
+                    (
+                        l["line"].as_str().unwrap().into(),
+                        by,
+                        l["places"].as_u64().unwrap(),
+                    )
+                })
+                .collect()
+        };
+        let named = |lines: &[(&str, f64, u64)]| -> Vec<(String, f64, u64)> {
+            lines.iter().map(|l| (l.0.into(), l.1, l.2)).collect()
+        };
+        // On the slope of a line whose face goes straight from end to end. That the
+        // faces of another line come near does not count.
+        let long = "BreakLine CellSize Min=20\n";
+        let kink = breakline("kink", &[[45., 30.], [46., 34.], [54., 34.], [55., 30.]]);
+        let slope = breakline("slope", &[[54.5, 32.], [54.75, 31.]]);
+        let other = breakline("other", &[[54.7, 32.], [60., 32.]]);
+        let text = [G, &kink, long, &slope, long, &other].concat();
+        let expected = [
+            ("breakline \"kink\"", 4.0, 1),
+            ("breakline \"slope\"", 2.0, 1),
+        ];
+        assert_eq!(cut_off(&text), named(&expected));
+        // Beside the perimeter at a corner that a face cuts off, and on it.
+        let ring = [
+            [0., 0.],
+            [12., 0.],
+            [12.5, 8.],
+            [13., 0.],
+            [16., 0.],
+            [16., 20.],
+            [29., 20.],
+            [29., 0.],
+            [100., 0.],
+            [100., 60.],
+            [0., 60.],
+        ];
+        let text = with_perimeter(&ring)
+            + &along("along", 0.1, &[10., 60.])
+            + &breakline("on", &[[16., 0.], [16., 2.]])
+            + &breakline("wall", &[[15.9, 0.1], [15.9, 2.1]]);
+        let expected = [
+            ("breakline \"along\"", 3.55, 1),
+            ("breakline \"on\"", 3.52, 1),
+            ("breakline \"wall\"", 3.39, 1),
+            ("perimeter arc 1", 3.52, 2),
+        ];
+        assert_eq!(cut_off(&text), named(&expected));
+        // Lines with the same name have one record, with the farther place.
+        let low = breakline("kink", &[[45., 15.], [46., 18.], [54., 18.], [55., 15.]]);
+        let text = [G, &low, long, &kink, long].concat();
+        assert_eq!(cut_off(&text), named(&[("breakline \"kink\"", 4.0, 2)]));
+        // One line at two places: the farther one is given, and their number.
+        let twice = [[25., 30.], [26., 34.], [34., 34.], [35., 30.]];
+        let twice = [
+            &twice[..],
+            &[[45., 30.], [46., 33.], [54., 33.], [55., 30.]],
+        ]
+        .concat();
+        let text = G.to_string() + &breakline("twice", &twice) + "BreakLine CellSize Min=16\n";
+        assert_eq!(cut_off(&text), named(&[("breakline \"twice\"", 4.0, 2)]));
+        let a = face_centric_area(&text, Vec::new());
+        let said = "\"twice\": 4 away near (30.000, 34.000), 40% of a face length of 10, the \
+                    farthest of 2 places (manifest";
+        assert!(
+            a.warnings.iter().any(|w| w.contains(said)),
+            "{:?}",
+            a.warnings
+        );
+    }
+
+    /// Faces cross where a line 1% to 25% of a cell from the perimeter passes a
+    /// bay of it, if there is a notch, too. The refusal says what helps, and it
+    /// does: the line in three pieces, with the new ends on the corners.
+    #[test]
+    fn a_refusal_for_crossing_faces_says_how_to_avoid_it() {
+        let ring = [
+            [0., 0.],
+            [130., 0.],
+            [130., -110.],
+            [245., -110.],
+            [245., 0.],
+            [620., 0.],
+            [620., 100.],
+            [626., 100.],
+            [626., 0.],
+            [1000., 0.],
+            [1000., 700.],
+            [0., 700.],
+        ];
+        let text = with_perimeter(&ring).replace(",,10,10", ",,100,100");
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        let mesh = |text: &str| mesh_geometry(&gtext::parse(text).unwrap(), &req, &NO_HDF);
+        let whole = text.clone() + &along("along", 1.1, &[50., 900.]);
+        let mut areas = mesh(&whole).unwrap();
+        let refusal = validation_summary(&areas).unwrap();
+        let hint = "face_crossing x4 (a line beside a bay of the perimeter can cause this: split \
+                    it at the bay, see docs/face-centric.md#lines-merged-in-part)";
+        assert!(refusal.contains(hint), "{refusal}");
+        // Only for a mesh that is derived from such lines.
+        areas[0].info["derivation"] = Value::Null;
+        assert_eq!(
+            validation_summary(&areas).unwrap(),
+            "\"Box\": face_crossing x4"
+        );
+        let points = [[50., 1.1], [130., 0.], [245., 0.], [900., 1.1]];
+        let split: String = points.windows(2).map(|p| breakline("along", p)).collect();
+        assert!(validation_summary(&mesh(&(text + &split)).unwrap()).is_none());
+    }
+
+    /// A line at `y` that makes a detour.
+    fn detour(name: &str, y: f64) -> String {
+        let top = y + 10.;
+        breakline(
+            name,
+            &[
+                [12., y],
+                [42., y],
+                [42., top],
+                [52., top],
+                [52., y],
+                [88., y],
+            ],
+        )
+    }
+
+    /// Lines at `y` from each of `x` to the next one.
+    fn along(name: &str, y: f64, x: &[f64]) -> String {
+        let piece = |x: &[f64]| breakline(name, &[[x[0], y], [x[1], y]]);
+        x.windows(2).map(piece).collect()
+    }
+
+    fn face_centric_area(text: &str, conceptual: Vec<Conceptual>) -> MeshedArea {
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        req.conceptual = conceptual;
+        let areas = mesh_geometry(&gtext::parse(text).unwrap(), &req, &NO_HDF);
+        let a = areas.unwrap().remove(0);
+        assert_eq!(a.validation.error_count(), 0, "{:?}", a.validation.counts);
+        a
+    }
+
+    /// Two lines less than 1% of a cell apart are one line in the mesh, but not
+    /// when one of them makes a detour. Both are kept then, and force tiny faces
+    /// or flat cells between them. The run names the two.
+    #[test]
+    fn lines_that_force_tiny_faces_are_named() {
+        let said = |a: &MeshedArea| -> Vec<String> {
+            let said = a.warnings.iter().filter(|w| w.contains("force faces"));
+            said.cloned().collect()
+        };
+        for (apart, n) in [
+            (0.0, 0),
+            (0.00005, 0),
+            (0.000101, 1),
+            (0.0005, 1),
+            (0.1, 1),
+            (0.11, 0),
+        ] {
+            let lines = detour("detour", 25.) + &along("straight", 25. + apart, &[12., 88.]);
+            let a = face_centric_area(&(G.to_string() + &lines), Vec::new());
+            let groups = a.info["tiny_faces"].as_array().cloned().unwrap_or_default();
+            let counts = [groups.len(), said(&a).len(), a.validation.count(TINY_FACES)];
+            assert_eq!(counts, [n; 3], "{apart}: {:?}", a.warnings);
+            for g in &groups {
+                let lines = json!(["breakline \"detour\"", "breakline \"straight\""]);
+                assert_eq!(g["lines"], lines);
+                assert!(g["cells"].as_u64() >= Some(10), "{g}");
+                for key in ["width", "shortest_face"] {
+                    let is = g[key].as_f64().unwrap() / apart;
+                    assert!(is > 0.9 && is < 1.001, "{apart}: {g}");
+                }
+            }
+        }
+        // One warning for all, the narrowest first.
+        let lines = detour("a", 12.) + &along("b", 12.05, &[12., 88.]);
+        let lines = lines + &detour("c", 36.) + &along("d", 36.0005, &[12., 88.]);
+        let a = face_centric_area(&(G.to_string() + &lines), Vec::new());
+        let said = said(&a);
+        assert_eq!(said.len(), 1, "{said:?}");
+        let begins = "area \"Box\": 2 group(s) of lines force faces shorter, or cells narrower, \
+                      than 1% of the cell size; narrowest first: breakline \"c\" and breakline \
+                      \"d\": ";
+        assert!(said[0].starts_with(begins), "{said:?}");
+        assert!(said[0].contains("; breakline \"a\" and breakline \"b\": "));
+        assert!(said[0].ends_with(" (manifest areas[].tiny_faces)"));
+        // A group has its narrowest place and its shortest face, wherever they are.
+        for [from, to] in [[0.05, 0.01], [0.01, 0.05]] {
+            let slant = breakline("b", &[[12., 25. + from], [88., 25. + to]]);
+            let text = G.to_string() + &detour("a", 25.) + &slant;
+            let a = face_centric_area(&text, Vec::new());
+            for key in ["width", "shortest_face"] {
+                let is = a.info["tiny_faces"][0][key].as_f64().unwrap();
+                assert!(is > 0.009 && is < 0.0101, "{}", a.info["tiny_faces"]);
+            }
+        }
+        // The cells between a line and the perimeter, which has a bay, are flat,
+        // although none of their faces is short.
+        let last = "              0.              0.\nStorage Area Type";
+        let bay = rows(&[[60., 0.], [60., -20.], [40., -20.], [40., 0.], [0., 0.]]);
+        let bay = G.replacen("Line= 5", "Line= 9", 1).replacen(
+            last,
+            &format!("{bay}Storage Area Type"),
+            1,
+        );
+        let a = face_centric_area(&(bay.clone() + &along("a", 0.0005, &[5., 95.])), Vec::new());
+        let groups = a.info["tiny_faces"].as_array().unwrap();
+        assert_eq!(groups.len(), 1, "{groups:?}");
+        let lines = json!(["breakline \"a\"", "the perimeter"]);
+        assert_eq!(groups[0]["lines"], lines);
+        assert!(groups[0]["width"].as_f64() < Some(0.0006));
+        assert!(groups[0]["shortest_face"].as_f64() > Some(1.0));
+        // The advice of the docs: in three pieces, with the new ends on the corners
+        // of the other line, the line is merged before and after the detour. It
+        // can be on either side of the other line.
+        let in_three = |x: [f64; 4], y: f64, apart: f64| -> String {
+            let points = [[x[0], y + apart], [x[1], y], [x[2], y], [x[3], y + apart]];
+            points.windows(2).map(|p| breakline("b", p)).collect()
+        };
+        let beside =
+            |apart| G.to_string() + &detour("a", 25.) + &in_three([12., 42., 52., 88.], 25., apart);
+        for text in [
+            beside(0.0005),
+            beside(-0.0005),
+            beside(0.099),
+            beside(-0.099),
+            bay + &in_three([5., 40., 60., 95.], 0., 0.0005),
+        ] {
+            let a = face_centric_area(&text, Vec::new());
+            assert_eq!(a.validation.count(TINY_FACES), 0, "{:?}", a.warnings);
+            let merged = a.info["derivation"]["merged_lines"].as_array();
+            assert_eq!(merged.unwrap().len(), 2);
+        }
+    }
+
+    /// What counts as tiny depends on the cell size of the 7.x area. Without it,
+    /// nothing is said: the user drew that conceptual mesh.
+    #[test]
+    fn tiny_faces_are_reported_where_the_cell_size_is_known() {
+        let text = G.to_string() + &detour("a", 25.) + &along("b", 25.0005, &[12., 88.]);
+        let derived = face_centric_area(&text, Vec::new());
+        let bytes = derived.derived_conceptual.unwrap().bytes;
+        let mut input: Value = serde_json::from_slice(&bytes).unwrap();
+        let dir = std::env::temp_dir().join(format!("fm-pipe-tiny-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("box.json");
+        let again = |input: &Value| {
+            std::fs::write(&path, input.to_string()).unwrap();
+            let path = path.clone();
+            face_centric_area(&text, vec![Conceptual { area: None, path }])
+        };
+        let known = again(&input);
+        input.as_object_mut().unwrap().remove("derivation").unwrap();
+        let drawn = again(&input);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_ne!(known.validation.count(TINY_FACES), 0);
+        assert_eq!(drawn.validation.count(TINY_FACES), 0);
+        assert!(drawn.info.get("tiny_faces").is_none());
+        assert_eq!(known.export.mesh.cells, drawn.export.mesh.cells);
+    }
+
+    /// What a run says of the lines of an area comes in one warning per cause:
+    /// what is missing first, then what is moved, farthest first for the length
+    /// of its faces. Each warning has a number and says where all lines are.
+    #[test]
+    fn warnings_about_lines_come_by_cause_and_worst_first() {
+        let kink = breakline("kink", &[[45., 30.], [46., 34.], [54., 34.], [55., 30.]]);
+        // Twelve lines beside the perimeter, which stands in for them.
+        let beside: String = (0..12)
+            .map(|k| {
+                let (x, y) = (5.0 + 7.5 * f64::from(k), 0.5 + 0.125 * f64::from(k));
+                breakline(&format!("side{k:02}"), &[[x, y], [x + 5.0, y]])
+            })
+            .collect();
+        let text = G.to_string()
+            + &beside
+            + &kink
+            + "BreakLine CellSize Min=20\n"
+            // These chords cross, which joins the area at 0.1.
+            + &breakline("bend", &[[65., 45.], [70., 48.], [75., 45.]])
+            + &breakline("post", &[[70., 46.5], [70., 40.]])
+            + &breakline("stub", &[[20., 30.], [20.05, 30.]])
+            + "\nConnection=weir,0,0\nConnection Line=2\n   not a number\nConnection Up SA=Box\n";
+        let g = gtext::parse(&text).unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+        let a = &areas[0];
+        let begins = [
+            "area \"Box\": 1 line(s) are missing from the mesh, whole or in part, or cannot be \
+             checked: connection \"weir\": its Connection Line cannot be read",
+            "area \"Box\": 1 line(s) are left out by a rule, whole or in part: breakline \"stub\", \
+             0.05 of 0.05 near (",
+            "area \"Box\": no source geometry HDF",
+            "area \"Box\": the source geometry HDF was not read",
+            "area \"Box\": 12 line(s) follow the line or perimeter that they are merged into; \
+             farthest first: breakline \"side11\" (merged into the perimeter): 1.875 away near (",
+            "area \"Box\": 1 line(s) are away from a face that is straight, because its bends \
+             would cross another face; farthest first: breakline \"kink\": 4 away near (",
+        ];
+        for (w, begins) in a.warnings.iter().zip(begins) {
+            assert!(w.starts_with(begins), "{:#?}", a.warnings);
+        }
+        assert_eq!(a.warnings.len(), begins.len(), "{:#?}", a.warnings);
+        // Ten of the twelve are shown, and all are in the record.
+        let merged = &a.warnings[4];
+        assert!(merged.contains("\"side02\"") && !merged.contains("\"side01\""));
+        assert!(
+            merged.contains(", 19% of a face length of 10; "),
+            "{merged}"
+        );
+        let end = "; and 2 more (manifest areas[].derivation.moved_lines)";
+        assert!(merged.ends_with(end), "{merged}");
+        let records = a.info["derivation"]["moved_lines"].as_array().unwrap();
+        assert_eq!(records.len(), 12);
+        for r in records {
+            assert_eq!(r["merged_into"], "the perimeter");
+            assert_eq!(r["face_length"], 10.0);
+        }
+        let counts = [LINE_LOST, LINE_DROPPED, LINE_MOVED, LINE_STRAIGHTENED];
+        assert_eq!(counts.map(|c| a.validation.count(c)), [1, 1, 12, 1]);
+    }
+
+    /// Lines that the fix moves are one cause, those merged into another line
+    /// another; a value that is missing does not hide a line.
+    #[test]
+    fn every_record_of_a_line_is_reported_once() {
+        let moved = |name: &str, by: f64, size: f64, into: Option<&str>| {
+            let mut r = json!({
+                "code": LINE_MOVED, "feature": "breakline", "name": name, "moved_by": by,
+                "face_length": size, "near": [1.0, 2.0],
+            });
+            if let Some(into) = into {
+                r["merged_into"] = json!(into);
+            }
+            r
+        };
+        let derivation = json!({
+            "lost_lines": [
+                {"code": LINE_DROPPED, "feature": "breakline", "name": "short", "reason": "why"},
+                {"code": LINE_LOST, "feature": "refinement_region", "name": "gone",
+                 "length": 40.0, "lost_length": 10.0, "near": [3.0, 4.0], "reason": "what"},
+            ],
+            "moved_lines": [
+                moved("a", 6.0, 100.0, None),
+                moved("b", 19.8, 200.0, None),
+                moved("c", 5.0, 10.0, Some("breakline \"d\"")),
+            ],
+        });
+        let removed = [
+            json!({"code": LINE_DROPPED, "arc": 7, "length": 2.0, "lost_length": 1.0,
+            "near": [5.0, 6.0], "reason": "it has no region on either side"}),
+        ];
+        let straightened = [json!({"code": LINE_STRAIGHTENED, "line": "perimeter",
+            "moved_by": 3.0, "near": null, "face_length": 20.0})];
+        let tiny = [
+            json!({"code": TINY_FACES, "lines": ["breakline \"d\"", "perimeter"],
+            "cells": 24, "width": 0.00012, "near": [7.0, 8.0], "shortest_face": 0.00034}),
+        ];
+        let reports = line_reports(Some(&derivation), &removed, &tiny, &straightened);
+        let said: Vec<(&str, Vec<&str>)> = (reports.iter())
+            .map(|r| (r.code, r.lines.iter().map(String::as_str).collect()))
+            .collect();
+        let expected = [
+            (
+                LINE_LOST,
+                vec!["refinement region \"gone\", 10 of 40 near (3.000, 4.000): what"],
+            ),
+            (LINE_DROPPED, vec!["breakline \"short\": why"]),
+            (
+                LINE_DROPPED,
+                vec!["arc 7, 1 of 2 near (5.000, 6.000): it has no region on either side"],
+            ),
+            (
+                TINY_FACES,
+                vec![
+                    "breakline \"d\" and perimeter: 24 cell(s), the narrowest 0.00012 wide near \
+                     (7.000, 8.000), the shortest face 0.00034",
+                ],
+            ),
+            (
+                LINE_MOVED,
+                vec![
+                    "breakline \"c\" (merged into breakline \"d\"): 5 away near (1.000, 2.000), \
+                     50% of a face length of 10",
+                ],
+            ),
+            (
+                LINE_MOVED,
+                vec![
+                    "breakline \"b\": 19.8 away near (1.000, 2.000), 10% of a face length of 200",
+                    "breakline \"a\": 6 away near (1.000, 2.000), 6% of a face length of 100",
+                ],
+            ),
+            (
+                LINE_STRAIGHTENED,
+                vec!["perimeter: 3 away, 15% of a face length of 20"],
+            ),
+        ];
+        assert_eq!(said, expected);
+        let errors = reports.iter().filter(|r| r.severity == Severity::Error);
+        assert_eq!(errors.map(|r| r.code).collect::<Vec<_>>(), [LINE_LOST]);
+        // Nothing to report, no warning.
+        let none = line_reports(None, &[], &[], &[]);
+        assert!(none.iter().all(|r| r.warning("Box").is_none()));
+    }
+
+    /// A refused run writes no manifest: it says how many lines it does not name.
+    #[test]
+    fn a_refusal_says_how_many_lost_lines_there_are() {
+        for (n, more) in [(5, None), (7, Some("and 2 more lost line(s) (--dry-run"))] {
+            let bad = |k| format!("\nConnection=w{k},0,0\nConnection Line=2\n   not a number\n");
+            let text = G.to_string() + &(0..n).map(bad).collect::<String>();
+            let g = gtext::parse(&text).unwrap();
+            for mode in [Mode::Legacy701, Mode::FaceCentric] {
+                let mut req = MeshRequest::new("x.g01", Output::DryRun);
+                req.mode = mode;
+                let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+                let refusal = validation_summary(&areas).unwrap();
+                assert_eq!(refusal.matches("connection \"w").count(), 5, "{refusal}");
+                assert_eq!(refusal.contains(" more lost line(s)"), more.is_some());
+                assert!(more.is_none_or(|m| refusal.contains(m)), "{refusal}");
+            }
+        }
+    }
+
+    /// A second 2D area beside the one of [`G`].
+    fn far_area() -> String {
+        let ring = [[200., 0.], [200., 60.], [300., 60.], [300., 0.], [200., 0.]];
+        format!(
+            "\nStorage Area=Far,250,30\nStorage Area Surface Line= 5 \n{}Storage Area Is2D=-1\n\
+             Storage Area Point Generation Data=,,10,10\n",
+            rows(&ring)
+        )
+    }
+
+    /// What concerns the whole text is said once per run, in every mode: a
+    /// breakline with a single point, one outside every 2D area, and connections
+    /// without a line.
+    #[test]
+    fn lines_in_no_mesh_are_named_once_per_run() {
+        let text = G.to_string()
+            + &far_area()
+            + &breakline("dot", &[[30., 30.]])
+            + &breakline("outside", &[[400., 1.], [460., 1.]])
+            + "\nConnection=bare,0,0\nConnection Up SA=Box\n"
+            + "\nConnection=point,0,0\nConnection Line=1\n"
+            + &rows(&[[30., 30.]]);
+        let g = gtext::parse(&text).unwrap();
+        for mode in [Mode::Legacy701, Mode::FaceCentric] {
+            let mut req = MeshRequest::new("x.g01", Output::DryRun);
+            req.mode = mode;
+            let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+            assert_eq!(areas.len(), 2, "{mode:?}");
+            let warnings = area_warnings(&areas);
+            for name in ["\"dot\"", "\"outside\"", "\"bare\"", "\"point\""] {
+                let said = warnings.iter().filter(|w| w.contains(name)).count();
+                assert_eq!(said, 1, "{mode:?} {name}: {warnings:?}");
+            }
+            let line = |record: &str| 1 + text.lines().position(|l| l == record).unwrap();
+            let named = |name: &str, record: &str| json!([{"name": name, "line": line(record)}]);
+            let bare = [
+                json!({"name": "bare", "line": line("Connection=bare,0,0")}),
+                json!({"name": "point", "line": line("Connection=point,0,0")}),
+            ];
+            assert_eq!(
+                areas[0].info["lines_in_no_mesh"],
+                json!({
+                    "breaklines_without_two_points": named("dot", "BreakLine Name=dot"),
+                    "breaklines_outside_the_areas": named("outside", "BreakLine Name=outside"),
+                    "connections_without_two_points": bare,
+                })
+            );
+            assert!(areas[1].info.get("lines_in_no_mesh").is_none());
+        }
+        // A warning shows ten names, the record has them all.
+        let outside = |k| breakline(&format!("out{k:02}"), &[[400., 1.], [460., 1.]]);
+        let text = G.to_string() + &(0..12).map(outside).collect::<String>();
+        let req = MeshRequest::new("x.g01", Output::DryRun);
+        let areas = mesh_geometry(&gtext::parse(&text).unwrap(), &req, &NO_HDF).unwrap();
+        let said = areas[0].warnings.last().unwrap();
+        assert!(
+            said.contains(": 12 breakline(s) touch no 2D area") && said.contains("; and 2 more")
+        );
+        let record = &areas[0].info["lines_in_no_mesh"]["breaklines_outside_the_areas"];
+        let names: Vec<&str> = (record.as_array().unwrap().iter())
+            .map(|r| r["name"].as_str().unwrap())
+            .collect();
+        assert_eq!((names.len(), names[11]), (12, "out11"));
+    }
+
+    /// A connection of the text that the source HDF lacks or draws elsewhere is
+    /// in the mesh of both modes, and a warning says what differs.
+    #[test]
+    fn connections_the_source_hdf_lacks_come_from_the_text() {
+        let line = "              10              12              90              48\n";
+        let g = gtext::parse(&format!(
+            "{G}\nConnection=weir,0,0\nConnection Line=2\n{line}"
+        ))
+        .unwrap();
+        let row = |points: [Point; 2]| lines::Feature {
+            attributes: [("Type", "Connection"), ("Connection", "weir")]
+                .map(|(k, v)| (k.to_string(), json!(v)))
+                .into_iter()
+                .collect(),
+            points: points.to_vec(),
+            parts: vec![[0, 2]],
+            ..Default::default()
+        };
+        for mode in [Mode::Legacy701, Mode::FaceCentric] {
+            let mut req = MeshRequest::new("x.g01", Output::DryRun);
+            req.mode = mode;
+            let run = |structures| {
+                let src = lines::SourceFeatures {
+                    source: Some("x.g01.hdf".into()),
+                    breaklines: Some(Vec::new()),
+                    structures,
+                    ..Default::default()
+                };
+                mesh_geometry(&g, &req, &src).unwrap().remove(0)
+            };
+            let same = run(Some(vec![row([[10., 12.], [90., 48.]])]));
+            let reversed = run(Some(vec![row([[90., 48.], [10., 12.]])]));
+            for a in [&same, &reversed] {
+                assert!(
+                    !a.warnings.iter().any(|w| w.contains("weir")),
+                    "{:?}",
+                    a.warnings
+                );
+                assert!(!a.info.to_string().contains("connection_differences"));
+            }
+            for stale in [
+                None,
+                Some(Vec::new()),
+                Some(vec![row([[10., 13.], [90., 48.]])]),
+            ] {
+                let a = run(stale);
+                assert_eq!(a.validation.error_count(), 0, "{:?}", a.validation.counts);
+                assert_eq!(a.export.mesh, same.export.mesh, "{mode:?}");
+                let said = a.warnings.iter().filter(|w| w.contains("\"weir\"")).count();
+                assert_eq!(said, 1, "{:?}", a.warnings);
+                let differences = match mode {
+                    Mode::Legacy701 => &a.info["enforced_lines"]["connection_differences"],
+                    _ => &a.info["derivation"]["connection_differences"],
+                };
+                assert_eq!(differences.as_array().map(Vec::len), Some(1), "{mode:?}");
+                assert_eq!(differences[0]["name"], "weir");
+            }
+        }
+    }
+
+    /// A connection record that cannot be read, that holds more or fewer values
+    /// than it announces, or that a second one contradicts, is an error in both
+    /// modes, whatever the source HDF holds and whether or not the connection
+    /// names its ends.
+    #[test]
+    fn an_unreadable_connection_is_an_error_everywhere() {
+        let weir = lines::Feature {
+            attributes: [("Type", "Connection"), ("Connection", "weir")]
+                .map(|(k, v)| (k.to_string(), json!(v)))
+                .into_iter()
+                .collect(),
+            points: vec![[10., 12.], [90., 48.]],
+            parts: vec![[0, 2]],
+            ..Default::default()
+        };
+        let hdf = |structures| lines::SourceFeatures {
+            source: Some("x.g01.hdf".into()),
+            breaklines: Some(Vec::new()),
+            structures,
+            ..Default::default()
+        };
+        let sources = [
+            NO_HDF.clone(),
+            hdf(None),
+            hdf(Some(Vec::new())),
+            hdf(Some(vec![weir])),
+        ];
+        let line = "              10              12              90              48\n";
+        let records = [
+            "2\n   not a number\n".to_string(),
+            format!("2\n{line}              95              50\n"),
+            format!("2\n{line}                              95              50\n"),
+            format!("3\n{line}"),
+            format!("two\n{line}"),
+            format!("2\n{line}Connection Line=2\n{}", line.replace("12", "13")),
+        ];
+        let ends = [
+            "",
+            "Connection Up SA=\nConnection Dn SA=\n",
+            "Connection Up SA=Box\n",
+        ];
+        for record in &records {
+            for ends in ends {
+                let text = format!("{G}\nConnection=weir,0,0\nConnection Line={record}{ends}");
+                let g = gtext::parse(&text).unwrap();
+                for (mode, src) in [Mode::Legacy701, Mode::FaceCentric]
+                    .into_iter()
+                    .flat_map(|m| sources.iter().map(move |s| (m, s)))
+                {
+                    let mut req = MeshRequest::new("x.g01", Output::DryRun);
+                    req.mode = mode;
+                    let areas = mesh_geometry(&g, &req, src).unwrap();
+                    let case = format!("{mode:?} {record:?} {ends:?} {:?}", src.structures);
+                    assert_eq!(areas[0].validation.count(LINE_LOST), 1, "{case}");
+                    let refusal = validation_summary(&areas).unwrap();
+                    assert!(refusal.contains("connection \"weir\""), "{case}: {refusal}");
+                    let said = areas[0]
+                        .warnings
+                        .iter()
+                        .filter(|w| w.contains("weir"))
+                        .count();
+                    assert_eq!(said, 1, "{case}: {:?}", areas[0].warnings);
+                }
+            }
+        }
+        // Without enforced lines there is nothing to lose, but it is still said.
+        let g = gtext::parse(&format!(
+            "{G}\nConnection=weir,0,0\nConnection Line=2\n   not a number\n"
+        ))
+        .unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.enforce_breaklines = false;
+        for src in &sources {
+            let areas = mesh_geometry(&g, &req, src).unwrap();
+            assert_eq!(validation_summary(&areas), None);
+            assert!(areas[0].warnings.iter().any(|w| w.contains("weir")));
+        }
+    }
+
     /// Imported seeds leave `Spacing dx` 0 (regional-watershed Mermentau). The derivation
     /// sizes its regions from the stored seeds' mean cell and records that.
     #[test]
@@ -2833,6 +4050,99 @@ mod tests {
         let out = text::apply(G, std::slice::from_ref(&a.text_edit)).unwrap();
         text::verify(G, &out, std::slice::from_ref(&a.text_edit)).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `fix_conceptual` drops short arcs and arcs outside every region from a
+    /// supplied conceptual mesh, as RAS2025 does. The run says so.
+    #[test]
+    fn arcs_the_fix_removes_from_a_supplied_conceptual_mesh_are_reported() {
+        let dir = std::env::temp_dir().join(format!("fm-pipe-fix-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let j = dir.join("box.json");
+        std::fs::write(
+            &j,
+            r#"{"schema":"face-centric-input/v0",
+                "options":{"default_spacing":20,"fix_conceptual":true,"fix_tolerance":2},
+                "nodes":[{"id":1,"x":0,"y":0},{"id":2,"x":40,"y":30},{"id":3,"x":41,"y":30},
+                    {"id":4,"x":150,"y":0},{"id":5,"x":150,"y":60}],
+                "arcs":[{"id":1,"from":1,"to":1,"vertices":[[100,0],[100,60],[0,60]]},
+                    {"id":2,"from":2,"to":3},{"id":3,"from":4,"to":5}]}"#,
+        )
+        .unwrap();
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        req.conceptual = vec![Conceptual {
+            area: None,
+            path: j,
+        }];
+        let areas = mesh_geometry(&gtext::parse(G).unwrap(), &req, &NO_HDF);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let a = &areas.unwrap()[0];
+        assert_eq!(a.validation.error_count(), 0, "{:?}", a.validation.counts);
+        assert_eq!(a.validation.count(LINE_DROPPED), 2);
+        let said = "2 line(s) of the conceptual mesh are left out by Fix Conceptual Mesh, whole or \
+                    in part: arc 2, 1 of 1 near (41.000, 30.000): fits within the fix tolerance, 2; \
+                    arc 3, 60 of 60 near (150.000, 60.000): it has no region on either side \
+                    (manifest areas[].removed_arcs)";
+        assert!(a.warnings[0].ends_with(said), "{:?}", a.warnings);
+        assert_eq!(
+            a.info["removed_arcs"],
+            json!([
+                {"code": LINE_DROPPED, "arc": 2, "length": 1.0, "lost_length": 1.0,
+                 "near": [41.0, 30.0], "reason": "fits within the fix tolerance, 2"},
+                {"code": LINE_DROPPED, "arc": 3, "length": 60.0, "lost_length": 60.0,
+                 "near": [150.0, 60.0], "reason": "it has no region on either side"},
+            ])
+        );
+    }
+
+    /// An area with a supplied conceptual mesh takes no lines from the text, so
+    /// a connection of it that cannot be read is no error there. It is named all
+    /// the same, once per run.
+    #[test]
+    fn an_unreadable_connection_beside_a_supplied_conceptual_mesh_is_named() {
+        let dir = std::env::temp_dir().join(format!("fm-pipe-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("box.json");
+        std::fs::write(
+            &path,
+            r#"{"schema":"face-centric-input/v0","options":{"default_spacing":20},
+                "nodes":[{"id":1,"x":0,"y":0}],
+                "arcs":[{"id":1,"from":1,"to":1,"vertices":[[100,0],[100,60],[0,60]]}]}"#,
+        )
+        .unwrap();
+        let far = far_area();
+        let run = |areas: &str, ends: &str| {
+            let text = format!(
+                "{G}{areas}{}\nConnection=weir,0,0\nConnection Line=2\n   not a number\n{ends}",
+                breakline("dot", &[[30., 30.]])
+            );
+            let mut req = MeshRequest::new("x.g01", Output::DryRun);
+            req.mode = Mode::FaceCentric;
+            req.conceptual = vec![Conceptual {
+                area: Some("Box".into()),
+                path: path.clone(),
+            }];
+            mesh_geometry(&gtext::parse(&text).unwrap(), &req, &NO_HDF).unwrap()
+        };
+        // (areas after the supplied one, ends of the connection, errors)
+        for (areas, ends, errors) in [
+            ("", "", 0),
+            ("", "Connection Up SA=Box\n", 0),
+            (&*far, "Connection Up SA=Box\n", 0),
+            (&*far, "Connection Dn SA=Far\n", 1),
+            (&*far, "", 1),
+        ] {
+            let meshed = run(areas, ends);
+            let warnings = area_warnings(&meshed);
+            let said = |name: &str| warnings.iter().filter(|w| w.contains(name)).count();
+            assert_eq!(said("weir"), 1, "{ends:?}: {warnings:?}");
+            let lost = meshed.iter().map(|a| a.validation.count(LINE_LOST));
+            assert_eq!(lost.sum::<usize>(), errors, "{ends:?}");
+            // The breaklines matter only to an area that is derived.
+            assert_eq!(said("dot"), usize::from(!areas.is_empty()), "{warnings:?}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -426,7 +426,7 @@ fn replace_points_block<'a>(
             _ => {
                 let mut seen = 0usize;
                 let mut i = at + 1;
-                while seen < 2 * n_old && i < body.len() {
+                while seen < n_old.saturating_mul(2) && i < body.len() {
                     if matches!(body[i], Piece::DataBlock { .. }) {
                         break;
                     }
@@ -547,10 +547,11 @@ pub fn connection_lines(text: &str) -> Vec<Vec<Point>> {
             i += 1;
             continue;
         };
-        let n: usize = rest.trim().parse().unwrap_or(0);
-        let mut vals: Vec<f64> = Vec::with_capacity(2 * n);
+        // As many as there are: the count can be anything.
+        let n = rest.trim().parse().unwrap_or(0usize).saturating_mul(2);
+        let mut vals: Vec<f64> = Vec::new();
         let mut j = i + 1;
-        while vals.len() < 2 * n && j < lines.len() {
+        while vals.len() < n && j < lines.len() {
             let d = line_key(lines[j]);
             if d.contains('=') {
                 break;
@@ -1110,6 +1111,12 @@ mod tests {
         // Connection lines are read for the split.
         let t = "Lateral Weir Centerline= 2 \r\n              1.              2.              3.              4.\r\nX=1\r\n";
         assert_eq!(connection_lines(t), vec![vec![[1.0, 2.0], [3.0, 4.0]]]);
+        // The count can be anything: what is there is read.
+        for n in [u64::MAX, u64::MAX / 2, 1 << 62, 1 << 40] {
+            let t = t.replacen("= 2 ", &format!("= {n} "), 1);
+            let found = connection_lines(&t);
+            assert_eq!(found, vec![vec![[1.0, 2.0], [3.0, 4.0]]], "{n}");
+        }
     }
 
     #[test]
@@ -1168,6 +1175,29 @@ mod tests {
             ..e
         };
         assert!(matches!(apply(G, &[missing]), Err(PipelineError::Text(_))));
+    }
+
+    #[test]
+    fn any_old_point_count_can_be_replaced() {
+        let e = AreaTextEdit {
+            clone_of: None,
+            insert_after: None,
+            create: None,
+            area: "A1".into(),
+            seeds: vec![[1.0, 1.0], [2.0, 2.0]],
+            perimeter: None,
+            locked: true,
+            min_face_length_ratio: None,
+            points_perimeter_time: None,
+        };
+        let expected = apply(G, std::slice::from_ref(&e)).unwrap();
+        // Twice the first count is more than the largest integer.
+        for count in ["9223372036854775808", "18446744073709551615"] {
+            let huge = format!("Storage Area 2D Points= {count} ");
+            let old = G.replace("Storage Area 2D Points= 3 ", &huge);
+            assert_ne!(old, G);
+            assert_eq!(apply(&old, std::slice::from_ref(&e)).unwrap(), expected);
+        }
     }
 
     #[test]

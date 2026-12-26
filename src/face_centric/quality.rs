@@ -8,7 +8,8 @@
 //!   the adjacent real cells.
 //! - Side counts, triangle count, smallest triangle angle, centers inside cells.
 
-use crate::geom::{self, Point};
+use super::predicates::point_segment_distance;
+use crate::geom::{self, Point, distance};
 use crate::topology::MeshTopology;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -79,6 +80,52 @@ fn min_angle_deg(t: &[Point]) -> f64 {
         );
     }
     m
+}
+
+/// Where a cell is narrow: a facepoint of it is `width` away from another of its
+/// faces.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Narrow {
+    pub width: f64,
+    pub facepoint: u32,
+    /// The end of that face that is there, or both when it is in between.
+    pub ends: Vec<u32>,
+}
+
+/// The cells that are at most `limit` wide somewhere, each with its narrowest
+/// place: the cells at a face that is so short, and those that are almost flat.
+pub(crate) fn narrow_cells(m: &MeshTopology, limit: f64) -> BTreeMap<usize, Narrow> {
+    let point = |v: u32| m.facepoints[v as usize];
+    let mut narrow: BTreeMap<usize, Narrow> = BTreeMap::new();
+    for (i, f) in m.faces.iter().enumerate() {
+        let line = m.face_polyline(i);
+        for c in [f.cell0 as usize, f.cell1 as usize] {
+            // A ghost cell has no ring.
+            for &v in m.cells.get(c).into_iter().flatten() {
+                let to = |s: &[Point]| point_segment_distance(point(v), s[0], s[1]);
+                let width = line.windows(2).map(to).fold(f64::INFINITY, f64::min);
+                let known = narrow.get(&c).is_some_and(|n| n.width <= width);
+                if v == f.a || v == f.b || width > limit || known {
+                    continue;
+                }
+                let near = |&e: &u32| distance(point(e), point(v)) <= limit.hypot(width);
+                let mut ends = vec![f.a, f.b];
+                if ends.iter().any(near) {
+                    ends.retain(near);
+                }
+                let facepoint = v;
+                narrow.insert(
+                    c,
+                    Narrow {
+                        width,
+                        facepoint,
+                        ends,
+                    },
+                );
+            }
+        }
+    }
+    narrow
 }
 
 pub fn measure(m: &MeshTopology) -> Quality {
@@ -205,6 +252,48 @@ mod tests {
         assert!(q.orthogonality_deg.max < 1e-9);
         assert!((q.growth_ratio.max - 1.0).abs() < 1e-12);
         assert_eq!(q.centers_outside, 0);
+    }
+
+    /// A cell is narrow at a short face, and where it is almost flat. A bend of a
+    /// face counts, and each cell is listed once, at its narrowest place.
+    #[test]
+    fn cells_are_narrow_at_short_faces_and_where_they_are_flat() {
+        let place = |width, facepoint, ends: &[u32]| Narrow {
+            width,
+            facepoint,
+            ends: ends.to_vec(),
+        };
+        let mut m = grid2x2();
+        assert!(narrow_cells(&m, 0.999).is_empty());
+        assert_eq!(narrow_cells(&m, 1.0).len(), 4);
+        // The face between the lower two cells becomes 0.25 long.
+        m.facepoints[4] = [1.0, 0.25];
+        let narrow = narrow_cells(&m, 0.25);
+        assert_eq!(narrow.keys().copied().collect::<Vec<_>>(), [0, 1]);
+        for n in narrow.values() {
+            let short = [n.facepoint, n.ends[0]];
+            assert!(
+                n.ends.len() == 1 && (short == [1, 4] || short == [4, 1]),
+                "{n:?}"
+            );
+            assert_eq!(n.width, 0.25);
+        }
+        assert!(narrow_cells(&m, 0.249).is_empty());
+        // Each cell at its narrowest place, not at the first one.
+        let all = narrow_cells(&m, 1.0);
+        let widths: Vec<f64> = all.values().map(|n| n.width).collect();
+        assert_eq!(widths, [0.25, 0.25, 1.0, 1.0]);
+        // Three long faces, and nothing between them.
+        let points = vec![[0.0, 0.0], [60.0, 0.0], [30.0, 0.05], [30.0, 50.0]];
+        let cells = vec![vec![0, 1, 2], vec![0, 2, 3], vec![2, 1, 3]];
+        let mut m = MeshTopology::from_cells(points, cells, vec![[0.0; 2]; 3]).unwrap();
+        let flat = |width| BTreeMap::from([(0, place(width, 2, &[0, 1]))]);
+        assert_eq!(narrow_cells(&m, 0.05), flat(0.05));
+        // A bend of the lower face goes round the facepoint, 0.25 below it.
+        let lower = m.faces.iter_mut().find(|f| (f.a, f.b) == (0, 1)).unwrap();
+        lower.interior = vec![[29.0, -0.2], [31.0, -0.2]];
+        assert!(narrow_cells(&m, 0.2).is_empty());
+        assert_eq!(narrow_cells(&m, 0.25), flat(0.25));
     }
 
     #[test]

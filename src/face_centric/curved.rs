@@ -69,9 +69,18 @@ pub struct CurvedStats {
 /// any other face of its adjacent real cells, and each intermediate point of an
 /// interior face must lie strictly inside one of the two adjacent cells.
 pub fn attach(m: &mut MeshTopology, points: &HashMap<(u32, u32), Vec<Point>>) -> CurvedStats {
+    attach_listing(m, points).0
+}
+
+/// [`attach`], and the facepoint pairs whose face lost its points.
+pub(super) fn attach_listing(
+    m: &mut MeshTopology,
+    points: &HashMap<(u32, u32), Vec<Point>>,
+) -> (CurvedStats, Vec<(u32, u32)>) {
     let mut stats = CurvedStats::default();
+    let mut straightened = Vec::new();
     if points.is_empty() {
-        return stats;
+        return (stats, straightened);
     }
     let faces_of = cell_faces(m);
     let mut keys: Vec<&(u32, u32)> = points.keys().collect();
@@ -147,9 +156,10 @@ pub fn attach(m: &mut MeshTopology, points: &HashMap<(u32, u32), Vec<Point>>) ->
             stats.curved_faces += 1;
         } else {
             stats.straightened_faces += 1;
+            straightened.push((a, b));
         }
     }
-    stats
+    (stats, straightened)
 }
 
 fn is_facepoint(m: &MeshTopology, f: &crate::topology::Face, p: Point) -> bool {

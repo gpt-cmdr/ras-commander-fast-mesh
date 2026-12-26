@@ -32,15 +32,16 @@ geometry-text edits, `write.rs` staged writing, `fsx.rs` file handling, `cli.rs`
      in the geometry HDF. Lateral-weir centerlines are often derived from the river stationing,
      so the text does not hold them. These lines are read from the source `.g##.hdf`
      (`pipeline::lines`). SA/2D connection centerlines are also in the text
-     (`Connection Line=`). Without a source HDF they are read from there.
+     (`Connection Line=`).
    - When the source HDF's breaklines are the text's (same names, points within 1e-4), its rows
      are used, which keeps their part tables. Otherwise the text breaklines are enforced, with
-     a warning.
+     a warning. SA/2D connections follow the same rule
+     ([Profiles](profiles.md) lists the cases).
    - `face_centric` reads the area's conceptual-mesh JSON as well as the text.
    - Neither mode needs HDF5 to mesh and validate, so `--dry-run` works in the default build.
-     Without a readable source HDF, which includes the default build, only the text
-     breaklines are enforced. The manifest and stderr then carry a warning, because the mesh
-     can differ from HEC-RAS's.
+     Without a readable source HDF, which includes the default build, the breaklines and SA/2D
+     connections of the text are enforced, but no refinement regions or lateral structures. The
+     manifest and stderr then carry a warning, because the mesh can differ from HEC-RAS's.
    - The source `.g##.hdf` is also the base of replace mode and of the consistency checks
      recorded in the manifest.
 2. **Mesh** each selected 2D area. By default this is every area with `Storage Area Is2D=-1`.

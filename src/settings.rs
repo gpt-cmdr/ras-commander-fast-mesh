@@ -381,7 +381,8 @@ impl BreaklineSettings {
 fn parts_of(raw: &[[i64; 2]], n: usize) -> Vec<(usize, usize)> {
     let parts: Vec<(usize, usize)> = raw
         .iter()
-        .filter(|p| p[0] >= 0 && p[1] > 0 && (p[0] + p[1]) as usize <= n)
+        .filter(|p| p[0] >= 0 && p[1] > 0)
+        .filter(|p| p[0].checked_add(p[1]).is_some_and(|end| end as usize <= n))
         .map(|p| (p[0] as usize, p[1] as usize))
         .collect();
     if parts.is_empty() {
@@ -750,6 +751,14 @@ BreakLine Polyline= 2
         let g = gtext::parse(&t).unwrap();
         let s = LegacyMeshSettings::from_text(&g.areas[0], &[], None).unwrap();
         assert_eq!(s.min_face_length_ratio, Setting::new(0.1, Source::Text));
+    }
+
+    /// The parts of a row are not trusted: one that does not fit is left out.
+    #[test]
+    fn parts_that_do_not_fit_are_left_out() {
+        for bad in [[0, 6], [6, 0], [-1, 2], [i64::MAX, 1], [1, i64::MAX]] {
+            assert_eq!(parts_of(&[bad, [1, 4]], 5), [(1, 4)], "{bad:?}");
+        }
     }
 
     #[test]
