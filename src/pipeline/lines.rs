@@ -553,21 +553,22 @@ fn is_line(points: &[Point]) -> bool {
 }
 
 /// The rows of `Geometry/Structures` that the mesh of one area uses, by the
-/// rule in the module note, and their source. `touching` keeps the rows that
-/// touch the area. When an HDF was read, also a record for each name whose
+/// rule in the module note, and their source. `touching` tells which rows touch
+/// the area. When an HDF was read, also a record for each name whose
 /// connections in the text and the HDF differ: `name`, `difference` and the HDF
 /// table's rows of that name that are left out (`hdf_rows`, from 0).
 fn structure_rows(
     g: &GeometryText,
     src: &SourceFeatures,
-    touching: impl Fn(&[Feature]) -> Vec<Feature>,
+    touching: impl Fn(&[Feature]) -> Vec<bool>,
 ) -> (Vec<Feature>, &'static str, Vec<Value>) {
-    let mut text = touching(&text_connections(g));
+    let mut text = text_connections(g);
     if src.source.is_none() {
+        let mut here = touching(&text).into_iter();
+        text.retain(|_| here.next() == Some(true));
         return (text, "geometry text", Vec::new());
     }
-    let stored = src.structures.as_deref().unwrap_or_default();
-    let rows = touching(stored);
+    let rows = src.structures.as_deref().unwrap_or_default();
     // The text has no line for these, so their rows stay.
     let without_line: HashSet<&str> = (g.connections.iter())
         .filter(|c| c.unreadable || !is_line(&c.points))
@@ -580,13 +581,28 @@ fn structure_rows(
             && text_part(f)
                 .is_some_and(|part| same_points(part, &t.points) || same_points(part, &reversed()))
     };
+    // Lines and rows of all areas are paired: only another part of a row, which
+    // the text does not hold, can be in this one.
+    let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (j, f) in rows.iter().enumerate() {
+        if let Some(name) = connection_name(f) {
+            by_name.entry(name).or_default().push(j);
+        }
+    }
     let ok: Vec<Vec<usize>> = (text.iter())
-        .map(|t| (0..rows.len()).filter(|&j| same(&rows[j], t)).collect())
+        .map(|t| {
+            let named = connection_name(t).and_then(|name| by_name.get(name));
+            let named = named.into_iter().flatten().copied();
+            named.filter(|&j| same(&rows[j], t)).collect()
+        })
         .collect();
     let row_of = pair_rows(&ok, rows.len());
     let paired: HashSet<usize> = row_of.iter().flatten().copied().collect();
-    let mut added: Vec<Feature> = (text.into_iter().zip(&row_of))
-        .filter_map(|(t, row)| row.is_none().then_some(t))
+    let here = touching(rows);
+    let text_here = touching(&text);
+    let mut added: Vec<Feature> = (text.into_iter().zip(text_here).zip(&row_of))
+        .filter(|((_, touches), row)| *touches && !row.is_some_and(|j| here[j]))
+        .map(|((t, _), _)| t)
         .collect();
     let left_out = |j: usize, f: &Feature| {
         connection_name(f).is_some_and(|n| !without_line.contains(n)) && !paired.contains(&j)
@@ -595,7 +611,7 @@ fn structure_rows(
     let mut differ: BTreeMap<&str, (&str, Vec<&Feature>)> = BTreeMap::new();
     for t in &added {
         let name = connection_name(t).unwrap_or("");
-        let in_hdf = stored.iter().any(|f| connection_name(f) == Some(name));
+        let in_hdf = rows.iter().any(|f| connection_name(f) == Some(name));
         let how = if in_hdf {
             "is drawn differently in the HDF"
         } else {
@@ -603,12 +619,12 @@ fn structure_rows(
         };
         differ.insert(name, (how, Vec::new()));
     }
-    for (_, f) in (rows.iter().enumerate()).filter(|(j, f)| left_out(*j, f)) {
+    for (_, f) in (rows.iter().enumerate()).filter(|(j, f)| here[*j] && left_out(*j, f)) {
         let name = connection_name(f).unwrap_or("");
         let drawn = |c: &&TextConnection| c.name.trim() == name;
         let how = match g.connections.iter().find(drawn) {
             None => "is only in the HDF",
-            // The text's line has its row, or is not in this area.
+            // The text's line has its row.
             Some(_)
                 if paired
                     .iter()
@@ -635,13 +651,13 @@ fn structure_rows(
     let from_text = !added.is_empty();
     let mut chosen: Vec<Feature> = Vec::new();
     let mut from_hdf = false;
-    for (j, f) in rows.into_iter().enumerate() {
-        if !left_out(j, &f) {
-            from_hdf |= connection_name(&f).is_some();
-            chosen.push(f);
+    for (j, f) in rows.iter().enumerate().filter(|(j, _)| here[*j]) {
+        if !left_out(j, f) {
+            from_hdf |= connection_name(f).is_some();
+            chosen.push(f.clone());
             continue;
         }
-        let name = connection_name(&f);
+        let name = connection_name(f);
         if let Some(i) = added.iter().position(|t| connection_name(t) == name) {
             chosen.push(added.remove(i));
         }
@@ -957,7 +973,7 @@ pub(super) fn chosen_lines(
             parts: f.parts,
         })
         .collect();
-    let (rows, structure_source, differ) = structure_rows(g, src, |v| touching(v, false));
+    let (rows, structure_source, differ) = structure_rows(g, src, |v| test_mask(v, false));
     if !differ.is_empty() {
         let text = |d: &Value, key: &str| d[key].as_str().unwrap_or("").to_string();
         let named = |d: &Value| format!("{:?} {}", text(d, "name"), text(d, "difference"));
@@ -1428,6 +1444,33 @@ mod tests {
         let g = with_connections(&[("c", &text)]);
         let a = area_lines(&g, &SQ, &with_structures(Some(vec![row])));
         assert_eq!((a.lines, a.warnings.len()), (vec![text.to_vec()], 1));
+    }
+
+    /// The text holds only the first part of a row. The others can be in an area
+    /// that this part is not in.
+    #[test]
+    fn a_later_part_of_a_connection_is_in_its_own_area() {
+        let points = [[21.0, 2.0], [29.0, 2.0], [1.0, 8.0], [9.0, 8.0]];
+        let mut row = structure("Connection", "c", &points);
+        row.parts = vec![[0, 2], [2, 2]];
+        let src = with_structures(Some(vec![row]));
+        let other = SQ.map(|p| [p[0] + 20.0, p[1]]);
+        for first in [[points[0], points[1]], [points[1], points[0]]] {
+            let g = with_connections(&[("c", &first)]);
+            for area in [&SQ, &other] {
+                let a = area_lines(&g, area, &src);
+                assert_eq!(a.structure_source, "source HDF");
+                assert_eq!(a.warnings, Vec::<String>::new());
+                assert_eq!(a.inputs.structures.len(), 1);
+                assert_eq!(a.inputs.structures[0].parts, [[0, 2], [2, 2]]);
+            }
+        }
+        // A row that differs from the text is in neither area.
+        let g = with_connections(&[("c", &[[21.0, 3.0], [29.0, 3.0]])]);
+        let a = area_lines(&g, &SQ, &src);
+        assert_eq!((a.inputs.structures.len(), a.warnings.len()), (0, 1));
+        let a = area_lines(&g, &other, &src);
+        assert_eq!(a.lines, [vec![[21.0, 3.0], [29.0, 3.0]]]);
     }
 
     /// Only the rows that are not the text's give way to it: the others stay,

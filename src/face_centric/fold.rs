@@ -245,9 +245,9 @@ impl Sides {
         length(&self.u).max(length(&self.v))
     }
 
-    /// The first side, drawn towards the tip.
+    /// The stretch as it is drawn: the first side to the tip, and the second back.
     fn drawn(&self) -> Vec<Point> {
-        self.u.iter().rev().copied().collect()
+        (self.u.iter().rev().chain(&self.v[1..])).copied().collect()
     }
 }
 
@@ -520,8 +520,8 @@ impl Folder<'_> {
     /// Leave out the stretch between the tip and `rest`, unless that runs on
     /// along it.
     fn leave_out_fold(&mut self, sides: &Sides, rest: [&[Point]; 2]) {
-        if !rest.iter().any(|r| self.covers(r, &sides.u)) {
-            self.leave_out(sides.drawn());
+        if length(&sides.u) >= self.tol && !rest.iter().any(|r| self.covers(r, &sides.u)) {
+            self.out.short.push(sides.drawn());
         }
     }
 

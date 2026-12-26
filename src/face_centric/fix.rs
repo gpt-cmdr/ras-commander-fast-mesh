@@ -856,7 +856,7 @@ fn fix_pass(
                         rep.duplicate_pieces += 1;
                     } else {
                         rep.dropped_short_arcs += 1;
-                        trace.leave_out(input.arcs[l.arc].id, &[from, tip], "");
+                        trace.leave_out(input.arcs[l.arc].id, &[from, tip, from], "");
                     }
                 }
                 cur.clear();
@@ -1378,6 +1378,11 @@ mod tests {
             .map(|l| (l.arc, &*l.reason))
             .collect();
         assert_eq!(left_out, [(5, &*too_short(1.0))]);
+        // It is recorded as it is drawn, out and back.
+        let drawn: f64 = (trace.left_out[0].line.windows(2))
+            .map(|w| dist(w[0], w[1]))
+            .sum();
+        assert!((drawn - 1.8).abs() < 1e-9, "{drawn}");
     }
 
     /// An arc stands for every line whose piece it replaces, here a wall that
