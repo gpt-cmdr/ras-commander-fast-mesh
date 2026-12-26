@@ -584,32 +584,52 @@ fn structure_rows(
     let here = touching(rows);
     let text_here = touching(&text);
     let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
-    for (j, f) in rows.iter().enumerate().filter(|(j, _)| here[*j]) {
+    for (j, f) in rows.iter().enumerate() {
         if let Some(name) = connection_name(f) {
             by_name.entry(name).or_default().push(j);
         }
     }
-    // The area's lines take their rows first. A row that is left can be that of
-    // a line elsewhere: only its first part is in the text, and another is here.
-    let mut paired: HashSet<usize> = HashSet::new();
-    let mut without_row = vec![false; text.len()];
-    for in_area in [true, false] {
+    // Pairs the lines in this area, or those elsewhere, with the rows `of`.
+    let pair = |in_area: bool, of: &dyn Fn(usize) -> bool| -> Vec<(usize, Option<usize>)> {
         let lines: Vec<usize> = (0..text.len())
             .filter(|&i| text_here[i] == in_area)
             .collect();
-        let ok: Vec<Vec<usize>> = (lines.iter())
-            .map(|&i| {
-                let named = connection_name(&text[i]).and_then(|name| by_name.get(name));
-                let free = named.into_iter().flatten().filter(|j| !paired.contains(j));
-                free.copied()
-                    .filter(|&j| same(&rows[j], &text[i]))
-                    .collect()
-            })
-            .collect();
-        for (&i, row) in lines.iter().zip(pair_rows(&ok, rows.len())) {
-            without_row[i] = in_area && row.is_none();
-            paired.extend(row);
-        }
+        let row_of = |&i: &usize| -> Vec<usize> {
+            let named = connection_name(&text[i]).and_then(|name| by_name.get(name));
+            let named = named.into_iter().flatten().copied().filter(|&j| of(j));
+            named.filter(|&j| same(&rows[j], &text[i])).collect()
+        };
+        let ok: Vec<Vec<usize>> = lines.iter().map(row_of).collect();
+        let row_of = pair_rows(&ok, rows.len());
+        lines.into_iter().zip(row_of).collect()
+    };
+    let own = pair(true, &|j| here[j]);
+    let mut paired: HashSet<usize> = own.iter().filter_map(|(_, row)| *row).collect();
+    let mut without_row = vec![false; text.len()];
+    for (i, row) in own {
+        without_row[i] = row.is_none();
+    }
+    // The text has only the first part of a row. If that is elsewhere, so is the
+    // line of a row that has another part here.
+    let first_parts: Vec<(usize, Feature)> = (rows.iter().enumerate())
+        .filter(|(j, f)| here[*j] && f.parts.len() > 1)
+        .filter_map(|(j, f)| {
+            let points = text_part(f)?.to_vec();
+            let first = Feature {
+                points,
+                ..Feature::default()
+            };
+            Some((j, first))
+        })
+        .collect();
+    let (first_of, first): (Vec<usize>, Vec<Feature>) = first_parts.into_iter().unzip();
+    let elsewhere: HashSet<usize> = (first_of.into_iter().zip(touching(&first)))
+        .filter_map(|(j, touches)| (!touches).then_some(j))
+        .collect();
+    if !elsewhere.is_empty() {
+        let rows_there = pair(false, &|j| !here[j] || elsewhere.contains(&j));
+        let rows_there = rows_there.into_iter().filter_map(|(_, row)| row);
+        paired.extend(rows_there.filter(|j| elsewhere.contains(j)));
     }
     let mut added: Vec<Feature> = (text.into_iter().zip(without_row))
         .filter_map(|(t, without)| without.then_some(t))
@@ -1513,6 +1533,40 @@ mod tests {
             assert_eq!(a.inputs.structures[0].parts, [[0, 2], [2, 2]]);
             assert_eq!(a.warnings.len(), 0);
         }
+    }
+
+    /// A line elsewhere keeps no row but one whose first part is there, too, and
+    /// only the row that it has there.
+    #[test]
+    fn a_line_elsewhere_keeps_only_the_other_parts_of_its_row() {
+        let [inside, outside] = [9.99996, 10.00004].map(|x| [[x, 2.0], [x, 8.0]]);
+        let row = |line: &[Point]| structure("Connection", "c", line);
+        let area = |lines: &[&[Point]], rows: &[Feature]| {
+            let lines: Vec<(&str, &[Point])> = lines.iter().map(|l| ("c", *l)).collect();
+            let g = with_connections(&lines);
+            let a = area_lines(&g, &SQ, &with_structures(Some(rows.to_vec())));
+            let used: Vec<Vec<Point>> = (a.inputs.structures.iter())
+                .map(|s| s.points.clone())
+                .collect();
+            (used, a.warnings.len())
+        };
+        // The area's line moved, or is no longer in the text.
+        let moved = [[5.0, 2.0], [5.0, 8.0]];
+        let both = [row(&inside), row(&outside)];
+        assert_eq!(area(&[&moved, &outside], &both), (vec![moved.to_vec()], 1));
+        assert_eq!(area(&[&outside], &both), (vec![], 1));
+        // So does a row with its first part in the area.
+        let mut whole = row(&[inside[0], inside[1], [3.0, 2.0], [3.0, 8.0]]);
+        whole.parts = vec![[0, 2], [2, 2]];
+        let rows = [whole, row(&outside)];
+        assert_eq!(area(&[&moved, &outside], &rows), (vec![moved.to_vec()], 1));
+        // The line has another row where it is, as in the area there.
+        let line = [[21.0, 2.0], [29.0, 2.0]];
+        let mut parts = row(&[line[0], line[1], [1.0, 8.0], [9.0, 8.0]]);
+        parts.parts = vec![[0, 2], [2, 2]];
+        assert_eq!(area(&[&line], &[row(&line), parts.clone()]), (vec![], 1));
+        let kept = (vec![parts.points.clone()], 0);
+        assert_eq!(area(&[&line], &[parts, row(&line)]), kept);
     }
 
     /// Only the rows that are not the text's give way to it: the others stay,
