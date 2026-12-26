@@ -426,7 +426,7 @@ fn replace_points_block<'a>(
             _ => {
                 let mut seen = 0usize;
                 let mut i = at + 1;
-                while seen < 2 * n_old && i < body.len() {
+                while seen < n_old.saturating_mul(2) && i < body.len() {
                     if matches!(body[i], Piece::DataBlock { .. }) {
                         break;
                     }
@@ -1175,6 +1175,29 @@ mod tests {
             ..e
         };
         assert!(matches!(apply(G, &[missing]), Err(PipelineError::Text(_))));
+    }
+
+    #[test]
+    fn any_old_point_count_can_be_replaced() {
+        let e = AreaTextEdit {
+            clone_of: None,
+            insert_after: None,
+            create: None,
+            area: "A1".into(),
+            seeds: vec![[1.0, 1.0], [2.0, 2.0]],
+            perimeter: None,
+            locked: true,
+            min_face_length_ratio: None,
+            points_perimeter_time: None,
+        };
+        let expected = apply(G, std::slice::from_ref(&e)).unwrap();
+        // Twice the first count is more than the largest integer.
+        for count in ["9223372036854775808", "18446744073709551615"] {
+            let huge = format!("Storage Area 2D Points= {count} ");
+            let old = G.replace("Storage Area 2D Points= 3 ", &huge);
+            assert_ne!(old, G);
+            assert_eq!(apply(&old, std::slice::from_ref(&e)).unwrap(), expected);
+        }
     }
 
     #[test]

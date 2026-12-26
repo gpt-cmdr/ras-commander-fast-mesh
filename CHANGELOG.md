@@ -34,10 +34,11 @@
   cell size, if that is smaller) and `t` the fix tolerance, a part of it that has no arc within
   `max(0.10 s, 5 t)`, on top of the distance of a merge, is a validation error (`line_lost`). Three
   cases are warnings: a rule leaves the line out, whole or in part (`line_dropped`), its arcs are more
-  than `max(0.03 s, 1.5 t)` away (`line_moved`), or its faces are, because one is straight where the
-  arc bends (`line_straightened`). This includes lines that are merged into another one or into the
-  perimeter. There is one warning for each cause, with the number of lines and ten of them; of moved
-  and straightened lines, the farthest ones for their face length. The manifest lists all of them
+  than `max(0.03 s, 1.5 t)` away (`line_moved`), or its faces are, or are farther than its
+  `line_moved` record says, because one is straight where the arc bends (`line_straightened`). This
+  includes lines that are merged into another one or into the perimeter. There is one warning for each
+  cause, with the number of lines and ten of them; of moved and straightened lines, the farthest ones
+  for their face length. The manifest lists all of them
   (`derivation.lost_lines`, `derivation.moved_lines`, `straightened_lines`), and also the arcs that
   `fix_conceptual` removes from a supplied conceptual mesh (`removed_arcs`). See
   [the limits and what is not reported](docs/face-centric.md#supplied-lines-and-the-derived-mesh).

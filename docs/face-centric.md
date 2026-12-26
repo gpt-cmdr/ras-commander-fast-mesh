@@ -1368,14 +1368,15 @@ face is drawn straight. A line that is then farther from its faces than the firs
 distance that is reported for it as moved, is reported as **straightened**. This includes lines that
 are merged into another one or into the perimeter, and lines that run on the perimeter or up to 0.3 of
 the limit outside it. The perimeter is reported where a face is away from it by more than 3% of the
-length of that face, and so is a line that has short faces.
+length of that face. On a short face, an unmerged line is reported by this limit, too, if the first one
+does not already report it.
 
 | Code | Meaning | Severity | Listed in (manifest `areas[]`) |
 |---|---|---|---|
 | `line_lost` | The line, or part of it, has no arc within the second limit. Also a `Connection Line=` that cannot be read ([Profiles](profiles.md)). | error: without `--force` the output is refused | `derivation.lost_lines` |
 | `line_dropped` | A rule leaves the line, or part of it, out: it fits within the fix tolerance, it is a short stretch drawn out and back, or it ends inside a tagged corridor ([Mesh tags](mesh-tags.md)). Also a refinement region in which no cell lies. | warning | `derivation.lost_lines` |
 | `line_dropped` | Fix Conceptual Mesh left out an arc of a supplied conceptual mesh, or part of it. | warning | `removed_arcs` |
-| `line_moved` | The mesh follows the line, but from beyond the first limit: it was merged into another line, through any number of merges, or into the perimeter, or the fix moved it. A line that is merged in part has one record, for its farthest piece. | warning | `derivation.moved_lines` |
+| `line_moved` | The mesh follows the line, but from beyond the first limit: it was merged into another line, through any number of merges, or into the perimeter, or the fix moved it, or to the corner of another line. A line that is merged in part has one record, for its farthest piece. Parts of an HDF line that are not cut have their own. | warning | `derivation.moved_lines` |
 | `line_straightened` | A face is straight where the line bends, or where the line or perimeter that it is merged into bends. One record for each line: its farthest place, and the number of places (`places`). | warning | `straightened_lines` |
 | `tiny_faces` | A face is shorter than 1% of the cell size, or a cell narrower: one of its facepoints is that close to another of its faces. One record for each group of lines that meet there, with the number of cells, the narrowest one and the shortest face. | warning | `tiny_faces` |
 
