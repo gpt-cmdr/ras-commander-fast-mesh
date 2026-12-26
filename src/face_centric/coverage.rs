@@ -33,6 +33,9 @@ const LOST_TOLERANCES: f64 = 5.0;
 pub(super) const MOVED: f64 = 0.3;
 /// The same as a fraction of the face length.
 pub(crate) const MOVED_FRACTION: f64 = MOVED * LOST_FRACTION;
+/// A line that is drawn outside the perimeter by up to this part of the lower
+/// limit is on it: less than what the fix leaves of that limit, a third.
+const ON_PERIMETER: f64 = 0.3;
 
 /// How far a line with faces `face_length` long can be from its arcs before
 /// part of it is lost, after a fix with this tolerance.
@@ -212,6 +215,22 @@ impl EdgeIndex<'_> {
             .collect()
     }
 
+    /// The parts of a segment that are inside the area, or on its perimeter: at
+    /// most `reach` from it.
+    fn clip_within(&self, [a, b]: [Point; 2], reach: f64) -> Vec<[Point; 2]> {
+        let mut parts = Vec::new();
+        let mut from = a;
+        for [p, q] in uncovered(&[a, b], |s| self.near(s, reach, |_| true), reach) {
+            // The perimeter does not cross a stretch that is away from it.
+            if !self.area.iter().any(|r| r.inside(middle(p, q))) {
+                parts.push([from, p]);
+                from = q;
+            }
+        }
+        parts.push([from, b]);
+        parts
+    }
+
     /// [`Self::offset`] of the parts of a line that are inside the area.
     fn offset_inside(&self, line: &[Point], snap: f64, limit: f64) -> Option<f64> {
         let mut parts = line.windows(2).flat_map(|w| self.clip([w[0], w[1]]));
@@ -308,7 +327,7 @@ fn middle(a: Point, b: Point) -> Point {
 
 /// The smallest distance between `low` and `high` for which `holds`; it holds
 /// for `high` and everything above the result.
-fn smallest(mut low: f64, mut high: f64, holds: impl Fn(f64) -> bool) -> f64 {
+fn smallest(mut low: f64, mut high: f64, mut holds: impl FnMut(f64) -> bool) -> f64 {
     for _ in 0..30 {
         let r = 0.5 * (low + high);
         if holds(r) {
@@ -388,6 +407,79 @@ fn uncovered(
     gaps
 }
 
+/// What the records say of a supplied line and its arcs: they are within `limit`
+/// of it, except at the stretches `missing`.
+pub(super) struct Told {
+    limit: f64,
+    missing: Vec<[Point; 2]>,
+    /// That of the line, or the cell size, if this is smaller.
+    face_length: f64,
+}
+
+/// The farthest place of a line from the mesh.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Farthest {
+    pub distance: f64,
+    pub at: Point,
+    pub face_length: f64,
+    /// The number of places where the line is away from the mesh.
+    pub places: usize,
+}
+
+impl Told {
+    /// Where `line` is farther from its faces than it is told to be from its arcs.
+    /// The faces are the lines in `faces` that satisfy `mine`.
+    pub fn farthest(
+        &self,
+        line: &[Point],
+        [area, faces]: [&EdgeIndex; 2],
+        mine: impl Fn(usize) -> bool,
+    ) -> Option<Farthest> {
+        let limit = self.limit * (1.0 + 1e-6); // the faces are rounded
+        let length = |g: &[Point; 2]| distance(g[0], g[1]);
+        let real = |g: &[Point; 2]| length(g) > 1e-6 * limit;
+        let beyond = |line: &[Point], also: &[[Point; 2]], reach: f64| {
+            let edges = |s: [Point; 2]| {
+                let mut edges = faces.near(s, reach, &mine);
+                edges.extend(also);
+                edges
+            };
+            uncovered(line, edges, reach)
+        };
+        let mut far: Vec<[Point; 2]> = (beyond(line, &self.missing, limit).into_iter())
+            .flat_map(|gap| area.clip_within(gap, ON_PERIMETER * limit))
+            .filter(real)
+            .collect();
+        if far.is_empty() {
+            return None;
+        }
+        let apart = |w: &&[[Point; 2]]| distance(w[0][1], w[1][0]) > 1e-6 * limit;
+        let places = 1 + far.windows(2).filter(apart).count();
+        // Keeps what is left of these stretches at a larger distance.
+        let mut within = |reach: f64| {
+            let left = far.iter().flat_map(|g| beyond(g, &[], reach));
+            let left: Vec<[Point; 2]> = left.filter(real).collect();
+            if !left.is_empty() {
+                far = left;
+                return false;
+            }
+            true
+        };
+        let mut high = 2.0 * limit;
+        while high.is_finite() && !within(high) {
+            high *= 2.0;
+        }
+        let distance = smallest(0.5 * high, high, within);
+        let at = far.iter().max_by(|a, b| length(a).total_cmp(&length(b)))?;
+        Some(Farthest {
+            distance,
+            at: middle(at[0], at[1]),
+            face_length: self.face_length,
+            places,
+        })
+    }
+}
+
 /// A supplied line and what stands for it.
 pub(super) struct Supplied<'a> {
     pub feature: &'a str,
@@ -395,8 +487,10 @@ pub(super) struct Supplied<'a> {
     pub line: Vec<Point>,
     /// The arcs, as given to the fix. The perimeter stands for every line.
     pub arcs: Vec<u32>,
-    /// The line that the mapping merged this one into, and how far that is.
-    pub merged: Option<(String, f64)>,
+    /// The line that the mapping merged this one into.
+    pub merged: Option<String>,
+    /// How far the mapping moved it for a merge.
+    pub offset: f64,
     pub face_length: f64,
 }
 
@@ -423,11 +517,10 @@ pub(super) struct Findings {
 }
 
 impl Check<'_> {
-    pub fn line(&self, s: &Supplied, out: &mut Findings) {
+    pub fn line(&self, s: &Supplied, out: &mut Findings) -> Told {
         let size = s.face_length.min(self.cell_size);
-        let merged_by = s.merged.as_ref().map_or(0.0, |m| m.1);
         let lost = lost_beyond(size, self.tolerance);
-        let (near, far) = (MOVED * lost, merged_by + lost);
+        let (near, far) = (MOVED * lost, s.offset + lost);
         let mine: HashSet<usize> = (s.arcs.iter())
             .flat_map(|a| self.became.get(a).into_iter().flatten().copied())
             .collect();
@@ -443,10 +536,15 @@ impl Check<'_> {
                 .flat_map(|gap| self.area.clip(gap))
                 .collect()
         };
+        let mut told = Told {
+            limit: near,
+            missing: Vec::new(),
+            face_length: size,
+        };
         // The parts of the line that no record accounts for yet.
         let mut missing = gaps(&s.line, &[], near);
         if missing.is_empty() {
-            return;
+            return told;
         }
         let length = |g: &[Point; 2]| distance(g[0], g[1]);
         let real = |g: &[Point; 2]| length(g) > 1e-6 * near; // not only rounding
@@ -486,13 +584,15 @@ impl Check<'_> {
         }
         missing.retain(real);
         let left_out: Vec<[Point; 2]> = rules.into_values().flatten().collect();
-        let into = s.merged.as_ref().map(|m| format!("merged into {}", m.0));
+        let into = s.merged.as_ref().map(|m| format!("merged into {m}"));
         if !gaps(&s.line, &left_out, far).is_empty() {
             let into = into.map_or(String::new(), |m| m + "; ");
             let reason = format!("{into}no arc that stands for it within {}", rounded(far));
             out.lost.push(record(LINE_LOST, &missing, &reason));
+            told.missing = missing;
         } else if !missing.is_empty() {
             let by = smallest(near, far, |r| gaps(&s.line, &left_out, r).is_empty());
+            told.limit = by;
             let away = format!("up to {} away", rounded(by));
             let reason = into.map_or(format!("its arcs are {away}"), |m| format!("{m}, {away}"));
             let mut r = record(LINE_MOVED, &missing, &reason);
@@ -500,12 +600,14 @@ impl Check<'_> {
                 r.remove("lost_length");
                 r.insert("moved_by".into(), json!(by));
                 r.insert("face_length".into(), json!(size));
-                if let Some((into, _)) = &s.merged {
+                if let Some(into) = &s.merged {
                     r.insert("merged_into".into(), json!(into));
                 }
             }
             out.moved.push(r);
         }
+        told.missing.extend(left_out);
+        told
     }
 }
 
@@ -690,6 +792,102 @@ mod tests {
             let line = [[1.0, 0.0], [79.0, 0.0]];
             assert_eq!(edges.round(&rings).follows(&line, 0.5, 1.0), found);
             assert_eq!(edges.index().follows(&line, 0.5, 1.0), Follows::WithGaps);
+        }
+    }
+
+    /// What is on the perimeter is not outside the area, also if it is drawn a
+    /// little outside. What goes on from there is.
+    #[test]
+    fn a_line_on_the_perimeter_is_inside_the_area() {
+        let rings = [vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]]];
+        let edges = Edges::new(rings.iter().map(Vec::as_slice), true);
+        let area = edges.round(&rings);
+        let clip = |a: Point, b: Point| -> Vec<[Point; 2]> {
+            let parts = area.clip_within([a, b], 0.3).into_iter();
+            parts.filter(|p| distance(p[0], p[1]) > 1e-9).collect()
+        };
+        let ends = |parts: Vec<[Point; 2]>| {
+            let ends = |p: &[Point; 2]| p.map(|p| [p[0], p[1]].map(|v| (1e6 * v).round() / 1e6));
+            parts.iter().map(ends).collect::<Vec<_>>()
+        };
+        for y in [0.0, 7.0, 50.0] {
+            assert_eq!(clip([10.0, y], [40.0, y]), [[[10.0, y], [40.0, y]]]);
+            let parts = ends(clip([-20.0, y], [120.0, y]));
+            assert_eq!(parts, [[[-0.3, y], [100.3, y]]]);
+        }
+        assert_eq!(clip([10.0, -0.29], [40.0, -0.29]).len(), 1);
+        assert_eq!(clip([10.0, -0.31], [40.0, -0.31]).len(), 0);
+        // Along the perimeter, away from it, and in again somewhere else.
+        let bay = [[60.0, 0.0], [60.0, -9.0], [80.0, -9.0], [80.0, 0.0]];
+        let ring = [&[[0.0, 0.0]][..], &bay, &rings[0][1..]].concat();
+        let rings = [ring];
+        let edges = Edges::new(rings.iter().map(Vec::as_slice), true);
+        let parts = edges
+            .round(&rings)
+            .clip_within([[10.0, 0.0], [70.0, -6.0]], 0.3);
+        let parts: Vec<_> = parts
+            .iter()
+            .filter(|p| distance(p[0], p[1]) > 1e-9)
+            .collect();
+        assert_eq!(parts.len(), 2, "{parts:?}");
+        assert_eq!((parts[0][0], parts[1][1]), ([10.0, 0.0], [70.0, -6.0]));
+        assert!((parts[0][1][1] + 0.3).abs() < 1e-2, "{parts:?}");
+        assert!((parts[1][0][0] - 59.7).abs() < 1e-2, "{parts:?}");
+    }
+
+    /// Of the places where a line is away from its faces the farthest one is
+    /// found, with its distance. A stretch that is reported as lost is not one,
+    /// but does not make the rest look nearer either.
+    #[test]
+    fn the_farthest_place_from_the_faces_is_found() {
+        let rings = [vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]]];
+        let edges = Edges::new(rings.iter().map(Vec::as_slice), true);
+        let area = edges.round(&rings);
+        // Two bumps, 4 and 6 high, over one straight face. The face of another
+        // line follows the second one.
+        let line = [
+            [10.0, 10.0],
+            [20.0, 10.0],
+            [22.0, 14.0],
+            [28.0, 14.0],
+            [30.0, 10.0],
+            [60.0, 10.0],
+            [63.0, 16.0],
+            [66.0, 10.0],
+            [90.0, 10.0],
+        ];
+        let faces: [&[Point]; 2] = [&[[10.0, 10.0], [90.0, 10.0]], &line[5..8]];
+        let faces = Edges::new(faces, false);
+        let faces = faces.index();
+        let far = |line: &[Point], limit: f64, missing: &[[Point; 2]], all: bool| {
+            let told = Told {
+                limit,
+                missing: missing.to_vec(),
+                face_length: 9.0,
+            };
+            told.farthest(line, [&area, &faces], |face| all || face == 0)
+        };
+        let check = |f: Option<Farthest>, by: f64, at: Point, places: usize| {
+            let f = f.unwrap();
+            assert!((f.distance - by).abs() < 1e-6 * by, "{f:?}");
+            assert!(distance(f.at, at) < 1e-3, "{f:?}");
+            assert_eq!((f.places, f.face_length), (places, 9.0));
+        };
+        check(far(&line, 1.0, &[], false), 6.0, [63.0, 16.0], 2);
+        check(far(&line, 1.0, &[], true), 4.0, [25.0, 14.0], 1);
+        check(far(&line, 4.1, &[], false), 6.0, [63.0, 16.0], 1);
+        assert_eq!(far(&line, 6.001, &[], false), None);
+        // The whole second bump is lost, then only its first half.
+        let lost = [[line[5], line[6]], [line[6], line[7]]];
+        check(far(&line, 1.0, &lost, false), 4.0, [25.0, 14.0], 1);
+        // The rest begins 1 from the lost half: at 1.25 on a slope of 6 in 3.
+        let down = 1.25 / 45f64.sqrt();
+        let rest = [63.0 + 3.0 * down, 16.0 - 6.0 * down];
+        check(far(&line, 1.0, &lost[..1], false), rest[1] - 10.0, rest, 2);
+        // The line is on the perimeter, a little outside it, or outside.
+        for (y, found) in [(0.0, Some(10.0)), (-0.25, Some(10.25)), (-0.35, None)] {
+            let f = far(&[[20.0, y], [40.0, y]], 1.0, &[], false);
+            assert_eq!(f.map(|f| (1e3 * f.distance).round() / 1e3), found);
         }
     }
 

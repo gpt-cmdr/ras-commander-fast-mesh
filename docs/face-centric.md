@@ -216,7 +216,7 @@ works, both as a separate ring and when tied to the perimeter by an arc.
 | Discretize magnetism | Listed; RAS2025 default 0.1. | No effect on a straight arc. **RAS2025 (v5):** after each step, with `x = |ln(|o - p| / d)|`, the candidate is the better of the passed vertex and the next vertex (when a vertex was passed) or the point that splits the rest of the segment into whole steps (when none was), costing `c = |ln(len / d)|`; the facepoint snaps to it when `2 c^2 < 2 x^2 + m`. | `magnetism` (v5; default 0, RAS2025's 0.1 with `arc_rules: "ras2025"`): **bit-exact** on the curved arc at 0.5 and 1 (`ac_straight_magnet05`, `ac_magnet1`). |
 | AreaWeight | Listed; default 0. | No effect on a straight arc. **RAS2025 (v5):** after discretization, up to 25 Gauss-Seidel passes slide each interior facepoint along the arc, within 10% of the way to its neighbors, minimizing `(|ln(a / h)| + |ln(b / h)|)^2 + w ((A_a + A_b) / (a + b)^2)^2` (`a`, `b` the distances to the neighbors, `A` the areas between face chords and the arc) with a bracketing golden-section search (tolerance `0.01 h`), then snapping to a segment end when that is strictly better. | `area_weight` (v5): **bit-exact** on the curved arc at 1 (`ac_areaweight1`). |
 | Corners | No corner rule. | | **RAS2025 (v5):** none; a polyline vertex becomes a facepoint only through magnetism. `arc_rules: "ras2025"` drops our `corner_angle_deg` retention (**bit-exact** on an L-shaped arc, `ac_corner_ras2025`). The default `arc_rules: "v4"` keeps corner retention (corner-free arcs already use RAS2025's march). |
-| Follow arc exactly | "Set computational faces to strictly follow this arc. Defaults to on." | Faces along a polyline arc carry its vertices as intermediate points (16 of 16 on the curved-breakline reference). Turning it off or setting straight-line distance on a curved arc does not change the facepoint count (`a_curve_*`). | `follow_exactly` (default true): arc vertices between two facepoints become that face's intermediate points; with `arc_rules: "v4"`, vertices turning more than `corner_angle_deg` stay facepoints. A polyline that would cross a neighboring face is dropped back to a chord (`straightened_faces`); `mesh` names the lines that are then more than 3% of a face length off (`straightened_lines`, [`line_moved`](#supplied-lines-and-the-derived-mesh)). |
+| Follow arc exactly | "Set computational faces to strictly follow this arc. Defaults to on." | Faces along a polyline arc carry its vertices as intermediate points (16 of 16 on the curved-breakline reference). Turning it off or setting straight-line distance on a curved arc does not change the facepoint count (`a_curve_*`). | `follow_exactly` (default true): arc vertices between two facepoints become that face's intermediate points; with `arc_rules: "v4"`, vertices turning more than `corner_angle_deg` stay facepoints. A polyline that would cross a neighboring face is dropped back to a chord (`straightened_faces`); `mesh` names the lines that are then more than 3% of a face length off (`straightened_lines`, [`line_straightened`](#supplied-lines-and-the-derived-mesh)). |
 | Arcs of Cartesian regions | | Re-placed by the Cartesian mesher: a 40 ft constant arc of a rotated grid gets 29 to 49 ft faces. **RAS2025 (v5):** sized arcs (default ConstrainStretching) keep their march; unset arcs on the domain boundary are re-placed at grid-line crossings (see [Cartesian regions](#cartesian-regions)); boundary-arc facepoints then slide along the arc in the perimeter cleanup. | The RAS2025 path (v5); bit-exact on 16 of the 18 Cartesian references. |
 | Arcs of quad regions | | Placed by RAS2025's bank march (below). | Bank march on a P1 harmonic coordinate (v4); within 5 mm of RAS2025 on straight banks and 0.2 ft on meanders (RAS2025 evaluates its coordinate with cubic TIN interpolation). |
 
@@ -1343,6 +1343,12 @@ size, a warning names the lines (`tiny_faces`, below). To avoid it, split the li
 into three, with the new ends on the corners of the other line where the detour begins and ends. The
 pieces before and after the detour are then merged into that line.
 
+A line can be merged into the perimeter from 25% of the cell size away, but it is cut at a bay only if
+it passes the corners of the bay within 1%. From farther away it stays whole. If the perimeter also
+has a notch that this line crosses, faces can cross, and the mesh is refused with `face_crossing`.
+0.2.0 made a mesh in such cases, mostly without part of the line. To avoid the error, split the line
+into three at the bay, with the new ends on the corners of the bay.
+
 #### Supplied lines and the derived mesh
 
 After these steps the mapping compares each breakline, connection and refinement ring that it used
@@ -1357,25 +1363,29 @@ Conceptual Mesh (1e-4, or 1% of the cell size after the join):
 
 The tolerance decides only for face lengths under 50 `t`: 100 ft after the join of a 200 ft area.
 
-The faces are compared separately. Where the bends of a line would cross another face, the face is
-drawn straight. If the line is then more than 3% of the length of that face away from it, it is
-reported as **straightened**.
+The faces are compared with the lines, too. Where the bends of an arc would cross another face, the
+face is drawn straight. A line that is then farther from its faces than the first limit, or than the
+distance that is reported for it as moved, is reported as **straightened**. This includes lines that
+are merged into another one or into the perimeter, and lines that run on the perimeter or up to 0.3 of
+the limit outside it. The perimeter is reported where a face is away from it by more than 3% of the
+length of that face, and so is a line that has short faces.
 
 | Code | Meaning | Severity | Listed in (manifest `areas[]`) |
 |---|---|---|---|
 | `line_lost` | The line, or part of it, has no arc within the second limit. Also a `Connection Line=` that cannot be read ([Profiles](profiles.md)). | error: without `--force` the output is refused | `derivation.lost_lines` |
 | `line_dropped` | A rule leaves the line, or part of it, out: it fits within the fix tolerance, it is a short stretch drawn out and back, or it ends inside a tagged corridor ([Mesh tags](mesh-tags.md)). Also a refinement region in which no cell lies. | warning | `derivation.lost_lines` |
 | `line_dropped` | Fix Conceptual Mesh left out an arc of a supplied conceptual mesh, or part of it. | warning | `removed_arcs` |
-| `line_moved` | The mesh follows the line, but from beyond the first limit: it was merged into another line, through any number of merges, or into the perimeter, or the fix moved it. | warning | `derivation.moved_lines` |
-| `line_straightened` | A face is straight where the line bends, as above. One record for each line: its farthest place. | warning | `straightened_lines` |
+| `line_moved` | The mesh follows the line, but from beyond the first limit: it was merged into another line, through any number of merges, or into the perimeter, or the fix moved it. A line that is merged in part has one record, for its farthest piece. | warning | `derivation.moved_lines` |
+| `line_straightened` | A face is straight where the line bends, or where the line or perimeter that it is merged into bends. One record for each line: its farthest place, and the number of places (`places`). | warning | `straightened_lines` |
 | `tiny_faces` | A face is shorter than 1% of the cell size, or a cell narrower: one of its facepoints is that close to another of its faces. One record for each group of lines that meet there, with the number of cells, the narrowest one and the shortest face. | warning | `tiny_faces` |
 
 There is one warning for each cause, with the number of lines: lost lines first, then those left out,
 those that force tiny faces, those that moved and those that were straightened. A moved or
 straightened line is given with its distance, a place, and the distance as a part of the face length,
-the largest part first. Of the groups with tiny faces, the one with the narrowest cell comes first. A
-warning names ten lines or groups, and the validation keeps five examples for each code. The lists in
-the table have a record of every line or group.
+the largest part first. If a line is straightened at several places, their number follows. Of the
+groups with tiny faces, the one with the narrowest cell comes first. A warning names ten lines or
+groups, and the validation keeps five examples for each code. The lists in the table have a record of
+every line or group.
 
 `lost_length` is the length of the supplied line that is missing; a stretch drawn out and back
 counts twice, as it does in `length`. If a mesh was made without a stretch drawn twice because it
@@ -1434,7 +1444,7 @@ LBSG_503, meshed again on 2026-12-25, has the same cells and faces. One breaklin
 overshoots a bend by 11 ft and turns back. That is less than 10% of its 200 ft face length, so the
 overshoot is still left out, now with a warning. The table does not count the `line_dropped`,
 `line_moved`, `line_straightened` and `tiny_faces` warnings, which are new: LBSG_503 has 9 lines that
-moved, 190 that were straightened, and 54 narrow cells at 42 groups of lines.
+moved, 191 that were straightened, and 54 narrow cells at 42 groups of lines.
 
 The RAS2025 GUI caps a mesh at 600,000 real cells, so four of these meshes could not be checked
 against a RAS2025 export of the same derived JSON. The three Brazos meshes are the slowest cases

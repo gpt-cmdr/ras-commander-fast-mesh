@@ -547,10 +547,11 @@ pub fn connection_lines(text: &str) -> Vec<Vec<Point>> {
             i += 1;
             continue;
         };
-        let n: usize = rest.trim().parse().unwrap_or(0);
-        let mut vals: Vec<f64> = Vec::with_capacity(2 * n);
+        // As many as there are: the count can be anything.
+        let n = rest.trim().parse().unwrap_or(0usize).saturating_mul(2);
+        let mut vals: Vec<f64> = Vec::new();
         let mut j = i + 1;
-        while vals.len() < 2 * n && j < lines.len() {
+        while vals.len() < n && j < lines.len() {
             let d = line_key(lines[j]);
             if d.contains('=') {
                 break;
@@ -1110,6 +1111,12 @@ mod tests {
         // Connection lines are read for the split.
         let t = "Lateral Weir Centerline= 2 \r\n              1.              2.              3.              4.\r\nX=1\r\n";
         assert_eq!(connection_lines(t), vec![vec![[1.0, 2.0], [3.0, 4.0]]]);
+        // The count can be anything: what is there is read.
+        for n in [u64::MAX, u64::MAX / 2, 1 << 62, 1 << 40] {
+            let t = t.replacen("= 2 ", &format!("= {n} "), 1);
+            let found = connection_lines(&t);
+            assert_eq!(found, vec![vec![[1.0, 2.0], [3.0, 4.0]]], "{n}");
+        }
     }
 
     #[test]

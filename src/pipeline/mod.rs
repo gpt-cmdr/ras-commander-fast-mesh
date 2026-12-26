@@ -32,7 +32,7 @@ pub mod text;
 
 use crate::export::{AreaExport, AreaSettings, dss_now};
 use crate::face_centric::coverage::{
-    LINE_DROPPED, LINE_LOST, LINE_MOVED, LINE_STRAIGHTENED, MOVED_FRACTION, TINY_FACES,
+    Farthest, LINE_DROPPED, LINE_LOST, LINE_MOVED, LINE_STRAIGHTENED, MOVED_FRACTION, TINY_FACES,
 };
 use crate::face_centric::fix::rounded;
 use crate::face_centric::from701::ArcLines;
@@ -636,14 +636,16 @@ fn moved_lines(mut records: Vec<&Value>) -> Vec<String> {
     records.sort_by(|a, b| part(b).total_cmp(&part(a)));
     let text = |l: &Value| {
         let into = l["merged_into"].as_str();
+        let places = l["places"].as_u64().filter(|n| *n > 1);
         format!(
-            "{}{}: {} away{}, {:.0}% of a face length of {}",
+            "{}{}: {} away{}, {:.0}% of a face length of {}{}",
             line_name(l),
             into.map_or(String::new(), |m| format!(" (merged into {m})")),
             rounded(number(l, "moved_by")),
             near(l),
             100.0 * part(l),
-            rounded(number(l, "face_length"))
+            rounded(number(l, "face_length")),
+            places.map_or(String::new(), |n| format!(", the farthest of {n} places"))
         )
     };
     records.into_iter().map(text).collect()
@@ -734,15 +736,16 @@ fn line_reports(
         report(
             Severity::Warning,
             LINE_MOVED,
-            "line(s) are moved by Fix Conceptual Mesh; farthest first",
+            "line(s) are moved by Fix Conceptual Mesh or to the corner of another line; farthest \
+             first",
             moved_lines(moved),
             "derivation.moved_lines",
         ),
         report(
             Severity::Warning,
             LINE_STRAIGHTENED,
-            "line(s) have a straight face where their bends would cross another face; farthest \
-             first",
+            "line(s) are away from a face that is straight, because its bends would cross another \
+             face; farthest first",
             moved_lines(straightened.iter().collect()),
             "straightened_lines",
         ),
@@ -949,27 +952,59 @@ fn tiny_faces(
         .collect()
 }
 
-/// Supplied lines that faces leave by more than [`MOVED_FRACTION`] of their
-/// length, because the bends of the line would cross another face there: the
-/// farthest place of each line. `lines` are those of a derived mesh.
-fn straightened_lines(straightened: &[face_centric::Straightened], lines: &ArcLines) -> Vec<Value> {
-    let mut worst: BTreeMap<String, &face_centric::Straightened> = BTreeMap::new();
-    let far = |s: &&face_centric::Straightened| s.distance > MOVED_FRACTION * s.face_length;
-    for s in straightened.iter().filter(far) {
-        for &arc in &s.arcs {
-            for name in names_at(lines, arc, s.at) {
-                let w = worst.entry(name).or_insert(s);
-                if s.distance > w.distance {
-                    *w = s;
-                }
+/// Lines that the mesh leaves where a face is straight, because its bends would
+/// cross another face: the farthest place of each. These are the supplied `lines`
+/// that are too far from the faces that stand for them, wherever they run, and
+/// whatever arc a face leaves by more than [`MOVED_FRACTION`] of its length.
+fn straightened_lines(
+    mesh: &MeshTopology,
+    notes: &face_centric::Notes,
+    lines: &ArcLines,
+) -> Vec<Value> {
+    let by_name = |places: Vec<(String, Farthest)>| {
+        let mut farthest: BTreeMap<String, Farthest> = BTreeMap::new();
+        for (name, place) in places {
+            let f = (farthest.entry(name)).or_insert(Farthest { places: 0, ..place });
+            let places = f.places + place.places;
+            if place.distance > f.distance {
+                *f = place;
             }
+            f.places = places;
+        }
+        farthest
+    };
+    let ends = |a: u32, b: u32| (a.min(b), a.max(b));
+    let mut on_arcs: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
+    for (arcs, points) in &notes.on_arcs {
+        for w in points.windows(2) {
+            on_arcs.entry(ends(w[0], w[1])).or_default().extend(arcs);
         }
     }
-    (worst.into_iter())
-        .map(|(name, s)| {
+    let faces: Vec<(Vec<u32>, Vec<Point>)> = (mesh.faces.iter().enumerate())
+        .filter_map(|(i, f)| Some((on_arcs.get(&ends(f.a, f.b))?.clone(), mesh.face_polyline(i))))
+        .collect();
+    let mut farthest = by_name(lines.off_faces(&faces));
+    let mut of_arcs = Vec::new();
+    for s in &notes.straightened {
+        if s.distance > MOVED_FRACTION * s.face_length {
+            let place = Farthest {
+                distance: s.distance,
+                at: s.at,
+                face_length: s.face_length,
+                places: 1,
+            };
+            let names = s.arcs.iter().flat_map(|&arc| names_at(lines, arc, s.at));
+            of_arcs.extend(names.map(|name| (name, place)));
+        }
+    }
+    for (name, f) in by_name(of_arcs) {
+        farthest.entry(name).or_insert(f);
+    }
+    (farthest.into_iter())
+        .map(|(name, f)| {
             json!({
-                "code": LINE_STRAIGHTENED, "line": name, "moved_by": s.distance, "near": s.at,
-                "face_length": s.face_length,
+                "code": LINE_STRAIGHTENED, "line": name, "moved_by": f.distance, "near": f.at,
+                "face_length": f.face_length, "places": f.places,
             })
         })
         .collect()
@@ -1706,7 +1741,7 @@ fn face_centric_area(
         face_centric::generate_noted(&input).map_err(|e| mesh_err(e.to_string()))?;
     // A derived input arrives fixed and lists its own losses.
     let removed = removed_arcs(&input, &notes);
-    let straightened = straightened_lines(&notes.straightened, &lines);
+    let straightened = straightened_lines(&mesh.topology, &notes, &lines);
     let cell_size = (input.derivation.as_ref()).and_then(|d| d["cell_size"].as_f64());
     let tiny = cell_size.map_or(Vec::new(), |h| {
         tiny_faces(&mesh.topology, &notes.on_arcs, &lines, h)
@@ -2170,16 +2205,25 @@ fn needs_derivation(req: &MeshRequest) -> bool {
 
 /// Validation gate: an error summary when any area has validator errors.
 pub fn validation_summary(areas: &[MeshedArea]) -> Option<String> {
+    /// A cause in a derived mesh that the user can avoid.
+    const CROSSING_HINT: &str = "a line beside a bay of the perimeter can cause this: split it at \
+        the bay, see docs/face-centric.md#lines-merged-in-part";
     let bad: Vec<String> = areas
         .iter()
         .filter(|m| m.validation.error_count() > 0)
         .map(|m| {
+            let hint = |code: &str| match code {
+                "face_crossing" if m.info["derivation"].is_object() => {
+                    format!(" ({CROSSING_HINT})")
+                }
+                _ => String::new(),
+            };
             let mut codes: Vec<String> = m
                 .validation
                 .counts
                 .iter()
                 .filter(|(_, (s, _))| *s == Severity::Error)
-                .map(|(c, (_, n))| format!("{c} x{n}"))
+                .map(|(c, (_, n))| format!("{c} x{n}{}", hint(c)))
                 .collect();
             codes.sort();
             // A refused run writes no manifest, so name the lines here.
@@ -3238,15 +3282,152 @@ mod tests {
         let lines = a.info["straightened_lines"].as_array().unwrap();
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert_eq!(lines[0]["line"], "breakline \"kink\"");
-        assert_eq!(lines[0]["moved_by"], 4.0);
+        assert!((lines[0]["moved_by"].as_f64().unwrap() - 4.0).abs() < 1e-6);
         assert_eq!(a.validation.count(LINE_STRAIGHTENED), 1);
         assert_eq!(a.validation.count(LINE_MOVED), 0);
-        let said = "\"kink\": 4 away near (54.000, 34.000), 40% of a face length of 10";
+        let said = "\"kink\": 4 away near (50.000, 34.000), 40% of a face length of 10 (manifest";
         assert!(
             a.warnings.iter().any(|w| w.contains(said)),
             "{:?}",
             a.warnings
         );
+    }
+
+    /// [`G`] with another perimeter.
+    fn with_perimeter(ring: &[Point]) -> String {
+        let (before, rest) = G.split_once(" 5 \n").unwrap();
+        let (_, after) = rest.split_once("Storage Area Type").unwrap();
+        let ring = [ring, &ring[..1]].concat();
+        let (n, rows) = (ring.len(), rows(&ring));
+        format!("{before} {n} \n{rows}Storage Area Type{after}")
+    }
+
+    /// A straight face is named for every line that it cuts off, not only for the
+    /// line or the perimeter that the others are merged into, however far they
+    /// are from the bend that is farthest away. Each has its own distance.
+    #[test]
+    fn a_straight_face_is_reported_for_every_line_it_cuts_off() {
+        let cut_off = |text: &str| -> Vec<(String, f64, u64)> {
+            let a = face_centric_area(text, Vec::new());
+            let lines = a.info["straightened_lines"].as_array().unwrap();
+            assert_eq!(a.validation.count(LINE_STRAIGHTENED), lines.len());
+            for l in lines {
+                let named = l["line"].as_str().unwrap();
+                let of = |w: &&String| w.contains(named) && w.contains("a face that is straight");
+                assert_eq!(a.warnings.iter().filter(of).count(), 1, "{:?}", a.warnings);
+            }
+            (lines.iter())
+                .map(|l| {
+                    let by = (100.0 * l["moved_by"].as_f64().unwrap()).round() / 100.0;
+                    (
+                        l["line"].as_str().unwrap().into(),
+                        by,
+                        l["places"].as_u64().unwrap(),
+                    )
+                })
+                .collect()
+        };
+        let named = |lines: &[(&str, f64, u64)]| -> Vec<(String, f64, u64)> {
+            lines.iter().map(|l| (l.0.into(), l.1, l.2)).collect()
+        };
+        // On the slope of a line whose face goes straight from end to end. That the
+        // faces of another line come near does not count.
+        let long = "BreakLine CellSize Min=20\n";
+        let kink = breakline("kink", &[[45., 30.], [46., 34.], [54., 34.], [55., 30.]]);
+        let slope = breakline("slope", &[[54.5, 32.], [54.75, 31.]]);
+        let other = breakline("other", &[[54.7, 32.], [60., 32.]]);
+        let text = [G, &kink, long, &slope, long, &other].concat();
+        let expected = [
+            ("breakline \"kink\"", 4.0, 1),
+            ("breakline \"slope\"", 2.0, 1),
+        ];
+        assert_eq!(cut_off(&text), named(&expected));
+        // Beside the perimeter at a corner that a face cuts off, and on it.
+        let ring = [
+            [0., 0.],
+            [12., 0.],
+            [12.5, 8.],
+            [13., 0.],
+            [16., 0.],
+            [16., 20.],
+            [29., 20.],
+            [29., 0.],
+            [100., 0.],
+            [100., 60.],
+            [0., 60.],
+        ];
+        let text = with_perimeter(&ring)
+            + &along("along", 0.1, &[10., 60.])
+            + &breakline("on", &[[16., 0.], [16., 2.]])
+            + &breakline("wall", &[[15.9, 0.1], [15.9, 2.1]]);
+        let expected = [
+            ("breakline \"along\"", 3.55, 1),
+            ("breakline \"on\"", 3.52, 1),
+            ("breakline \"wall\"", 3.39, 1),
+            ("perimeter arc 1", 3.52, 2),
+        ];
+        assert_eq!(cut_off(&text), named(&expected));
+        // Lines with the same name have one record, with the farther place.
+        let low = breakline("kink", &[[45., 15.], [46., 18.], [54., 18.], [55., 15.]]);
+        let text = [G, &low, long, &kink, long].concat();
+        assert_eq!(cut_off(&text), named(&[("breakline \"kink\"", 4.0, 2)]));
+        // One line at two places: the farther one is given, and their number.
+        let twice = [[25., 30.], [26., 34.], [34., 34.], [35., 30.]];
+        let twice = [
+            &twice[..],
+            &[[45., 30.], [46., 33.], [54., 33.], [55., 30.]],
+        ]
+        .concat();
+        let text = G.to_string() + &breakline("twice", &twice) + "BreakLine CellSize Min=16\n";
+        assert_eq!(cut_off(&text), named(&[("breakline \"twice\"", 4.0, 2)]));
+        let a = face_centric_area(&text, Vec::new());
+        let said = "\"twice\": 4 away near (30.000, 34.000), 40% of a face length of 10, the \
+                    farthest of 2 places (manifest";
+        assert!(
+            a.warnings.iter().any(|w| w.contains(said)),
+            "{:?}",
+            a.warnings
+        );
+    }
+
+    /// Faces cross where a line 1% to 25% of a cell from the perimeter passes a
+    /// bay of it, if there is a notch, too. The refusal says what helps, and it
+    /// does: the line in three pieces, with the new ends on the corners.
+    #[test]
+    fn a_refusal_for_crossing_faces_says_how_to_avoid_it() {
+        let ring = [
+            [0., 0.],
+            [130., 0.],
+            [130., -110.],
+            [245., -110.],
+            [245., 0.],
+            [620., 0.],
+            [620., 100.],
+            [626., 100.],
+            [626., 0.],
+            [1000., 0.],
+            [1000., 700.],
+            [0., 700.],
+        ];
+        let text = with_perimeter(&ring).replace(",,10,10", ",,100,100");
+        let mut req = MeshRequest::new("x.g01", Output::DryRun);
+        req.mode = Mode::FaceCentric;
+        let mesh = |text: &str| mesh_geometry(&gtext::parse(text).unwrap(), &req, &NO_HDF);
+        let whole = text.clone() + &along("along", 1.1, &[50., 900.]);
+        let mut areas = mesh(&whole).unwrap();
+        let refusal = validation_summary(&areas).unwrap();
+        let hint = "face_crossing x4 (a line beside a bay of the perimeter can cause this: split \
+                    it at the bay, see docs/face-centric.md#lines-merged-in-part)";
+        assert!(refusal.contains(hint), "{refusal}");
+        // Only for a mesh that is derived from such lines.
+        areas[0].info["derivation"] = Value::Null;
+        assert_eq!(
+            validation_summary(&areas).unwrap(),
+            "\"Box\": face_crossing x4"
+        );
+        let points = [[50., 1.1], [130., 0.], [245., 0.], [900., 1.1]];
+        let split: String = points.windows(2).map(|p| breakline("along", p)).collect();
+        assert!(validation_summary(&mesh(&(text + &split)).unwrap()).is_none());
     }
 
     /// A line at `y` that makes a detour.
@@ -3436,8 +3617,8 @@ mod tests {
             "area \"Box\": the source geometry HDF was not read",
             "area \"Box\": 12 line(s) follow the line or perimeter that they are merged into; \
              farthest first: breakline \"side11\" (merged into the perimeter): 1.875 away near (",
-            "area \"Box\": 1 line(s) have a straight face where their bends would cross another \
-             face; farthest first: breakline \"kink\": 4 away near (",
+            "area \"Box\": 1 line(s) are away from a face that is straight, because its bends \
+             would cross another face; farthest first: breakline \"kink\": 4 away near (",
         ];
         for (w, begins) in a.warnings.iter().zip(begins) {
             assert!(w.starts_with(begins), "{:#?}", a.warnings);

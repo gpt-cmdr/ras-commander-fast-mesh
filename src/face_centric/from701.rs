@@ -34,7 +34,8 @@
 
 use super::arrangement::{self, ArcGeom};
 use super::coverage::{
-    Check, EdgeIndex, Edges, Findings, Follows, LINE_DROPPED, Piece, Supplied, lost_beyond,
+    Check, EdgeIndex, Edges, Farthest, Findings, Follows, LINE_DROPPED, Piece, Supplied, Told,
+    lost_beyond,
 };
 use super::fix;
 use super::input::{
@@ -579,15 +580,18 @@ pub(crate) struct Traced {
 #[derive(Default)]
 pub(crate) struct ArcLines {
     lines: Vec<ArcLine>,
-    /// Indices into `lines`, by arc id.
+    /// Indices into `lines`, by arc id. That of a perimeter arc is the last one.
     of_arc: HashMap<u32, Vec<usize>>,
+    perimeter: Vec<Vec<Point>>,
 }
 
 struct ArcLine {
     name: String,
     /// Of a line that is merged into another one, whose arcs can go farther than
-    /// it does: the line, and how far from it they are where they stand for it.
-    beside: Option<(Vec<Point>, f64)>,
+    /// it does: how far from it they are where they stand for it.
+    beside: Option<f64>,
+    /// The line, and what is told of it. `None` for an arc of the perimeter.
+    supplied: Option<(Vec<Point>, Told)>,
 }
 
 impl ArcLines {
@@ -601,15 +605,40 @@ impl ArcLines {
     /// The names of the lines that `arc` stands for at its point `p`.
     pub fn at(&self, arc: u32, p: Point) -> impl Iterator<Item = &str> {
         let is_at = move |l: &&ArcLine| {
-            l.beside.as_ref().is_none_or(|(line, reach)| {
-                (line.windows(2)).any(|w| point_segment_distance(p, w[0], w[1]) <= *reach)
-            })
+            l.beside
+                .zip(l.supplied.as_ref())
+                .is_none_or(|(reach, (line, _))| {
+                    (line.windows(2)).any(|w| point_segment_distance(p, w[0], w[1]) <= reach)
+                })
         };
         let lines = self.of_arc.get(&arc).into_iter().flatten();
         lines
             .map(|&k| &self.lines[k])
             .filter(is_at)
             .map(|l| &*l.name)
+    }
+
+    /// The farthest place of each supplied line from the faces that stand for it,
+    /// where it is farther from them than a record of the derivation says. `faces`
+    /// are those on arcs, with the ids of these. As with the arcs, the ones on the
+    /// perimeter stand for every line.
+    pub fn off_faces(&self, faces: &[(Vec<u32>, Vec<Point>)]) -> Vec<(String, Farthest)> {
+        if self.perimeter.is_empty() {
+            return Vec::new(); // a supplied conceptual mesh
+        }
+        let rings = Edges::new(self.perimeter.iter().map(Vec::as_slice), true);
+        let edges = Edges::new(faces.iter().map(|f| f.1.as_slice()), false);
+        let (area, edges) = (rings.round(&self.perimeter), edges.index());
+        let on_perimeter = |k: &usize| self.lines[*k].supplied.is_none();
+        let far = |(k, l): (usize, &ArcLine)| {
+            let (line, told) = l.supplied.as_ref()?;
+            let mine = |face: usize| {
+                let mut lines = faces[face].0.iter().filter_map(|a| self.of_arc.get(a));
+                lines.any(|of| of.last().is_some_and(on_perimeter) || of.binary_search(&k).is_ok())
+            };
+            Some((l.name.clone(), told.farthest(line, [&area, &edges], mine)?))
+        };
+        self.lines.iter().enumerate().filter_map(far).collect()
     }
 }
 
@@ -1102,16 +1131,11 @@ fn derive_with(
             line: p.line.clone(),
             arcs: part_arcs[kept].into_iter().collect(),
             merged: if parts[kept].on_perimeter {
-                Some(Onto::Perimeter)
-            } else if kept != k {
-                Some(Onto::Part(kept))
+                Some("the perimeter".into())
             } else {
-                p.across.as_ref().map(|a| a.1)
-            }
-            .map(|onto| match onto {
-                Onto::Perimeter => ("the perimeter".into(), p.offset),
-                Onto::Part(m) => (label_of(&parts[m]), p.offset),
-            }),
+                (kept != k).then(|| label_of(&parts[kept]))
+            },
+            offset: p.offset,
             face_length: (planned.and_then(|l| l.count)).map_or(p.spacing, |n| {
                 tagmap::polyline_length(&p.line) / f64::from(n.max(1))
             }),
@@ -1148,6 +1172,7 @@ fn derive_with(
                 line: ring.iter().chain(&ring[..1]).copied().collect(),
                 arcs: vec![arc],
                 merged: None,
+                offset: 0.0,
                 face_length: r.perimeter_spacing,
             });
             refinement.push((ri, ring, size));
@@ -1326,23 +1351,6 @@ fn derive_with(
         perimeter[*i] = true;
     }
     let tolerance = opts.fix_tolerance.min(snap);
-    let mut lines = ArcLines::default();
-    for s in &supplied {
-        let lost = lost_beyond(s.face_length.min(h), tolerance);
-        let line = ArcLine {
-            name: format!("{} {:?}", s.feature.replace('_', " "), s.name),
-            beside: (s.merged.as_ref()).map(|m| (s.line.clone(), m.1 + lost)),
-        };
-        let arcs = s.arcs.iter().filter_map(|a| became.get(a)).flatten();
-        lines.add(line, arcs.map(|&i| planar.arcs[i].id));
-    }
-    for (a, _) in planar.arcs.iter().zip(&perimeter).filter(|(_, p)| **p) {
-        let line = ArcLine {
-            name: format!("perimeter arc {}", a.id),
-            beside: None,
-        };
-        lines.add(line, [a.id]);
-    }
     let arc_lines: Vec<Vec<Point>> = (geoms.iter())
         .map(|g| {
             (g.points
@@ -1361,9 +1369,49 @@ fn derive_with(
         cell_size: h,
         tolerance,
     };
+    let mut lines = ArcLines {
+        perimeter: rings.clone(),
+        ..ArcLines::default()
+    };
     let mut findings = Findings::default();
-    for s in &supplied {
-        check.line(s, &mut findings);
+    // The pieces of a line give one record of how far it is moved: that of the
+    // farthest one, or of a merged one that is as far.
+    let mut of_pieces: BTreeMap<(usize, &str), Value> = BTreeMap::new();
+    let rank = |r: &Value| {
+        let merged = r["merged_into"].is_string();
+        (r["moved_by"].as_f64()).map(|by| if merged { by * (1.0 + 1e-6) } else { by })
+    };
+    for (k, s) in supplied.iter().enumerate() {
+        let mut found = Findings::default();
+        let told = check.line(s, &mut found);
+        if let Some(p) = parts.get(k).filter(|p| p.is_piece)
+            && let Some(r) = found.moved.pop()
+        {
+            let line = (p.feature, s.name);
+            let farthest = of_pieces.entry(line).or_insert_with(|| r.clone());
+            if rank(&r) > rank(farthest) {
+                *farthest = r;
+            }
+        }
+        findings.lost.append(&mut found.lost);
+        findings.moved.append(&mut found.moved);
+        let reach = s.offset + lost_beyond(s.face_length.min(h), tolerance);
+        let line = ArcLine {
+            name: format!("{} {:?}", s.feature.replace('_', " "), s.name),
+            beside: s.merged.is_some().then_some(reach),
+            supplied: Some((s.line.clone(), told)),
+        };
+        let arcs = s.arcs.iter().filter_map(|a| check.became.get(a)).flatten();
+        lines.add(line, arcs.map(|&i| planar.arcs[i].id));
+    }
+    findings.moved.extend(of_pieces.into_values());
+    for (a, _) in (planar.arcs.iter().zip(&check.perimeter)).filter(|(_, p)| **p) {
+        let line = ArcLine {
+            name: format!("perimeter arc {}", a.id),
+            beside: None,
+            supplied: None,
+        };
+        lines.add(line, [a.id]);
     }
 
     let mut regions: Vec<RegionSpec> = Vec::with_capacity(ar.faces.len());
@@ -2454,17 +2502,37 @@ mod tests {
         ];
         let d = derive(&area(&s), &DeriveOptions::default()).unwrap();
         assert!(records(&d, "lost_lines").is_empty());
-        let moved = records(&d, "moved_lines");
-        assert_eq!(moved.len(), 3, "{moved:?}");
-        let list = d.provenance["moved_lines"].as_array().unwrap();
-        for (r, m) in list.iter().zip(&moved) {
-            assert_eq!((m.0, m.2), ("line_moved", "beside"));
-            assert!((m.3 - 0.5).abs() < 1e-3, "{moved:?}");
+        // The three pieces have one record.
+        let moved = |d: &Derived| {
+            let found = records(d, "moved_lines");
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!((found[0].0, found[0].2), ("line_moved", "beside"));
+            let r = &d.provenance["moved_lines"][0];
             assert_eq!(r["face_length"], 4.0);
-            assert_eq!(r["merged_into"], "breakline \"detour\"");
-        }
+            (found[0].3, r["merged_into"].as_str().map(String::from))
+        };
+        let (by, into) = moved(&d);
+        assert!((by - 0.5).abs() < 1e-3, "{by}");
+        assert_eq!(into.as_deref(), Some("breakline \"detour\""));
         // The detour takes the shorter face length, as in a whole merge.
         assert_eq!(short(&d), 4);
+        // The piece across the detour is not merged. Here it is the farthest: the
+        // other line comes near at first, and its corners are farther away.
+        let near = s.clone();
+        let sag = |x: f64| [x, 459.95];
+        s.breaklines[0]
+            .points
+            .splice(4..5, [sag(444.0), [445.0, 460.2]]);
+        s.breaklines[0]
+            .points
+            .splice(1..2, [[383.0, 460.2], sag(384.0)]);
+        s.breaklines[0].parts = vec![(0, 8)];
+        let sagging = derive(&area(&s), &DeriveOptions::default()).unwrap();
+        assert_eq!(merges(&sagging).len(), 2);
+        let (by, into) = moved(&sagging);
+        assert!((by - 0.55).abs() < 1e-3, "{by}");
+        assert_eq!(into, None);
+        s = near;
         // Cutting one line changes no other one.
         s.breaklines[1].near_spacing.value = 60.0;
         let other = vec![[100.0, 200.0], [900.0, 200.0]];

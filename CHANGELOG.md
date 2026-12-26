@@ -18,7 +18,10 @@
   - A line beside another one, or beside the perimeter, was merged into it although the other one
     makes a detour between the line's vertices and segment midpoints. The part across the detour was
     lost. The line is now [merged in part](docs/face-centric.md#lines-merged-in-part), and this part
-    is kept. A line that cannot be cut at the detour stays whole.
+    is kept. A line that cannot be cut at the detour stays whole. If such a line runs 1% to 25% of a
+    cell beside a perimeter that has a bay and a notch, the mesh can be refused with `face_crossing`.
+    0.2.0 made a mesh there, but mostly without part of the line. Splitting the line at the bay avoids
+    the error.
 
   Meshes that had lost such a part can now have shorter faces and smaller cells and angles there.
 - **Tiny faces are reported.** A new warning (`tiny_faces`) names the lines wherever a face is shorter,
@@ -31,12 +34,12 @@
   cell size, if that is smaller) and `t` the fix tolerance, a part of it that has no arc within
   `max(0.10 s, 5 t)`, on top of the distance of a merge, is a validation error (`line_lost`). Three
   cases are warnings: a rule leaves the line out, whole or in part (`line_dropped`), its arcs are more
-  than `max(0.03 s, 1.5 t)` away (`line_moved`), or a face is straight where the line bends and is
-  more than 3% of its own length away (`line_straightened`). There is one warning for each cause, with
-  the number of lines and ten of them; of moved and straightened lines, the farthest ones for their
-  face length. The manifest lists all of them (`derivation.lost_lines`, `derivation.moved_lines`,
-  `straightened_lines`), and also the arcs that `fix_conceptual` removes from a supplied conceptual
-  mesh (`removed_arcs`). See
+  than `max(0.03 s, 1.5 t)` away (`line_moved`), or its faces are, because one is straight where the
+  arc bends (`line_straightened`). This includes lines that are merged into another one or into the
+  perimeter. There is one warning for each cause, with the number of lines and ten of them; of moved
+  and straightened lines, the farthest ones for their face length. The manifest lists all of them
+  (`derivation.lost_lines`, `derivation.moved_lines`, `straightened_lines`), and also the arcs that
+  `fix_conceptual` removes from a supplied conceptual mesh (`removed_arcs`). See
   [the limits and what is not reported](docs/face-centric.md#supplied-lines-and-the-derived-mesh).
 - **SA/2D connections follow the text**, as breaklines do. A source HDF's structure table used to
   decide, without a message. Now each connection is compared with the table. A row with the points of
@@ -53,8 +56,8 @@
   seed or breakline record with more values than it announces is refused, as one with fewer is. So is
   a second `BreakLine Polyline=` with other points in one block. The extra values, or the first line,
   were ignored. The library reports both cases as `GtextError::Truncated`; its name stays because the
-  enum is public. A count that is too large, and an exponent that is out of range, no longer make the
-  reader panic.
+  enum is public. A count that is too large, in the text or in the parts of an HDF row, and an
+  exponent that is out of range no longer make the reader panic.
 - A run warns once about the breaklines that have fewer than two distinct points or touch no 2D area,
   and about the SA/2D connections of the text that have fewer than two distinct points. The manifest
   lists all of them (`areas[0].lines_in_no_mesh`).
