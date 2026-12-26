@@ -1196,8 +1196,11 @@ calibration table before and after.
 Whatever the source, the conceptual mesh that was meshed is written next to the manifest as
 `<g##>.<area>.conceptual.json`. It is a `face-centric-input/v0` file with a `derivation` record,
 listed with its SHA-256 under `areas[].conceptual_input` and loadable with `--conceptual`. Meshing
-it again gives the same mesh, and the same errors and warnings about lines that are lost or moved in
-it. After a change of the geometry, derive it again. A JSON input is recorded by path and hash instead.
+it again gives the same mesh, and the same errors and warnings about the lines in
+`derivation.lost_lines` and `derivation.moved_lines`. Straightened lines and tiny faces are then
+reported by arc, not by the name of the supplied line, and lines merged into another one are not among
+them. After a change of the geometry, derive it again. A JSON input is recorded by path and hash
+instead.
 
 ### From HEC-RAS 7.x geometry (no JSON)
 

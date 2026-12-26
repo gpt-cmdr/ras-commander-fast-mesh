@@ -35,8 +35,9 @@ pub struct FaceCentricInput {
     pub regions: Vec<RegionSpec>,
     /// Provenance of a conceptual mesh derived from another source (for
     /// example `mesh --mode face_centric` deriving it from HEC-RAS 7.x
-    /// geometry, see [`super::from701`]). The mesher ignores it; the pipeline
-    /// reports the lines that it records as lost or moved.
+    /// geometry, see [`super::from701`]). The mesher ignores it. The pipeline
+    /// reports the lines that it records as lost or moved, measures tiny faces by
+    /// its cell size, and uses it in a hint for faces that cross.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub derivation: Option<serde_json::Value>,
 }
