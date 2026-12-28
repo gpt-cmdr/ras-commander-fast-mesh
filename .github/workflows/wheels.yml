@@ -2,7 +2,7 @@ name: wheels
 
 # Builds the engine wheel (maturin `bindings = "bin"`, the `ras-commander-fast-mesh`
 # executable with the `hdf5` feature) and smoke-tests the installed wheel.
-# The internal release workflow consumes the sanitized wheel artifacts.
+# The internal release workflow consumes the sanitized wheel artifacts. Runners as in ci.yml.
 
 on:
   push:
@@ -31,7 +31,7 @@ jobs:
   change-plan:
     name: CI change plan
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, clb-ci-linux]
+    runs-on: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64", "clb-ci-linux"]') }}
     timeout-minutes: 5
     outputs:
       heavy: ${{ steps.plan.outputs.heavy }}
@@ -52,7 +52,7 @@ jobs:
     needs: change-plan
     name: wheel / windows-x86_64
     if: ${{ !cancelled() && (needs.change-plan.result != 'success' || needs.change-plan.outputs.heavy != 'false') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: [self-hosted, Windows, X64, clb-ci-windows]
+    runs-on: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && 'windows-latest' || fromJSON('["self-hosted", "Windows", "X64", "clb-ci-windows"]') }}
     timeout-minutes: 60
     steps:
       - name: Require a valid admission receipt
@@ -95,34 +95,10 @@ jobs:
           cmake --version
           rustc --version --verbose
 
-      # The bundled HDF5 C build (hdf5-metno-src) takes about 10 minutes uncached.
-      - name: Resolve Cargo cache paths
-        id: cargo-paths
-        shell: pwsh
-        run: |
-          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
-          "home=$cargoHome" >> $env:GITHUB_OUTPUT
-          "Cargo cache root: $cargoHome" >> $env:GITHUB_STEP_SUMMARY
-
-      - name: Cache cargo and target
-        id: cargo-cache
-        uses: actions/cache@v6
+      # Keeps the bundled HDF5 C build (hdf5-metno-src, about 10 minutes uncached).
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ${{ steps.cargo-paths.outputs.home }}/registry/index
-            ${{ steps.cargo-paths.outputs.home }}/registry/cache
-            ${{ steps.cargo-paths.outputs.home }}/git/db
-            target
-          key: wheel-v2-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            wheel-v2-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
-
-      - name: Cargo cache receipt
-        if: always()
-        shell: bash
-        env:
-          CACHE_HIT: ${{ steps.cargo-cache.outputs.cache-hit }}
-        run: echo "Cargo exact-key cache hit=${CACHE_HIT:-false}" >> "$GITHUB_STEP_SUMMARY"
+          cache-bin: "false"
 
       - name: Third-party notices are current
         shell: bash
@@ -164,14 +140,14 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # manylinux_2_28 without Docker (CLB Linux runners have none): maturin links through
+  # manylinux_2_28 without Docker: maturin links through
   # zig against glibc 2.28 and checks the wheel's manylinux compliance itself, as in
   # ras-commander-fast-map. HEC-RAS is not involved.
   linux:
     needs: change-plan
     name: wheel / linux-x86_64 (manylinux_2_28)
     if: ${{ !cancelled() && (needs.change-plan.result != 'success' || needs.change-plan.outputs.heavy != 'false') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: [self-hosted, Linux, X64, clb-ci-linux, slurm]
+    runs-on: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64", "clb-ci-linux", "slurm"]') }}
     timeout-minutes: 60
     env:
       PYTHON: python
@@ -201,19 +177,12 @@ jobs:
             python -m pip install --disable-pip-version-check "cmake==3.31.10"
           fi
           cmake --version
-      # Registry only: each Slurm job runs in its own /scratch/<job id> workspace with its own
-      # zig wrappers, so a cached target/ holds hdf5-metno-src CMake caches for another
-      # path and CMake refuses them.
-      - name: Cache cargo registry
-        uses: actions/cache@v6
+      # Registry only: hdf5-metno-src keeps CMake caches in target/ that name this job's zig
+      # wrappers, and CMake refuses them in a later job.
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: wheel-manylinux_2_28-registry-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            wheel-manylinux_2_28-registry-${{ env.RUST_TOOLCHAIN }}-
+          cache-bin: "false"
+          cache-targets: "false"
 
       - name: Third-party notices are current
         run: |

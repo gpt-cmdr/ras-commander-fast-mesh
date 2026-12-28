@@ -740,6 +740,7 @@ Area: Infrastructure and release · Severity: **infra** · Issue: [#64](https://
   - One VM instance selected rustc 1.99.1, which has no clippy, after the job had installed stable with clippy, so `cargo clippy` failed.
   - A burst Windows image enforces Windows Application Control, which blocks newly built executables ("An Application Control policy has blocked this file", os error 4551): a test binary, and `netpow32.exe` copied to `%TEMP%` by `pinned_override_qualifies_but_tampered_adjacent_helper_does_not`. That test has no skip.
   Runner policy and labels are a maintainer decision.
+- **Update (2026-12-27).** The maintainer moved this public repository's jobs to GitHub-hosted runners, so its runs no longer share the CLB Windows VM.
 - **Ruled out.** –
 - **Suspected cause.** CLB lane capacity.
 - **Next step.** Add a second Windows lane to the fast-mesh pools (see INFRA-03), or split the `hdf5` matrix leg onto another lane.

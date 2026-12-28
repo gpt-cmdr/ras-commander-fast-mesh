@@ -95,14 +95,13 @@ executable, and `licenses/dependencies/` holds their license files.
 dispatch):
 - Rust 1.100.0 and maturin 1.16.0 are pinned. maturin comes from pip, not
   `PyO3/maturin-action`, as fast-map's current CI does.
-- Both jobs run on CLB self-hosted runners only: `windows-x86_64` on the CLB Windows lane
-  (`clb-ci-windows`), `linux-x86_64` on a CLB Slurm Linux lane (`clb-ci-linux`, `slurm`).
-- `linux-x86_64` has no Docker. It builds with `maturin build --zig --compatibility
+- In this public repository both jobs run on GitHub-hosted runners (`windows-latest`,
+  `ubuntu-latest`).
+- `linux-x86_64` uses no Docker. It builds with `maturin build --zig --compatibility
   manylinux_2_28`: zig (`ziglang` 0.15.2 from pip) links against glibc 2.28 and maturin
   checks the wheel's manylinux compliance. The bundled HDF5 C build needs CMake (from pip
   when the lane has none), and the engine needs no HEC-RAS. Only the cargo registry is
-  cached: each Slurm job has its own scratch workspace, and a cached `target/` would carry
-  CMake caches for another path.
+  cached: a cached `target/` would carry CMake caches that name another job's zig wrappers.
 - Each job checks the notices, builds the wheel, and canonicalizes checkout-path
   identities in maturin's CycloneDX SBOM with `scripts/sanitize_wheel_sbom.py`.
   The sanitizer validates the dependency graph and updates the SBOM entry in
@@ -142,7 +141,7 @@ Verified 2026-11-21 on Windows: the installed wheel's engine ran these steps.
 **Before the first release.** The internal workflow validates `v<crate-version>`,
 runs CI and the wheel builds, then attaches the sanitized wheels and `SHA256SUMS`
 to a GitHub release with notes from `CHANGELOG.md`. Every job, the release job included,
-runs on CLB self-hosted lanes; the Slurm Linux image has no GitHub CLI, so
+runs on GitHub-hosted runners;
 `.github/scripts/github_release.py` creates the release through the REST API (draft,
 upload, publish). Re-run it for an existing tag
 with `gh workflow run release.yml --ref <tag>`. The initial tag also depends on

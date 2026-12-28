@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   version:
-    runs-on: [self-hosted, Linux, X64, clb-ci-linux, slurm]
+    runs-on: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64", "clb-ci-linux", "slurm"]') }}
     outputs:
       wheel-version: ${{ steps.version.outputs.wheel-version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
@@ -61,9 +61,8 @@ jobs:
 
   github-release:
     needs: [version, ci, wheels, reproducible]
-    # CLB self-hosted Linux lane only. Its image has no GitHub CLI, so
-    # .github/scripts/github_release.py creates the release through the REST API.
-    runs-on: [self-hosted, Linux, X64, clb-ci-linux, slurm]
+    # .github/scripts/github_release.py creates the release through the REST API. Runners as in ci.yml.
+    runs-on: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64", "clb-ci-linux", "slurm"]') }}
     permissions:
       contents: write
     steps:
@@ -98,7 +97,7 @@ jobs:
   crates-io:
     if: github.event.repository.private == false
     needs: github-release
-    runs-on: [self-hosted, Linux, X64, clb-ci-linux, slurm]
+    runs-on: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64", "clb-ci-linux", "slurm"]') }}
     environment: crates-io
     steps:
       - uses: actions/checkout@v7
@@ -116,7 +115,7 @@ jobs:
   pypi:
     if: github.event.repository.private == false
     needs: [version, github-release, crates-io]
-    runs-on: [self-hosted, Linux, X64, clb-ci-linux, slurm]
+    runs-on: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64", "clb-ci-linux", "slurm"]') }}
     environment: pypi
     steps:
       - uses: actions/checkout@v7
@@ -154,11 +153,13 @@ jobs:
       matrix:
         include:
           - platform: Windows
-            runner: [self-hosted, Windows, X64, clb-ci-windows]
+            hosted: windows-latest
+            self_hosted: '["self-hosted", "Windows", "X64", "clb-ci-windows"]'
           - platform: Linux
-            runner: [self-hosted, Linux, X64, clb-ci-linux, slurm]
+            hosted: ubuntu-latest
+            self_hosted: '["self-hosted", "Linux", "X64", "clb-ci-linux", "slurm"]'
     name: PyPI install / ${{ matrix.platform }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && matrix.hosted || fromJSON(matrix.self_hosted) }}
     steps:
       - uses: actions/checkout@v7
         with:
