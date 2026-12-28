@@ -47,9 +47,12 @@ fn compress(input: &[u8], level: i32) -> Option<Vec<u8>> {
     if input.len() as z::uLong as usize != input.len() {
         return None;
     }
+    // SAFETY: `compressBound` only computes a size from its argument.
     let bound = unsafe { z::compressBound(input.len() as z::uLong) };
     let mut out = vec![0u8; bound as usize];
     let mut n = bound;
+    // SAFETY: `out` has `n` writable bytes, `input` has the length passed (checked
+    // above to fit `uLong`), and the two do not overlap.
     let status = unsafe {
         z::compress2(
             out.as_mut_ptr(),
@@ -117,6 +120,11 @@ extern "C" fn filter(
     buf_size: *mut usize,
     buf: *mut *mut c_void,
 ) -> usize {
+    // SAFETY: only HDF5 calls this, through the class `register` installs, under
+    // its filter contract: `cd_values` has `cd_nelmts` values, `*buf` is a buffer
+    // from HDF5's allocator with `*buf_size` bytes, and its first `nbytes` are the
+    // input. The new buffer is at least `out.len()` bytes and separate from `out`.
+    // `input` is not used after `*buf` is freed and replaced.
     unsafe {
         if cd_nelmts != 1
             || cd_values.is_null()
@@ -160,7 +168,17 @@ extern "C" fn filter(
 
 /// The built-in filter's decompression: `inflate` with `Z_SYNC_FLUSH`,
 /// doubling the output buffer as needed.
+///
+/// # Safety
+///
+/// `buf` and `buf_size` must be valid for reads and writes, and `*buf` must come
+/// from HDF5's allocator and hold at least `nbytes` readable bytes.
 unsafe fn inflate(nbytes: usize, buf_size: *mut usize, buf: *mut *mut c_void) -> usize {
+    // SAFETY: the caller guarantees `buf`, `buf_size` and the `nbytes` input bytes.
+    // `s` points to a zeroed `z_stream` that is not moved while zlib uses it, and
+    // `inflateInit_` succeeds before `inflate` runs. `next_out`/`avail_out` always
+    // describe the unused end of `out` and are reset when it is reallocated. At
+    // most `nalloc` bytes were produced, so `total` fits both `out` and `dst`.
     unsafe {
         if nbytes as z::uInt as usize != nbytes {
             return 0;
@@ -247,10 +265,12 @@ pub(super) fn register() -> bool {
     // prototype and `H5Z_class2_t` layout were checked against the bundled
     // HDF5 2.2.0 only, so any other library version keeps the built-in filter
     // (and the writer then skips precompression).
+    // SAFETY: the declaration matches the C prototype of the bundled HDF5 2.2.0.
     unsafe extern "C" {
         fn H5Z_register(cls: *const H5Z_class2_t) -> hdf5_sys::h5::herr_t;
     }
     let (mut a, mut b, mut c) = (0u32, 0u32, 0u32);
+    // SAFETY: the three pointers are to live local `u32`s.
     unsafe { hdf5_sys::h5::H5get_libversion(&mut a, &mut b, &mut c) };
     if (a, b, c) != (2, 2, 0) {
         if trace() {
@@ -258,6 +278,9 @@ pub(super) fn register() -> bool {
         }
         return false;
     }
+    // SAFETY: the version check above confirmed the library the prototype was
+    // checked against. `class` is leaked, so it and the `'static` name it points to
+    // outlive the library, and the caller holds the HDF5 lock after `H5open`.
     let ok = unsafe { H5Z_register(class as *const H5Z_class2_t) >= 0 };
     if trace() {
         eprintln!("pzip registered: {ok}");

@@ -49,6 +49,7 @@ fn grow(n: usize) {
 // counters are side effects only.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        // SAFETY: forwarded directly to the system allocator with the caller's layout.
         let p = unsafe { System.alloc(l) };
         if !p.is_null() {
             ALLOCS.fetch_add(1, Relaxed);
@@ -59,6 +60,7 @@ unsafe impl GlobalAlloc for Counting {
         p
     }
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        // SAFETY: forwarded directly to the system allocator with the caller's layout.
         let p = unsafe { System.alloc_zeroed(l) };
         if !p.is_null() {
             ALLOCS.fetch_add(1, Relaxed);
@@ -72,9 +74,11 @@ unsafe impl GlobalAlloc for Counting {
         // Count the free before the memory can be reused by another thread.
         FREES.fetch_add(1, Relaxed);
         LIVE.fetch_sub(l.size(), Relaxed);
+        // SAFETY: caller guarantees `p` was allocated with `l` via this allocator.
         unsafe { System.dealloc(p, l) };
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+        // SAFETY: caller guarantees `p` was allocated with `l` via this allocator and `new` is valid.
         let q = unsafe { System.realloc(p, l, new) };
         if !q.is_null() {
             REALLOCS.fetch_add(1, Relaxed);

@@ -103,6 +103,8 @@ fn precompress_rows(buf: &[u8], shape: &[usize], chunk: &[hsize_t], elem: usize,
 fn lock() -> impl Sized + 'static {
     let g = hdf5_sys::LOCK.lock();
     static INIT: std::sync::Once = std::sync::Once::new();
+    // SAFETY: the library lock `g` is held. `H5open` takes no arguments; a null
+    // callback and client data are the documented way to turn error printing off.
     INIT.call_once(|| unsafe {
         H5open();
         // Errors are reported through return codes; silence the stderr stack dump.
@@ -128,6 +130,7 @@ fn check_id(id: hid_t, what: impl FnOnce() -> String) -> Result<hid_t> {
 pub fn library_version() -> (u32, u32, u32) {
     let _g = lock();
     let (mut a, mut b, mut c) = (0u32, 0u32, 0u32);
+    // SAFETY: the lock is held and the three pointers are to live local `u32`s.
     unsafe {
         hdf5_sys::h5::H5get_libversion(&mut a, &mut b, &mut c);
     }
@@ -145,6 +148,9 @@ macro_rules! handle {
         impl Drop for $name {
             fn drop(&mut self) {
                 let _g = lock();
+                // SAFETY: this handle owns the id, which its constructor checked, and
+                // closes it only here. HDF5 returns an error for an id that is no
+                // longer open.
                 unsafe {
                     $close(self.0);
                 }
@@ -162,6 +168,8 @@ impl File {
 impl Drop for File {
     fn drop(&mut self) {
         let _g = lock();
+        // SAFETY: this handle owns the file id, which its constructor checked, and
+        // closes it only here; the lock is held.
         unsafe {
             H5Fclose(self.0);
         }
@@ -228,6 +236,8 @@ impl Element for u8 {
 /// Fixed-length NULLTERM ASCII string type of `size` bytes (HEC-RAS attribute style).
 pub fn string_type(size: usize) -> Result<Type> {
     let _g = lock();
+    // SAFETY: the lock is held, so the predefined string type id is initialized.
+    // The setters act on the copy `t` owns, after its id was checked.
     unsafe {
         let t = Type(check_id(H5Tcopy(*H5T_C_S1), || "H5Tcopy".into())?);
         check(H5Tset_size(t.0, size.max(1)), || "H5Tset_size".into())?;
@@ -261,6 +271,9 @@ impl Member {
 pub fn compound_type(members: &[(&str, Member)]) -> Result<Type> {
     let _g = lock();
     let total: usize = members.iter().map(|(_, m)| m.size()).sum();
+    // SAFETY: the lock is held and every id is checked before use. `n` is
+    // NUL-terminated and outlives `H5Tinsert`, which copies the name and the
+    // member type. HDF5 returns an error for a member that does not fit.
     unsafe {
         let t = Type(check_id(
             H5Tcreate(H5T_class_t::H5T_COMPOUND, total),
@@ -288,6 +301,8 @@ impl File {
     pub fn create_new(path: &Path) -> Result<File> {
         let _g = lock();
         let p = cstr(&path.to_string_lossy())?;
+        // SAFETY: the lock is held, `p` is a NUL-terminated path that outlives the
+        // call, and `fapl` is a checked property list that is open until the end.
         unsafe {
             let fapl = Plist(check_id(H5Pcreate(*H5P_CLS_FILE_ACCESS), || {
                 "H5Pcreate fapl".into()
@@ -308,6 +323,8 @@ impl File {
     pub fn open(path: &Path, write: bool) -> Result<File> {
         let _g = lock();
         let p = cstr(&path.to_string_lossy())?;
+        // SAFETY: the lock is held, `p` is a NUL-terminated path that outlives the
+        // call, and `fapl` is a checked property list that is open until the end.
         unsafe {
             let fapl = Plist(check_id(H5Pcreate(*H5P_CLS_FILE_ACCESS), || {
                 "H5Pcreate fapl".into()
@@ -328,6 +345,7 @@ impl File {
 
     pub fn flush(&self) -> Result<()> {
         let _g = lock();
+        // SAFETY: the lock is held and `self` keeps the file id open.
         unsafe {
             check(H5Fflush(self.0, H5F_scope_t::H5F_SCOPE_LOCAL), || {
                 "H5Fflush".into()
@@ -350,6 +368,8 @@ pub trait Location {
             }
             prefix.push_str(part);
             let c = cstr(&prefix)?;
+            // SAFETY: the lock is held, `self` keeps the location id open, and `c`
+            // is NUL-terminated and outlives the call.
             let r = unsafe { H5Lexists(self.loc(), c.as_ptr(), H5P_DEFAULT) };
             if r <= 0 {
                 return Ok(false);
@@ -363,6 +383,8 @@ pub trait Location {
         debug_assert!(!name.contains('/'));
         let _g = lock();
         let c = cstr(name)?;
+        // SAFETY: the lock is held, `self` keeps the location id open, and `c` is
+        // NUL-terminated and outlives the call.
         match unsafe { H5Lexists(self.loc(), c.as_ptr(), H5P_DEFAULT) } {
             0 => return Ok(false),
             n if n < 0 => return err(format!("inspect link {name}")),
@@ -370,11 +392,15 @@ pub trait Location {
         }
         let mut info = std::mem::MaybeUninit::<H5L_info2_t>::uninit();
         check(
+            // SAFETY: as for `H5Lexists` above; `info` is writable storage of the
+            // size and alignment of the struct HDF5 fills in.
             unsafe { H5Lget_info2(self.loc(), c.as_ptr(), info.as_mut_ptr(), H5P_DEFAULT) },
             || format!("read metadata for link {name}"),
         )?;
         // HDF5 can return user-defined link classes with values outside the
         // Rust binding's enum. Read the C discriminant without creating that enum.
+        // SAFETY: `H5Lget_info2` succeeded, so it set `type_`. The field is a C enum
+        // with the size of `c_int`, and no reference to it is made.
         let link_type = unsafe {
             (&raw const (*info.as_ptr()).type_)
                 .cast::<std::ffi::c_int>()
@@ -395,6 +421,8 @@ pub trait Location {
     fn group(&self, path: &str) -> Result<Group> {
         let _g = lock();
         let c = cstr(path)?;
+        // SAFETY: the lock is held, `self` keeps the location id open, and `c` is
+        // NUL-terminated and outlives the call.
         unsafe {
             Ok(Group(check_id(
                 H5Gopen2(self.loc(), c.as_ptr(), H5P_DEFAULT),
@@ -406,6 +434,8 @@ pub trait Location {
     fn create_group(&self, path: &str) -> Result<Group> {
         let _g = lock();
         let c = cstr(path)?;
+        // SAFETY: the lock is held, `self` keeps the location id open, and `c` is
+        // NUL-terminated and outlives the call.
         unsafe {
             Ok(Group(check_id(
                 H5Gcreate2(
@@ -432,6 +462,8 @@ pub trait Location {
     fn unlink(&self, path: &str) -> Result<()> {
         let _g = lock();
         let c = cstr(path)?;
+        // SAFETY: the lock is held, `self` keeps the location id open, and `c` is
+        // NUL-terminated and outlives the call.
         unsafe {
             check(H5Ldelete(self.loc(), c.as_ptr(), H5P_DEFAULT), || {
                 format!("delete {path}")
@@ -442,6 +474,8 @@ pub trait Location {
     fn dataset(&self, path: &str) -> Result<Dataset> {
         let _g = lock();
         let c = cstr(path)?;
+        // SAFETY: the lock is held, `self` keeps the location id open, and `c` is
+        // NUL-terminated and outlives the call.
         unsafe {
             Ok(Dataset(check_id(
                 H5Dopen2(self.loc(), c.as_ptr(), H5P_DEFAULT),
@@ -502,6 +536,7 @@ pub trait Location {
     /// Chunked gzip-1 with unlimited extent (HEC-RAS `Attributes` style).
     fn write_compound(&self, name: &str, t: &Type, rows: usize, bytes: &[u8]) -> Result<Dataset> {
         let _g = lock();
+        // SAFETY: the lock is held and `t` keeps the type id open.
         let size = unsafe { H5Tget_size(t.0) };
         if size * rows != bytes.len() {
             return err(format!(
@@ -523,20 +558,36 @@ pub trait Location {
         shape: &[usize],
         chunked: Option<(&[hsize_t], &[hsize_t])>,
     ) -> Result<Dataset> {
+        let elem = {
+            let _g = lock();
+            // SAFETY: the lock is held. HDF5 returns 0 for an id that is not a type.
+            unsafe { H5Tget_size(mem_type) }
+        };
+        // `H5Dwrite` and the property list setters read through raw pointers and
+        // cannot see how long these slices are.
+        if elem == 0
+            || buf.len() != elem * shape.iter().product::<usize>()
+            || chunked.is_some_and(|(c, m)| c.len() != shape.len() || m.len() != shape.len())
+        {
+            return err(format!(
+                "{name}: {} bytes do not match shape {shape:?} of {elem}-byte elements",
+                buf.len()
+            ));
+        }
         // Chunks are compressed on all threads before the write takes the
         // HDF5 lock, so other threads' HDF5 calls are not held up meanwhile.
         if let Some((chunk, _)) = chunked
             && shape.iter().all(|&d| d > 0)
         {
-            let elem = {
-                let _g = lock();
-                unsafe { H5Tget_size(mem_type) }
-            };
             precompress_rows(buf, shape, chunk, elem, 1);
         }
         let _g = lock();
         let c = cstr(name)?;
         let dims: Vec<hsize_t> = shape.iter().map(|&d| d as hsize_t).collect();
+        // SAFETY: the lock is held, every created id is checked and owned by a handle
+        // that outlives its use, and `c`, `dims`, `chunk` and `maxdims` outlive the
+        // calls. The check above gives `chunk` and `maxdims` one entry per dimension
+        // and `buf` exactly the bytes `H5Dwrite` reads for the whole dataspace.
         unsafe {
             let (maxp, dcpl) = match chunked {
                 Some((chunk, maxdims)) => {
@@ -612,8 +663,11 @@ pub trait Location {
     fn attr_num<T: Element>(&self, name: &str, value: T) -> Result<()> {
         let t = {
             let _g = lock();
+            // SAFETY: the lock is held and the predefined type id is initialized.
             unsafe { Type(check_id(H5Tcopy(T::NUM.native()), || "H5Tcopy".into())?) }
         };
+        // SAFETY: `value` is a live local, and Element is implemented only for i32,
+        // f32, f64 and u8, which have no padding.
         let bytes = unsafe {
             std::slice::from_raw_parts(&value as *const T as *const u8, std::mem::size_of::<T>())
         };
@@ -623,8 +677,11 @@ pub trait Location {
     fn attr_num_array<T: Element>(&self, name: &str, values: &[T]) -> Result<()> {
         let t = {
             let _g = lock();
+            // SAFETY: the lock is held and the predefined type id is initialized.
             unsafe { Type(check_id(H5Tcopy(T::NUM.native()), || "H5Tcopy".into())?) }
         };
+        // SAFETY: the length is that of the borrowed slice, and Element is implemented
+        // only for i32, f32, f64 and u8, which have no padding.
         let bytes = unsafe {
             std::slice::from_raw_parts(values.as_ptr() as *const u8, std::mem::size_of_val(values))
         };
@@ -657,6 +714,10 @@ fn as_bytes<T: Element>(data: &[T]) -> &[u8] {
 fn attr_write(loc: hid_t, name: &str, t: &Type, dims: &[usize], bytes: &[u8]) -> Result<()> {
     let _g = lock();
     let c = cstr(name)?;
+    // SAFETY: the lock is held; the callers' handles keep `loc` and `t` open, and
+    // every id created here is checked and owned. `c` and `d` outlive the calls
+    // that read them. `buf` holds one element of `t` for each dataspace point,
+    // which is what `H5Awrite` reads (nothing when a dimension is 0).
     unsafe {
         if H5Aexists(loc, c.as_ptr()) > 0 {
             check(H5Adelete(loc, c.as_ptr()), || {
