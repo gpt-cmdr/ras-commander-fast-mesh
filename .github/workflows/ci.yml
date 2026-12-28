@@ -173,6 +173,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-bin: "false"
+          # Linux target outputs embed job-specific paths (.github/CI-EFFICIENCY.md).
+          cache-targets: "false"
           key: ${{ matrix.features }}
       - name: cargo clippy
         run: python3 .github/scripts/ci_time.py clippy -- cargo +stable clippy --locked --all-targets ${{ matrix.flags }} -- -D warnings
