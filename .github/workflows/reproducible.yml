@@ -4,8 +4,8 @@ name: reproducible build
 # lengths, must produce the same ras-commander-fast-mesh.exe SHA-256 (issue #14). Each
 # build compiles the bundled HDF5 C library from source, so this runs only when the
 # release workflow calls it, on manual request, or on a pull request that changes the
-# reproducible-build inputs below. CLB self-hosted Windows lane only; the VM rolls back
-# after the job, and nothing is cached so both builds start clean.
+# reproducible-build inputs below. Runner as in ci.yml. Nothing is cached, so both
+# builds start clean.
 on:
   pull_request:
     paths:
@@ -31,7 +31,7 @@ jobs:
   rebuild-and-compare:
     name: windows / rebuild twice and compare
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Windows, X64, clb-ci-windows]
+    runs-on: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && 'windows-latest' || fromJSON('["self-hosted", "Windows", "X64", "clb-ci-windows"]') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4

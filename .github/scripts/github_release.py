@@ -1,6 +1,6 @@
 """Prepare and publish the internal GitHub Release for a version tag.
 
-Runs on the CLB self-hosted Linux runner, whose image has no GitHub CLI, so
+Needs no GitHub CLI:
 the release is created through the REST API with the standard library only.
 
     python .github/scripts/github_release.py prepare   # wheels -> dist/, notes

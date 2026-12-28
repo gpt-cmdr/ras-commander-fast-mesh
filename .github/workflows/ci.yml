@@ -1,9 +1,9 @@
 name: ci
 
-# Every job runs on CLB's self-hosted Slurm CI lanes only (Windows: one dedicated VM,
-# 4 CPU / 12 GiB, rolled back after each job); there is no GitHub-hosted runner or
-# fallback. Pull requests from forks do not run (untrusted code never reaches a CLB
-# runner); a maintainer re-runs them from a branch in this repository.
+# Every job runs on a GitHub-hosted runner in the public repository. In any other repository
+# (the private development one) the same file selects CLB's self-hosted runners, so a copy
+# never uses billed minutes. Pull requests from forks do not run; a maintainer re-runs them
+# from a branch in this repository.
 on:
   push:
     branches: [main]
@@ -28,7 +28,7 @@ jobs:
   change-plan:
     name: CI change plan
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, clb-ci-linux]
+    runs-on: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64", "clb-ci-linux"]') }}
     timeout-minutes: 5
     outputs:
       heavy: ${{ steps.plan.outputs.heavy }}
@@ -51,7 +51,7 @@ jobs:
     needs: change-plan
     name: windows / ${{ matrix.features }}
     if: ${{ !cancelled() && (needs.change-plan.result != 'success' || needs.change-plan.outputs.heavy != 'false') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: [self-hosted, Windows, X64, clb-ci-windows]
+    runs-on: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && 'windows-latest' || fromJSON('["self-hosted", "Windows", "X64", "clb-ci-windows"]') }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -113,40 +113,11 @@ jobs:
           rustc --version --verbose
           cargo --version
 
-      - name: Toolchain key
-        id: key
-        shell: bash
-        run: echo "rustc=$(rustc --version | tr ' ' '-')" >> "$GITHUB_OUTPUT"
-
-      # Registry, git checkouts and the target directory, which holds the bundled
-      # HDF5 C build (hdf5-metno-src, about 10 minutes uncached).
-      - name: Resolve Cargo cache paths
-        id: cargo-paths
-        shell: pwsh
-        run: |
-          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
-          "home=$cargoHome" >> $env:GITHUB_OUTPUT
-          "Cargo cache root: $cargoHome" >> $env:GITHUB_STEP_SUMMARY
-
-      - name: Cache cargo and target
-        id: cargo-cache
-        uses: actions/cache@v4
+      # Keeps the bundled HDF5 C build (hdf5-metno-src, about 10 minutes uncached).
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ${{ steps.cargo-paths.outputs.home }}/registry/index
-            ${{ steps.cargo-paths.outputs.home }}/registry/cache
-            ${{ steps.cargo-paths.outputs.home }}/git/db
-            target
-          key: cargo-v2-${{ runner.os }}-${{ steps.key.outputs.rustc }}-${{ matrix.features }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            cargo-v2-${{ runner.os }}-${{ steps.key.outputs.rustc }}-${{ matrix.features }}-
-
-      - name: Cargo cache receipt
-        if: always()
-        shell: bash
-        env:
-          CACHE_HIT: ${{ steps.cargo-cache.outputs.cache-hit }}
-        run: echo "Cargo exact-key cache hit=${CACHE_HIT:-false}" >> "$GITHUB_STEP_SUMMARY"
+          cache-bin: "false"
+          key: ${{ matrix.features }}
 
       - name: cargo clippy
         run: python .github/scripts/ci_time.py clippy -- cargo clippy --locked --all-targets ${{ matrix.flags }} -- -D warnings
@@ -176,7 +147,7 @@ jobs:
     needs: change-plan
     name: linux / ${{ matrix.features }}
     if: ${{ !cancelled() && (needs.change-plan.result != 'success' || needs.change-plan.outputs.heavy != 'false') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: [self-hosted, Linux, X64, clb-ci-linux]
+    runs-on: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64", "clb-ci-linux"]') }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -197,7 +168,12 @@ jobs:
       - name: Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal --component clippy
-          rustc +stable --version --verbose
+          rustup default stable
+          rustc --version --verbose
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-bin: "false"
+          key: ${{ matrix.features }}
       - name: cargo clippy
         run: python3 .github/scripts/ci_time.py clippy -- cargo +stable clippy --locked --all-targets ${{ matrix.flags }} -- -D warnings
       - name: cargo test
@@ -208,7 +184,7 @@ jobs:
     needs: change-plan
     name: acceptance driver gates
     if: ${{ !cancelled() && (needs.change-plan.result != 'success' || needs.change-plan.outputs.heavy != 'false') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: [self-hosted, Linux, X64, clb-ci-linux]
+    runs-on: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64", "clb-ci-linux"]') }}
     timeout-minutes: 15
     steps:
       - name: Require a valid admission receipt
