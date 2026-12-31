@@ -1176,20 +1176,26 @@ fn resolve_lock(a: &TextArea, req: &MeshRequest) -> Result<(bool, &'static str),
     if let Some(lock) = req.lock {
         return Ok((lock, "command line"));
     }
-    if req.mode == Mode::FaceCentric {
-        return Ok((true, "face_centric default"));
-    }
-    let Some(value) = a.keys.get("2D Locked") else {
-        return Ok((false, "geometry text"));
-    };
-    let locked = crate::export::parse_locked(value).ok_or_else(|| PipelineError::Settings {
+    let locked = authored_lock(a).map_err(|value| PipelineError::Settings {
         area: a.name.clone(),
         message: format!(
-            "2D Locked={value} is neither -1 (locked) nor 0; correct the geometry text, or pass \
-                 --lock or --no-lock"
+            "2D Locked={value} is not one of -1, 1, true (locked), 0, false (not locked), or \
+             the area has lines that contradict each other; correct the geometry text, or pass \
+             --lock or --no-lock"
         ),
     })?;
-    Ok((locked, "geometry text"))
+    Ok(if req.mode == Mode::FaceCentric {
+        (true, "face_centric default")
+    } else {
+        (locked, "geometry text")
+    })
+}
+
+/// The lock of the area's text (no key: not locked), or the value that is none.
+fn authored_lock(a: &TextArea) -> Result<bool, &str> {
+    a.keys.get("2D Locked").map_or(Ok(false), |value| {
+        crate::export::parse_locked(value).ok_or(value)
+    })
 }
 
 /// A `legacy_701` area that HEC-RAS would rebuild into another mesh.
@@ -1215,16 +1221,15 @@ fn rebuild_warning(a: &TextArea, req: &MeshRequest, locked: bool) -> Option<Stri
 
 /// An HDF-only run, in either mode, whose lock is not that of the text.
 fn hdf_only_lock_warning(a: &TextArea, req: &MeshRequest, locked: bool) -> Option<String> {
-    let authored = a.keys.get("2D Locked");
-    let authored = authored.is_some_and(|v| crate::export::parse_locked(v) == Some(true));
+    let authored = authored_lock(a);
     let state = |l: bool| if l { "locked" } else { "not locked" };
-    (matches!(req.output, Output::HdfOnly { .. }) && authored != locked).then(|| {
+    (matches!(req.output, Output::HdfOnly { .. }) && authored != Ok(locked)).then(|| {
         format!(
             "area {:?}: {} in the HDF but {} in the geometry text, which --out-hdf alone does not \
              change; HEC-RAS and ras-preprocess need both to agree",
             a.name,
             state(locked),
-            state(authored)
+            authored.map_or("without a valid lock", state)
         )
     })
 }
@@ -1729,6 +1734,7 @@ fn face_centric_area(
     req: &MeshRequest,
 ) -> Result<Vec<MeshedArea>, PipelineError> {
     let name = a.name.clone();
+    let (locked, lock_source) = resolve_lock(a, req)?;
     let mesh_err = |m: String| PipelineError::Mesh {
         area: name.clone(),
         message: m,
@@ -1861,7 +1867,6 @@ fn face_centric_area(
     let is_new = a.line == 0 && a.perimeter.is_empty();
     let old_area = geom::signed_area(&ccw_closed(&a.perimeter)).abs();
     let attr = area_settings_from_text(a);
-    let (locked, lock_source) = resolve_lock(a, req)?;
     if !is_new {
         warnings_in.extend(hdf_only_lock_warning(a, req, locked));
     }
@@ -3121,6 +3126,7 @@ mod tests {
 
     /// Without a flag a `legacy_701` area keeps the lock of its text, and the
     /// flags decide over any text. `face_centric` locks unless told not to.
+    /// Without a flag both refuse a text whose lock is invalid or contradictory.
     #[test]
     fn the_lock_is_the_texts_unless_a_flag_sets_it() {
         let key = |line: &str| {
@@ -3130,12 +3136,26 @@ mod tests {
                 1,
             )
         };
+        let refused = |line: &str, error: &PipelineError| {
+            assert!(matches!(error, PipelineError::Settings { .. }), "{error}");
+            let values: Vec<_> = line.lines().map(|l| &l["2D Locked=".len()..]).collect();
+            let error = error.to_string();
+            assert!(error.contains(&format!("2D Locked={} is", values.join(" and "))));
+            let accepted = "-1, 1, true (locked), 0, false (not locked)";
+            assert!(error.contains(accepted), "{error}");
+        };
         for (line, authored) in [
             ("", Some(false)),
             ("2D Locked=0\n", Some(false)),
             ("2D Locked=-1\n", Some(true)),
             ("2D Locked=1\n", Some(true)),
+            ("2D Locked=true\n", Some(true)),
+            ("2D Locked=-1\n2D Locked=1\n", Some(true)),
+            ("2D Locked=0\n2D Locked=0\n", Some(false)),
             ("2D Locked=maybe\n", None),
+            ("2D Locked=\n", None),
+            ("2D Locked=0\n2D Locked=-1\n", None),
+            ("2D Locked=-1\n2D Locked=0\n", None),
         ] {
             let text = key(line);
             let g = gtext::parse(&text).unwrap();
@@ -3146,8 +3166,7 @@ mod tests {
                 let areas = mesh_geometry(&g, &req, &NO_HDF);
                 let Some(want) = lock.or(authored) else {
                     let error = areas.unwrap_err();
-                    assert!(matches!(error, PipelineError::Settings { .. }), "{error}");
-                    assert!(error.to_string().contains("2D Locked=maybe"), "{error}");
+                    refused(line, &error);
                     continue;
                 };
                 let a = &areas.unwrap()[0];
@@ -3162,18 +3181,29 @@ mod tests {
                     .keys
                     .get("2D Locked")
                     .cloned();
-                let unlocked = (line == "2D Locked=0\n").then_some("0");
+                let unlocked = line.contains("2D Locked=0\n").then_some("0");
                 let expected = if want { Some("-1") } else { unlocked };
                 assert_eq!(written.as_deref(), expected, "{line:?} {lock:?}");
             }
         }
-        let g = gtext::parse(&key("2D Locked=0\n")).unwrap();
-        for (lock, want) in [(None, true), (Some(true), true), (Some(false), false)] {
-            let mut req = MeshRequest::new("x.g01", Output::DryRun);
-            req.mode = Mode::FaceCentric;
-            req.lock = lock;
-            let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
-            assert_eq!(areas[0].export.locked, want, "face_centric {lock:?}");
+        for (line, valid) in [
+            ("2D Locked=0\n", true),
+            ("2D Locked=maybe\n", false),
+            ("2D Locked=0\n2D Locked=-1\n", false),
+        ] {
+            let g = gtext::parse(&key(line)).unwrap();
+            for (lock, want) in [(None, true), (Some(true), true), (Some(false), false)] {
+                let mut req = MeshRequest::new("x.g01", Output::DryRun);
+                req.mode = Mode::FaceCentric;
+                req.lock = lock;
+                let areas = mesh_geometry(&g, &req, &NO_HDF);
+                if lock.is_none() && !valid {
+                    refused(line, &areas.unwrap_err());
+                    continue;
+                }
+                let locked = areas.unwrap()[0].export.locked;
+                assert_eq!(locked, want, "face_centric {line:?} {lock:?}");
+            }
         }
     }
 
@@ -3221,6 +3251,20 @@ mod tests {
         assert!(hdf_only(None).is_empty() && hdf_only(Some(false)).is_empty());
         let w = hdf_only(Some(true));
         assert!(w.len() == 1 && w[0].contains("need both to agree"), "{w:?}");
+        // A flag does not make a text without a valid lock agree with the HDF.
+        for value in ["maybe", "0 and -1"] {
+            let mut a = g.areas[0].clone();
+            a.keys.insert("2D Locked".into(), value.into());
+            let hdf = "x.hdf".into();
+            let req = MeshRequest::new("x.g01", Output::HdfOnly { hdf });
+            for locked in [true, false] {
+                let w = hdf_only_lock_warning(&a, &req, locked).unwrap();
+                assert!(
+                    w.contains("without a valid lock in the geometry text"),
+                    "{w}"
+                );
+            }
+        }
 
         // face_centric: the same HDF-only check, without the rebuild warning.
         let face_centric = |locked_text: bool, hdf_only: bool, lock: Option<bool>| {

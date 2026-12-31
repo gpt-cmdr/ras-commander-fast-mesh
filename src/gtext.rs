@@ -13,6 +13,7 @@
 //! record that holds fewer values, or more, is an error.
 //! Interpretation of the values (defaults, units) lives in [`crate::settings`].
 
+use crate::export::parse_locked;
 use crate::geom::Point;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -121,6 +122,8 @@ pub struct TextArea {
     /// `Storage Area 2D Points=` coordinates as stored.
     pub seeds: Vec<Point>,
     /// Every `Key=Value` line of the block, keyed by `Key` (last one wins).
+    /// `2D Locked=` lines that contradict each other are kept together (`0 and
+    /// -1`), which is no valid lock, so that none of them is taken for it.
     pub keys: BTreeMap<String, String>,
 }
 
@@ -515,7 +518,14 @@ fn parse_area(lines: &[&str], i: usize, offset: usize) -> Result<(TextArea, usiz
             j += 1; // data of a record this reader does not interpret
             continue;
         };
-        area.keys.insert(key.to_string(), value.to_string());
+        let mut kept = value.to_string();
+        if key == "2D Locked"
+            && let Some(before) = area.keys.get(key)
+            && parse_locked(before) != parse_locked(value)
+        {
+            kept = format!("{} and {}", before.trim(), value.trim());
+        }
+        area.keys.insert(key.to_string(), kept);
         let line_no = j + 1 + offset;
         match key {
             "Storage Area Surface Line" | "Storage Area 2D Points" => {
@@ -1127,6 +1137,32 @@ Storage Area Point Generation Data=0,0,,
             assert_eq!(parse(&t).unwrap().breaklines[0].points.len(), 2);
             let c = connection(&t);
             assert_eq!((c.points.len(), c.unreadable), (2, false));
+        }
+    }
+
+    /// Lock lines that say the same are one lock; those that do not are none,
+    /// whatever their order and whatever follows them.
+    #[test]
+    fn contradictory_lock_lines_are_not_a_lock() {
+        for (values, kept, lock) in [
+            (&["-1", "-1"][..], "-1", Some(true)),
+            (&["-1", "1", "true"], "true", Some(true)),
+            (&["0", "false"], "false", Some(false)),
+            (&["0", "-1"], "0 and -1", None),
+            (&["-1", "0"], "-1 and 0", None),
+            (&["0", "-1", "-1"], "0 and -1 and -1", None),
+            (&["maybe", "0"], "maybe and 0", None),
+            (&["0", ""], "0 and ", None),
+        ] {
+            let lines: String = values.iter().map(|v| format!("2D Locked={v}\n")).collect();
+            let g = parse(&format!(
+                "Storage Area=A,,\nStorage Area Is2D=-1\n{lines}2D Composite LC=0\n"
+            ))
+            .unwrap();
+            let keys = &g.areas[0].keys;
+            assert_eq!(keys["2D Locked"], kept, "{values:?}");
+            assert_eq!(parse_locked(&keys["2D Locked"]), lock, "{values:?}");
+            assert_eq!(keys["2D Composite LC"], "0");
         }
     }
 

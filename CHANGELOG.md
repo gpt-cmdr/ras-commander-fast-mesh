@@ -16,8 +16,9 @@
   - `face_centric` runs still lock by default, because HEC-RAS cannot rebuild their mesh.
   - `--out-hdf` alone does not change the text, so it warns when the HDF's lock differs from the
     text's: because of a flag, or because `face_centric` locks by default.
-  - A `2D Locked=` that is neither -1 (or 1) nor 0 is a settings error unless a flag is given. An
-    authored `2D Locked=0` stays in the text.
+  - A `2D Locked=` other than -1, 1, true, 0 or false is a settings error in both modes unless a
+    flag is given, and so are lines of one area that contradict each other (the last one was taken
+    before). An authored `2D Locked=0` stays in the text.
   - The manifest's `lock` is null without a flag. `areas[].locked` is the lock written, and the new
     `areas[].lock_source` says what decided it. `capabilities` lists `lock_default`.
   - Library: `MeshRequest::lock` is an `Option<bool>`; `None` is the new default.
