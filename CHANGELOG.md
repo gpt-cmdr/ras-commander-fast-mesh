@@ -5,7 +5,8 @@
 ### Added
 
 - `ras-commander-fast-mesh.exe` in the Windows wheel is signed by CLB Engineering Corporation.
-  `netpow32.exe` is not: the engine runs only the helper whose SHA-256 is built into it.
+  `netpow32.exe` is not: the engine counts results as verified only with the helper whose SHA-256 is
+  built into it, and a signature would change that hash.
 
 ## 0.3.0
 
