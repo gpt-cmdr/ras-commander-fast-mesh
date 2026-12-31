@@ -90,8 +90,8 @@ fn standalone_project_copy_then_replace() {
     for name in ["Box", "Box2"] {
         let t = text.area(name).unwrap();
         let r = reader::read_area(&h1, name).unwrap();
-        assert!(r.locked);
-        assert_eq!(t.keys.get("2D Locked").map(String::as_str), Some("-1"));
+        assert!(!r.locked, "the text does not lock the area");
+        assert_eq!(t.keys.get("2D Locked"), None);
         assert_eq!(t.seeds.len(), r.cell_count);
         assert_eq!(t.seeds, r.seed_points, "text seeds = HDF Cell Points");
         assert_eq!(
@@ -442,7 +442,7 @@ fn failed_publish_restores_previous_outputs() {
     req.overwrite = true;
     req.seeds = SeedSource::Generated;
     req.areas = vec!["Box".into(), "Box2".into()];
-    req.lock = false; // a different text, so a mixed publish would be visible
+    req.lock = Some(true); // a different text, so a mixed publish would be visible
     {
         // Hold the old geometry text open without delete sharing: it cannot be moved.
         let _hold = std::fs::OpenOptions::new()
@@ -533,6 +533,24 @@ fn generated_validation_failure_still_compares_stored_seeds() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `check_real_project` accepts every authored lock value that the pipeline does.
+#[test]
+fn real_project_check_accepts_every_lock_value() {
+    let dir = tmp("lock-values");
+    let g = project(&dir);
+    for (k, lock) in ["-1", "1", "true", "True", "0", "false"]
+        .into_iter()
+        .enumerate()
+    {
+        let key = format!("2D Composite LC=0\r\n2D Locked={lock}\r\n");
+        std::fs::write(&g, G.replace("2D Composite LC=0\r\n", &key)).unwrap();
+        let out = dir.join(format!("case{k}"));
+        std::fs::create_dir(&out).unwrap();
+        assert_eq!(check_real_project(&g, &out, false), (None, 0), "{lock}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Report validation failures from raw generated seeds and still compare stored seeds.
 fn check_real_project(geom: &Path, dir: &Path, expect_exact: bool) -> (Option<String>, usize) {
     let before = fsx::sha256_file(geom).unwrap();
@@ -543,10 +561,18 @@ fn check_real_project(geom: &Path, dir: &Path, expect_exact: bool) -> (Option<St
         match pipeline::run(&MeshRequest::new(geom, Output::ProjectCopy(out.clone()))) {
             Ok(m) => {
                 let hdf = out.join(&hdf_name);
+                let text = pipeline::text::decode(&std::fs::read(geom).unwrap());
+                let text = gtext::parse(&text).unwrap();
                 for a in m["areas"].as_array().unwrap() {
                     let area = a["name"].as_str().unwrap();
                     let r = reader::read_area(&hdf, area).unwrap();
-                    assert!(r.locked);
+                    let authored = text.area(area).unwrap().keys.get("2D Locked");
+                    // The values that `export::parse_locked` reads as locked.
+                    let locks = |v: &String| {
+                        let v = v.trim().to_ascii_lowercase();
+                        ["-1", "1", "true"].contains(&v.as_str())
+                    };
+                    assert_eq!(r.locked, authored.is_some_and(locks));
                     assert_eq!(serde_json::json!(r.cell_count), a["mesh"]["real_cells"]);
                     assert_eq!(a["validation"]["errors"], 0);
                     eprintln!(
@@ -663,6 +689,119 @@ fn authored_zero_ratio_writes_exact_clamp_floor() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The HDF's `Attributes.Locked` and the text's `2D Locked=` are the authored
+/// lock of each area, or what `--lock`/`--no-lock` asks for.
+#[test]
+fn hdf_and_text_carry_the_authored_lock_or_the_flags() {
+    use ras_commander_fast_mesh::pipeline::Profile;
+    let dir = tmp("lock");
+    let g = project(&dir);
+    let box2 = "Storage Area Mannings=0.07\r\n";
+    for (case, (lock1, lock2)) in [("0", "-1"), ("1", "0")].into_iter().enumerate() {
+        let text = G
+            .replace(
+                "2D Composite LC=0\r\n",
+                &format!("2D Composite LC=0\r\n2D Locked={lock1}\r\n"),
+            )
+            .replace(box2, &format!("{box2}2D Locked={lock2}\r\n"));
+        std::fs::write(&g, text).unwrap();
+        for flag in [None, Some(true), Some(false)] {
+            let geom = dir.join(format!("o{case}{flag:?}.g01"));
+            let hdf = dir.join(format!("o{case}{flag:?}.g01.hdf"));
+            let mut req = MeshRequest::new(
+                &g,
+                Output::Paths {
+                    geom: geom.clone(),
+                    hdf: hdf.clone(),
+                },
+            );
+            req.profile = Some(Profile::Hec702Exact);
+            req.lock = flag;
+            let m = pipeline::run(&req).unwrap();
+            assert_eq!(m["lock"], serde_json::json!(flag));
+            let new = gtext::parse(&std::fs::read_to_string(&geom).unwrap()).unwrap();
+            for (k, (area, authored)) in [("Box", lock1), ("Box2", lock2)].into_iter().enumerate() {
+                let want = flag.unwrap_or(authored != "0");
+                assert_eq!(reader::read_area(&hdf, area).unwrap().locked, want);
+                let key = new.area(area).unwrap().keys.get("2D Locked");
+                let written = if want {
+                    Some("-1")
+                } else {
+                    (authored == "0").then_some("0")
+                };
+                assert_eq!(key.map(String::as_str), written, "{area} {flag:?}");
+                assert_eq!(m["areas"][k]["locked"], want);
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A cold build (no source HDF) says what applies to the run: stored seeds do
+/// not need refinement regions, generated ones do, and the layers that the
+/// project's `.rasmap` lists are named. With a source HDF there is no warning.
+#[test]
+fn cold_build_warnings_are_specific_to_the_run() {
+    let dir = tmp("cold");
+    let g = project(&dir);
+    let text = G.replace(
+        "Storage Area 2D Points= 0 \r\n",
+        "Storage Area 2D Points= 4 \r\n            210.             10.            230.             10.\r\n            210.             30.            230.             30.\r\n",
+    );
+    std::fs::write(&g, text).unwrap();
+    let run = |name: &str, seeds: SeedSource| -> Vec<String> {
+        let hdf = dir.join(format!("{name}.hdf"));
+        let mut req = MeshRequest::new(&g, Output::HdfOnly { hdf });
+        req.seeds = seeds;
+        let m = pipeline::run(&req).unwrap();
+        serde_json::from_value(m["warnings"].clone()).unwrap()
+    };
+    let one = |warnings: &[String], what: &str| -> String {
+        let found: Vec<_> = warnings.iter().filter(|w| w.contains(what)).collect();
+        assert_eq!(found.len(), 1, "{what}: {warnings:?}");
+        found[0].clone()
+    };
+    let stored = run("stored", SeedSource::Stored);
+    let w = one(&stored, "area \"Box\": no source geometry HDF");
+    assert!(w.contains("does not depend on refinement regions"), "{w}");
+    assert!(!w.contains("can differ"), "{w}");
+    let w = one(&stored, "standalone geometry HDF: no land cover");
+    assert!(
+        w.contains("--land-cover <layer>") && !w.contains(".rasmap"),
+        "{w}"
+    );
+    let generated = run("generated", SeedSource::Generated);
+    let w = one(&generated, "area \"Box\": no source geometry HDF");
+    assert!(
+        w.contains("can differ") && w.contains("--seeds stored"),
+        "{w}"
+    );
+
+    let rasmap = g.with_extension("rasmap");
+    std::fs::write(
+        &rasmap,
+        r#"<RASMapper><MapLayers><Layer Name="NLCD" Type="LandCoverLayer" Filename=".\lc.hdf" />
+        <Layer Name="Infiltration" Type="LandCoverLayer" /></MapLayers></RASMapper>"#,
+    )
+    .unwrap();
+    let w = one(&run("layers", SeedSource::Stored), "no land cover");
+    assert!(w.contains("Syn.rasmap lists NLCD, Infiltration"), "{w}");
+    // UTF-8 as XML has it, and Latin-1 bytes, which are not UTF-8.
+    let accented = r#"<RASMapper><Layer Name="Végétation" Type="LandCoverLayer" /></RASMapper>"#;
+    for (name, bytes) in [
+        ("utf8", accented.as_bytes().to_vec()),
+        ("latin1", pipeline::text::encode(accented)),
+    ] {
+        std::fs::write(&rasmap, bytes).unwrap();
+        let w = one(&run(name, SeedSource::Stored), "no land cover");
+        assert!(w.contains("Syn.rasmap lists Végétation."), "{name}: {w}");
+    }
+    std::fs::write(&rasmap, "<RASMapper></RASMapper>").unwrap();
+    let w = one(&run("none", SeedSource::Stored), "no land cover");
+    assert!(w.contains("Syn.rasmap lists no such layer"), "{w}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn hec702_standalone_hdf_only_and_data_date_alignment() {
     use ras_commander_fast_mesh::export::{TARGET_FILE_VERSION, TARGET_FILE_VERSION_702};
@@ -696,7 +835,6 @@ fn hec702_standalone_hdf_only_and_data_date_alignment() {
     );
     req.profile = Some(Profile::Hec702Exact);
     req.seeds = SeedSource::Stored;
-    req.lock = false;
     req.manifest = Some(out_manifest.clone());
     let m = pipeline::run(&req).unwrap();
     assert_eq!(m["profile"], "hec702-exact");

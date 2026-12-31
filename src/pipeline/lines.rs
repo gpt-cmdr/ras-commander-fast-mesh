@@ -32,6 +32,7 @@
 //! Refinement-region settings come from [`crate::settings::region_from_input`],
 //! the mapping `LegacyMeshSettings::from_fixture` uses.
 
+use super::SeedSource;
 use crate::export::SkippedFeature;
 use crate::fixture::{
     AreaAttributes, Breakline, BreaklineAttributes, MesherInputs, RefinementRegionInput,
@@ -888,16 +889,47 @@ pub fn area_lines_for(
     src: &SourceFeatures,
     host: legacy::TargetHost,
 ) -> AreaLines {
-    chosen_lines(g, perimeter, src, host).0
+    chosen_lines(g, perimeter, src, host, None).0
+}
+
+/// What a run without source features (`why`) misses, for the seeds that a
+/// `legacy_701` run meshes (`None`: another use of the lines). Refinement regions
+/// shape generated seeds only: neither HEC-RAS's compile of saved points nor
+/// [`legacy::compare::enforced_lines`] has their boundaries as mesh lines.
+fn unavailable_warning(why: &str, seeds: Option<SeedSource>) -> String {
+    let effect = match seeds {
+        Some(SeedSource::Stored) => {
+            "With stored seeds the mesh does not depend on refinement regions, as HEC-RAS compiles \
+             saved points without them. A lateral structure of the text that ends in or touches \
+             the area has its own warning"
+        }
+        Some(SeedSource::Generated) => {
+            "Refinement regions shape generated seeds, so if the geometry has any, the mesh can \
+             differ from RAS Mapper's: pass a readable source .g##.hdf (--source-hdf), or mesh the \
+             saved points of the text, which do not depend on them (--seeds stored). A lateral \
+             structure of the text that ends in or touches the area has its own warning"
+        }
+        None => {
+            "If the geometry has any, the mesh can differ: pass a readable source .g##.hdf \
+             (--source-hdf)"
+        }
+    };
+    format!(
+        "{why}: text breaklines and SA/2D connection centerlines are enforced from the text; \
+         refinement regions and lateral-structure centerlines are stored only in the geometry HDF \
+         and are not used. {effect}"
+    )
 }
 
 /// [`area_lines_for`], and a record of every difference between the SA/2D
-/// connections of the text and the HDF ([`structure_rows`]).
+/// connections of the text and the HDF ([`structure_rows`]). `seeds` only words
+/// the warning about missing source features ([`unavailable_warning`]).
 pub(super) fn chosen_lines(
     g: &GeometryText,
     perimeter: &[Point],
     src: &SourceFeatures,
     host: legacy::TargetHost,
+    seeds: Option<SeedSource>,
 ) -> (AreaLines, Vec<Value>) {
     let mut warnings = Vec::new();
     let ring = open_ring(perimeter);
@@ -1024,11 +1056,7 @@ pub(super) fn chosen_lines(
         })
         .collect();
     if let Some(why) = &src.unavailable {
-        warnings.push(format!(
-            "{why}: text breaklines and SA/2D connection centerlines are enforced from the text; \
-             refinement-region boundaries and lateral-structure centerlines are stored only in \
-             the geometry HDF and are not enforced, so the mesh can differ from HEC-RAS's"
-        ));
+        warnings.push(unavailable_warning(why, seeds));
     }
     let inputs = MesherInputs {
         attributes: AreaAttributes::default(),
@@ -1630,7 +1658,7 @@ mod tests {
         let other: [Point; 2] = [[1.0, 7.0], [9.0, 7.0]];
         let chosen = |g: &GeometryText, rows: Vec<Feature>| {
             let src = with_structures(Some(rows));
-            chosen_lines(g, &SQ, &src, legacy::TargetHost::RasExe)
+            chosen_lines(g, &SQ, &src, legacy::TargetHost::RasExe, None)
         };
         let row = |index: usize, name: &str, line: &[Point]| Feature {
             index,

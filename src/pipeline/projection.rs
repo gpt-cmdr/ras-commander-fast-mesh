@@ -132,9 +132,48 @@ pub fn wkt_name(wkt: &str) -> Option<String> {
 pub fn rasmap_projection_filename(xml: &str) -> Option<String> {
     let at = xml.find("<RASProjectionFilename")?;
     let tag = &xml[at..];
-    let tag = &tag[..tag.find('>')?];
-    let key = tag.find("Filename=")?;
-    let v = tag[key + "Filename=".len()..].trim_start();
+    attribute(&tag[..tag.find('>')?], "Filename")
+}
+
+/// The names of the classification layers of a `.rasmap`, in file order: land
+/// cover, soils, infiltration and the like all have `Type="LandCoverLayer"`.
+/// The file does not say which geometry uses which of them.
+#[cfg(any(feature = "hdf5", test))]
+pub(crate) fn rasmap_classification_layers(xml: &str) -> Vec<String> {
+    let tags = xml.split("<Layer").skip(1);
+    tags.filter(|t| t.starts_with(|c: char| c.is_ascii_whitespace()))
+        .filter_map(start_tag)
+        .filter(|tag| attribute(tag, "Type").as_deref() == Some("LandCoverLayer"))
+        .filter_map(|tag| attribute(tag, "Name"))
+        .collect()
+}
+
+/// `xml` up to the `>` that ends its start tag; quoted values can contain one.
+#[cfg(any(feature = "hdf5", test))]
+fn start_tag(xml: &str) -> Option<&str> {
+    let mut quote = None;
+    let end = xml.find(|c: char| {
+        match quote {
+            Some(q) if q == c => quote = None,
+            None if c == '"' || c == '\'' => quote = Some(c),
+            _ => {}
+        }
+        quote.is_none() && c == '>'
+    })?;
+    Some(&xml[..end])
+}
+
+/// The value of `name="…"` in an XML start tag; `None` if absent or blank.
+fn attribute(tag: &str, name: &str) -> Option<String> {
+    let key = format!("{name}=");
+    let at = tag.match_indices(&key).map(|(at, _)| at).find(|&at| {
+        // Not the end of a longer name, as in `ShortName=`.
+        tag[..at]
+            .chars()
+            .next_back()
+            .is_none_or(char::is_whitespace)
+    })?;
+    let v = tag[at + key.len()..].trim_start();
     let q = v.chars().next().filter(|c| *c == '"' || *c == '\'')?;
     let v = &v[1..];
     let s = &v[..v.find(q)?];
@@ -147,22 +186,19 @@ pub fn rasmap_projection_filename(xml: &str) -> Option<String> {
     (!s.trim().is_empty()).then(|| s.trim().to_string())
 }
 
-/// The projection named by the geometry's project `.rasmap`, if any.
-pub fn from_rasmap(geometry: &Path) -> Result<Resolved, PipelineError> {
-    let dir = match geometry.parent() {
+/// The folder of the geometry.
+fn folder(geometry: &Path) -> PathBuf {
+    match geometry.parent() {
         Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
         _ => PathBuf::from("."),
-    };
-    let Some(stem) = geometry
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-    else {
-        return Ok(Resolved::default());
-    };
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return Ok(Resolved::default());
-    };
-    let mut maps: Vec<PathBuf> = entries
+    }
+}
+
+/// The geometry's project `.rasmap` (`<stem>.rasmap` next to it), if any.
+pub(crate) fn project_rasmap(geometry: &Path) -> Option<PathBuf> {
+    let stem = geometry.file_stem()?.to_string_lossy().into_owned();
+    let mut maps: Vec<PathBuf> = std::fs::read_dir(folder(geometry))
+        .ok()?
         .flatten()
         .map(|e| e.path())
         .filter(|p| {
@@ -173,7 +209,12 @@ pub fn from_rasmap(geometry: &Path) -> Result<Resolved, PipelineError> {
         })
         .collect();
     maps.sort();
-    let Some(rasmap) = maps.into_iter().next() else {
+    maps.into_iter().next()
+}
+
+/// The projection named by the geometry's project `.rasmap`, if any.
+pub fn from_rasmap(geometry: &Path) -> Result<Resolved, PipelineError> {
+    let Some(rasmap) = project_rasmap(geometry) else {
         return Ok(Resolved::default());
     };
     let bytes = std::fs::read(&rasmap).map_err(|e| fsx::io_err(&rasmap, e))?;
@@ -185,7 +226,7 @@ pub fn from_rasmap(geometry: &Path) -> Result<Resolved, PipelineError> {
     let prj = if Path::new(&name).is_absolute() || name.starts_with("\\\\") {
         PathBuf::from(&name)
     } else {
-        dir.join(rel.strip_prefix(".").unwrap_or(&rel))
+        folder(geometry).join(rel.strip_prefix(".").unwrap_or(&rel))
     };
     let unusable = |why: String| Resolved {
         projection: None,
@@ -291,6 +332,28 @@ mod tests {
                 .as_deref(),
             Some("a & b.prj")
         );
+    }
+
+    #[test]
+    fn classification_layers_are_listed_by_name() {
+        let x = r#"<RASMapper><Geometries>
+            <Layer Name="Geo" Type="RASGeometry" Filename=".\P.g01.hdf">
+              <Layer Type="RasLandCoverRegions" Checked="True" /></Layer></Geometries>
+            <MapLayers>
+              <Layer Name="Land &amp; Cover" Type="LandCoverLayer" Filename=".\lc.hdf">
+                <Layer Name="Classification Polygons" Type="LandCoverClassificationLayer" /></Layer>
+              <Layer Type='LandCoverLayer' ShortName="no" Name='Soils'></Layer>
+              <Layer Name="" Type="LandCoverLayer" />
+            </MapLayers></RASMapper>"#;
+        assert_eq!(rasmap_classification_layers(x), ["Land & Cover", "Soils"]);
+        assert!(rasmap_classification_layers("<RASMapper/><Layer ").is_empty());
+        // Any XML whitespace after the element name, and `>` in a quoted value.
+        let x = "<Layer\nName=\"NLCD\"\r\n\tType=\"LandCoverLayer\" />\
+            <Layer\tName='Depth > 5\"' Type='LandCoverLayer'></Layer>\
+            <Layers Name=\"no\" Type=\"LandCoverLayer\" />\
+            <Layer Type=\"LandCoverLayer\" Filename=\"a>b\" Name=\"Soils\"/>";
+        let names = ["NLCD", "Depth > 5\"", "Soils"];
+        assert_eq!(rasmap_classification_layers(x), names);
     }
 
     #[test]

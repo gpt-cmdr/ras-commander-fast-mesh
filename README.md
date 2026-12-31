@@ -42,12 +42,24 @@ The equivalence profiles share one topology model and one HEC-RAS 7.x export bac
   standalone `--out-hdf` mesh handed to a 7.0.2 preprocessing chain.
 - `ras2025-exact`: reproduces the conceptual/face-centric RAS2025 (build 0.1.0.5048) mesher, targeting **7.x output only** (RAS2025 is an algorithm reference, not an output target).
 
-Neither profile requires HEC-RAS, Python, GDAL, or RAS Commander to generate meshes. The
-`mesh` command writes a meshed project copy locked in both the geometry HDF and geometry text
-so HEC-RAS 7.0.1 keeps the mesh during preprocessing; when using the low-level `export`
-subcommand directly (feature `hdf5`), preserve the exported mesh by locking both places with
-`export --locked` (HDF `Attributes.Locked`) and `set-locked` (text `2D Locked=-1`; see
-[hdf-writer](docs/hdf-writer.md)).
+Neither profile requires HEC-RAS, Python, GDAL, or RAS Commander to generate meshes.
+
+The `mesh` command writes a meshed project copy whose geometry HDF and geometry text agree on
+the lock. With `hec701-exact` and `hec702-exact`, each area follows the `2D Locked=` of its
+geometry text, and is not locked when the text has no such line. HEC-RAS keeps the mesh of a
+locked area and rebuilds an unlocked one from its seeds during preprocessing. Pass `--lock` to
+lock every meshed area in both places, whatever the text says:
+
+```bash
+ras-commander-fast-mesh mesh model.g01 --profile hec701-exact --seeds stored --out-dir out_dir --lock
+```
+
+`ras2025-exact` locks by default, because HEC-RAS cannot rebuild its mesh from seeds; `--no-lock`
+unlocks with any profile. See [geometry lock](docs/profiles.md#geometry-lock).
+
+When using the low-level `export` subcommand directly (feature `hdf5`), preserve the exported
+mesh by locking both places with `export --locked` (HDF `Attributes.Locked`) and `set-locked`
+(text `2D Locked=-1`; see [hdf-writer](docs/hdf-writer.md)).
 
 `rascmdr-7x` (new in 0.2.0; reads [mesh tags](docs/mesh-tags.md)) is not a HEC-equivalence
 profile. It makes a RAS2025-type mesh for HEC-RAS 7.x, not an official equivalent, and its

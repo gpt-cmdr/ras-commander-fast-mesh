@@ -306,7 +306,7 @@ Area: legacy_701 (HEC-RAS 7.0.1 mesher) · Severity: **limit** · Issue: [#35](h
 
 Area: legacy_701 (HEC-RAS 7.0.1 mesher) · Severity: **parity** · Issue: [#36](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/36)
 
-- **Description.** Without a readable source HDF (including the default build without `hdf5`), `mesh` enforces the text breaklines and the SA/2D connection centrelines from the text (`Connection Line=`). Lateral-structure centrelines are not enforced. HEC-RAS 7.x stores them only in the geometry HDF, and often derives them from the river stationing. A text-only `hec701-exact` run with a lateral structure ending in or touching the area reports `official_equivalent: false` with `text-only-structures-unrepresented` ([profiles.md](profiles.md)). Refinement regions are also HDF-only. They shape only generated seeds.
+- **Description.** Without a readable source HDF (including the default build without `hdf5`), `mesh` enforces the text breaklines and the SA/2D connection centrelines from the text (`Connection Line=`). Lateral-structure centrelines are not enforced. HEC-RAS 7.x stores them only in the geometry HDF, and often derives them from the river stationing. A text-only `hec701-exact` run with a lateral structure ending in or touching the area reports `official_equivalent: false` with `text-only-structures-unrepresented` ([profiles.md](profiles.md)). Refinement regions are also HDF-only. They shape only generated seeds, and the warning of a text-only run says so for its seed source ([cold builds](profiles.md#cold-builds-without-a-source-geometry-hdf)).
 - **Evidence.** SA/2D connections read from the text give 15 / 15 tables, against 13 / 15 and 1 / 15 before, on BLE TXB3 (one connection) and TXB2 (four connections). The reference is HEC-RAS 7.0.1's terrain-less compile.
 - **Ruled out.** –
 - **Suspected cause.** No lateral-weir centreline derivation from river stationing.
@@ -667,11 +667,11 @@ Area: face_centric (RAS2025 mesher) · Severity: **parity** · Issue: [#128](htt
 
 Area: HDF export, `mesh` pipeline and acceptance tooling · Severity: **limit** · Issue: [#58](https://github.com/gpt-cmdr/ras-commander-fast-mesh/issues/58)
 
-- **Description.** A standalone geometry HDF has no `Geometry` attributes for land cover, soils or sediment bed material and no `Sediment Bed Material` group. HEC-RAS 7.0.1 re-associates only the terrain when it preprocesses. Every standalone write warns; replace mode is the default when a source HDF exists.
+- **Description.** A standalone geometry HDF has no `Geometry` attributes for land cover, soils or sediment bed material and no `Sediment Bed Material` group. HEC-RAS 7.0.1 re-associates only the terrain when it preprocesses. Every standalone write warns and names the classification layers of the project's `.rasmap`; replace mode is the default when a source HDF exists.
 - **Evidence.** `w_standalone` (Weise) failed with "Invalid Sediment Bed Material Input"; Muncie, which has none of those associations, computed identically. Re-association through RAS Commander `RasMap` was not tried.
 - **Ruled out.** –
 - **Suspected cause.** The standalone writer writes only mesh-related groups.
-- **Next step.** Re-associate the layers after a standalone write through RAS Commander `RasMap` and rerun Weise; or copy the association attributes from the project `.rasmap`.
+- **Next step.** Re-associate the layers after a standalone write through RAS Commander `RasMap` and rerun Weise. For a 7.0.2 chain, `ras-preprocess build-hdf --land-cover <layer> --infiltration <layer>` associates them when it compiles the mesh. `mesh` cannot copy them from the `.rasmap`: that file does not say which geometry uses which layer, and `build-hdf` refuses a mesh file with other `Geometry` attributes.
 - **Detail.** [e2e-acceptance: Findings](e2e-acceptance.md#findings); [e2e-acceptance: Not done / open](e2e-acceptance.md#not-done--open).
 
 ### EXP-02

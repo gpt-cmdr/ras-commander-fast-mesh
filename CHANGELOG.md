@@ -2,8 +2,36 @@
 
 ## Unreleased
 
+### Changed default
+
+- **`mesh` keeps the authored lock.** `legacy_701` runs (`hec701-exact`, `hec702-exact`) always wrote
+  locked areas (`Attributes.Locked = 1`, text `2D Locked=-1`) unless `--no-lock` was given. HEC-RAS
+  and `ras-preprocess build-hdf` take the lock from the geometry text, so a mesh of an unlocked area
+  was refused ("mesh envelope 2D Flow Areas/Attributes differs from authored geometry attributes").
+  Each area now keeps the `2D Locked=` of its text, in the text and the HDF; no key means not locked.
+  - `--lock` is new and gives the old result; `--no-lock` is unchanged. They exclude each other.
+  - HEC-RAS rebuilds the mesh of an unlocked area from its seeds. Pass `--lock` to make it keep the
+    written mesh. A run whose mesh would come back different (`--no-enforce-breaklines`,
+    `--numbering rasmapper`) warns.
+  - `face_centric` runs still lock by default, because HEC-RAS cannot rebuild their mesh.
+  - `--out-hdf` alone does not change the text, so it warns when the HDF's lock differs from the
+    text's: because of a flag, or because `face_centric` locks by default.
+  - A `2D Locked=` other than -1, 1, true, 0 or false is a settings error in both modes unless a
+    flag is given, and so are lines of one area that contradict each other (the last one was taken
+    before). An authored `2D Locked=0` stays in the text.
+  - The manifest's `lock` is null without a flag. `areas[].locked` is the lock written, and the new
+    `areas[].lock_source` says what decided it. `capabilities` lists `lock_default`.
+  - Library: `MeshRequest::lock` is an `Option<bool>`; `None` is the new default.
+
 ### Fixes
 
+- **Cold-build warnings say what applies.** Without a source HDF, every run warned that
+  refinement-region boundaries are not enforced and that the mesh can differ from HEC-RAS's. HEC-RAS
+  does not enforce them either when it compiles saved points; they shape generated seeds only. With
+  `--seeds stored` the warning now says that the mesh does not depend on them, and with generated
+  seeds how to supply them. The standalone-file warning now also covers infiltration, names the
+  classification layers that the project's `.rasmap` lists, and says how to associate them. See
+  [cold builds](docs/profiles.md#cold-builds-without-a-source-geometry-hdf).
 - **Lines of a derived conceptual mesh.** When `mesh` derives a conceptual mesh from 7.x geometry
   (`ras2025-exact` without `--conceptual`, `rascmdr-7x`), it could lose part of a breakline or SA/2D
   connection without a message:

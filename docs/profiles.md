@@ -243,7 +243,50 @@ and geometry-pipeline commands apply the same qualification.
 Area selection, destination and manifest paths, HDF packaging, overwrite,
 `--create-area` with conceptual input, and the geometry lock control the
 workflow around mesh generation. The profile claim covers the generated mesh.
-With `--no-lock`, HEC-RAS may regenerate the mesh on a later run.
+
+## Geometry lock
+
+HEC-RAS keeps the mesh of a locked area and rebuilds an unlocked one from its
+seed points. The lock is in two places, which have to agree: `2D Locked=` in the
+geometry text (`-1`, or `0` or no key) and `Attributes.Locked` in the geometry
+HDF (1 or 0). `mesh` writes both alike:
+
+| Run | No flag | `--lock` | `--no-lock` |
+| --- | --- | --- | --- |
+| `legacy_701` (`hec701-exact`, `hec702-exact`) | the authored `2D Locked=` of each area | locked | not locked |
+| `face_centric` (`ras2025-exact`, `rascmdr-7x`) | locked: HEC-RAS cannot rebuild this mesh from seeds | locked | not locked |
+
+`-1`, `1` and `true` lock an area; `0` and `false` do not. Any other value, or lines
+of one area that contradict each other, is a settings error in both modes unless
+`--lock` or `--no-lock` decides.
+
+`--out-hdf` without `--out-geom` writes no text. It warns when the HDF's lock
+differs from the text's, because of a flag or the `face_centric` default, and
+`ras-preprocess build-hdf` refuses such a pair. A `legacy_701` run that HEC-RAS would not rebuild alike
+(`--no-enforce-breaklines`, `--numbering rasmapper`) warns when the text leaves
+the area unlocked. The manifest records `areas[].locked` and
+`areas[].lock_source`.
+
+## Cold builds without a source geometry HDF
+
+With only the geometry text (no `<geometry>.hdf` and no `--source-hdf`), `mesh`
+writes a standalone HDF. Two things are not in the text:
+
+- **Refinement regions.** HEC-RAS 7.x stores them only in the geometry HDF. They
+  shape generated seeds. HEC-RAS compiles saved points without them, so a
+  `--seeds stored` mesh is the same with and without them. For generated seeds,
+  pass the HDF that has them (`--source-hdf`). The standalone file never contains
+  them; replace mode keeps them.
+- **Land cover, soils, infiltration and sediment bed material.** A compiled
+  geometry HDF names these layers in attributes. The text does not, and the
+  project's `.rasmap` lists the layers but not which geometry uses which. `mesh`
+  does not guess: it writes no association, and its warning names the layers of
+  `<stem>.rasmap`. `ras-preprocess build-hdf` also accepts no other `Geometry`
+  attributes in a mesh file. Name the layers there (`--land-cover <layer>`,
+  `--infiltration <layer>`) or associate them in RAS Mapper before computing.
+
+The text's breaklines and SA/2D connections are enforced. A lateral structure
+that ends in or touches the area is not, and has its own warning (see above).
 
 `face-centric input.json [--profile ras2025-exact] [--dump topology.json]`
 defaults to `ras2025-exact`. It prints the profile label, quality metrics and

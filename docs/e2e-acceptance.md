@@ -13,7 +13,7 @@ ras-commander-fast-mesh mesh <project.g##> --out-geom <x.g##> [--out-hdf <x.g##.
 ras-commander-fast-mesh mesh <project.g##> --dry-run                           # mesh + validate only
     [--area <name>]... [--mode legacy_701|face_centric] [--conceptual [<area>=]<input.json>]...
     [--seeds generated|stored] [--seed-rules ras701|v6fit] [--no-enforce-breaklines]
-    [--source-hdf <g##.hdf>] [--hdf auto|replace|standalone] [--si|--us] [--no-lock] [--force]
+    [--source-hdf <g##.hdf>] [--hdf auto|replace|standalone] [--si|--us] [--lock|--no-lock] [--force]
     [--overwrite] [--repair ...]
 ```
 
@@ -40,8 +40,9 @@ geometry-text edits, `write.rs` staged writing, `fsx.rs` file handling, `cli.rs`
    - `face_centric` reads the area's conceptual-mesh JSON as well as the text.
    - Neither mode needs HDF5 to mesh and validate, so `--dry-run` works in the default build.
      Without a readable source HDF, which includes the default build, the breaklines and SA/2D
-     connections of the text are enforced, but no refinement regions or lateral structures. The
-     manifest and stderr then carry a warning, because the mesh can differ from HEC-RAS's.
+     connections of the text are enforced, but no lateral structures, and generated seeds do not
+     follow refinement regions. The manifest and stderr then carry a warning that says what
+     applies to the run ([cold builds](profiles.md#cold-builds-without-a-source-geometry-hdf)).
    - The source `.g##.hdf` is also the base of replace mode and of the consistency checks
      recorded in the manifest.
 2. **Mesh** each selected 2D area. By default this is every area with `Storage Area Is2D=-1`.
@@ -107,7 +108,8 @@ geometry-text edits, `write.rs` staged writing, `fsx.rs` file handling, `cli.rs`
      - A standalone write needs a declaration.
    - **Geometry text.** Only these change:
      - the area's `Storage Area 2D Points=` block, which becomes the cell centers;
-     - `2D Locked=-1` (removed with `--no-lock`);
+     - `2D Locked=`: the authored value for `legacy_701`, `-1` for `face_centric`, or what
+       `--lock` or `--no-lock` asks for ([geometry lock](profiles.md#geometry-lock));
      - for `face_centric` only, `Storage Area Surface Line=`, which becomes the mesh boundary,
        stored clockwise as HEC-RAS stores it.
      Bytes are copied 1:1 (Latin-1) and line endings are kept. The result is re-parsed: every
@@ -303,7 +305,8 @@ Upstream2D and g06 194 they reproduce the stored seeds exactly.
    That is every case except `w_standalone`, whose preprocessing failed on the sediment layer
    (finding 4). It covers both a copy of the source HDF and a standalone file. Every case that
    completed its plan computed with the written mesh. Locked means the text `2D Locked=-1`
-   plus HDF `Attributes.Locked`, both written by `mesh`.
+   plus HDF `Attributes.Locked`, both written by `mesh`. In these runs that was the default of
+   both modes; `legacy_701` now needs `--lock` for it when the text does not lock the area.
    - This holds when the text seeds, the cell count and the perimeter all differ from the
      source: Muncie 5404 vs 5391 cells, and face_centric triangles with a rewritten surface
      line.
