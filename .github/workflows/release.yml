@@ -51,7 +51,11 @@ jobs:
 
   wheels:
     needs: version
+    permissions:
+      contents: read
+      id-token: write # wheels.yml signs the Windows engine
     uses: ./.github/workflows/wheels.yml
+    secrets: inherit # a called workflow gets no secrets of its `signing` environment without this
 
   # Two clean Windows release builds of the tag must give the same exe SHA-256; the
   # receipt (toolchain, command, hashes) goes into the release notes.
