@@ -760,12 +760,32 @@ pub fn dss_now() -> String {
     dss_datetime(s)
 }
 
+/// The value of a `2D Locked=` key: `-1` (what HEC-RAS writes), `1` or `true` is
+/// locked, `0` or `false` is not. `None` for anything else, a blank included.
+/// The same values as `ras-preprocess` reads.
+pub(crate) fn parse_locked(value: &str) -> Option<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "-1" | "1" | "true" => Some(true),
+        "0" | "false" => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether setting an area's lock to `locked` replaces this line of its block:
+/// every `2D Locked=` line, except one that already says unlocked when that is
+/// what is asked for.
+pub(crate) fn replaces_lock_line(line: &str, locked: bool) -> bool {
+    line.strip_prefix("2D Locked=")
+        .is_some_and(|v| locked || parse_locked(v) != Some(false))
+}
+
 /// Set the `2D Locked=` key of a 2D flow area in HEC-RAS geometry text.
 ///
 /// HEC-RAS 7.0.1 `Ras.exe` reads `2D Locked=` from the storage-area block, right
 /// after `2D Composite LC=`. `-1` means locked; booleans in this block use -1/0.
-/// When unlocking, the key is removed. Returns the new text, or an error if the
-/// area is missing or not 2D. Line endings of the input are preserved.
+/// When unlocking, the key is removed; a `2D Locked=0` is left as it is. Returns
+/// the new text, or an error if the area is missing or not 2D. Line endings of
+/// the input are preserved.
 pub fn set_locked_in_geometry_text(
     text: &str,
     area: &str,
@@ -809,7 +829,7 @@ pub fn set_locked_in_geometry_text(
     let mut out: Vec<String> = lines[..start].iter().map(|s| s.to_string()).collect();
     let mut body: Vec<String> = block
         .iter()
-        .filter(|l| !key(l).starts_with("2D Locked="))
+        .filter(|l| !replaces_lock_line(&key(l), locked))
         .map(|s| s.to_string())
         .collect();
     if locked {
@@ -929,6 +949,38 @@ mod tests {
                 .unwrap()
                 .contains("2D Locked=-1\r\n")
         );
+    }
+
+    #[test]
+    fn an_authored_unlocked_key_is_kept_and_a_locking_one_is_removed() {
+        for (value, locked) in [
+            ("-1", Some(true)),
+            (" 1 ", Some(true)),
+            ("True", Some(true)),
+            ("0", Some(false)),
+            (" false", Some(false)),
+            ("", None),
+            ("2", None),
+            ("yes", None),
+        ] {
+            assert_eq!(parse_locked(value), locked, "{value:?}");
+            let with = |v: &str| {
+                GEOM.replace(
+                    "2D Composite LC=0\n",
+                    &format!("2D Composite LC=0\n2D Locked={v}\n"),
+                )
+            };
+            let text = with(value);
+            let unlocked = set_locked_in_geometry_text(&text, "Upstream2D", false).unwrap();
+            let kept = locked == Some(false);
+            assert_eq!(
+                unlocked,
+                if kept { text.as_str() } else { GEOM },
+                "{value:?}"
+            );
+            let set = set_locked_in_geometry_text(&text, "Upstream2D", true).unwrap();
+            assert_eq!(set, with("-1"), "{value:?}");
+        }
     }
 
     #[test]

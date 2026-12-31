@@ -16,13 +16,33 @@ use std::path::{Path, PathBuf};
 /// A standalone output for which no source declared a projection.
 pub const NO_PROJECTION_WARNING: &str = "standalone geometry HDF: no projection found (no source HDF Projection attribute and no project .rasmap RASProjectionFilename); the file has no Projection attribute";
 
-/// Observed with HEC-RAS 7.0.1 on Weise_2D (docs/e2e-acceptance.md): a standalone
-/// file carries no geometry layer associations, and preprocessing re-associated
-/// only the terrain.
-pub const STANDALONE_WARNING: &str = "standalone geometry HDF: no land cover, soils or sediment bed \
-material associations are carried (HEC-RAS 7.0.1 re-associated only the terrain when \
-preprocessing); re-associate those layers before computing, or mesh with a source .g##.hdf \
-(replace mode)";
+/// What a standalone file leaves out. Observed with HEC-RAS 7.0.1 on Weise_2D
+/// (docs/e2e-acceptance.md): it carries no geometry layer associations, and
+/// preprocessing re-associated only the terrain. Nothing here can fill them in:
+/// the text does not name the layers, the `.rasmap` does not say which geometry
+/// uses which, and `ras-preprocess build-hdf` refuses a mesh file with any other
+/// `Geometry` attribute. So the warning names the project's layers.
+fn standalone_warning(geometry: &Path) -> String {
+    let listed = super::projection::project_rasmap(geometry)
+        .and_then(|p| Some((std::fs::read(&p).ok()?, file_name(&p).ok()?)))
+        .map(|(xml, name)| {
+            let layers = super::projection::rasmap_classification_layers(&text::decode(&xml));
+            if layers.is_empty() {
+                format!("; {name} lists no such layer")
+            } else {
+                format!("; {name} lists {}", layers.join(", "))
+            }
+        })
+        .unwrap_or_default();
+    format!(
+        "standalone geometry HDF: no land cover, soils, infiltration or sediment bed material \
+         associations are written, because the geometry text does not name these layers{listed}. \
+         HEC-RAS 7.0.1 re-associated only the terrain when preprocessing. If the geometry uses \
+         such layers, associate them before computing: name them when compiling this mesh \
+         (ras-preprocess build-hdf --land-cover <layer> --infiltration <layer>) or in RAS Mapper; \
+         or mesh with a source .g##.hdf (replace mode)"
+    )
+}
 
 /// Geometry text produced by the text half of the staging join.
 struct GeometryTextOutput {
@@ -731,7 +751,7 @@ pub fn run(req: &MeshRequest) -> Result<Value, PipelineError> {
         let mut warnings: Vec<String> = area_warnings(&areas);
         warnings.extend(src.skip_warnings());
         if !replace {
-            warnings.push(STANDALONE_WARNING.to_string());
+            warnings.push(standalone_warning(&req.geometry));
             if let Some(w) = projection
                 .output
                 .warning

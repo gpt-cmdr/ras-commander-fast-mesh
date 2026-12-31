@@ -163,7 +163,7 @@ Public distribution still requires maintainer decisions on:
 |---|---|
 | Executable | `ras-commander-fast-mesh` (`.exe` on Windows) |
 | Resolution order | `RAS_COMMANDER_FAST_MESH_EXE` → the installed wheel's script dir (`sysconfig.get_path("scripts")`) → `PATH` |
-| Run | `mesh <src.g##> --out-dir <new dir> [--area …] [--profile …] [--mode legacy_701\|face_centric] [--seeds …] [--conceptual [<area>=]<input.json\|project.ras\|geometry.h5>] [--region-type triangle_paver] [--create-area] [--repair] [--force] [--no-lock] [--hdf …]` |
+| Run | `mesh <src.g##> --out-dir <new dir> [--area …] [--profile …] [--mode legacy_701\|face_centric] [--seeds …] [--conceptual [<area>=]<input.json\|project.ras\|geometry.h5>] [--region-type triangle_paver] [--create-area] [--repair] [--force] [--lock\|--no-lock] [--hdf …]` |
 | face_centric sources | Per area: a conceptual-mesh JSON (`--conceptual`), the 7.x geometry itself when no `--conceptual` names the area (fast-mesh's own mapping, `fast-mesh-derive-701/v1`), or a native RAS2025 project or geometry (`*.ras`/`*.h5`, `hdf5` feature, `fast-mesh-ras2025-project/v1`). The conceptual mesh used is written next to the manifest as `<g##>.<area>.conceptual.json` (see [face-centric](face-centric.md#meshing-hec-ras-701-projects-directly)) |
 | Dry run | `mesh <src.g##> --dry-run …`: prints the manifest JSON on stdout and writes nothing |
 | Exit codes | 0: validation clean (written, or dry run) · 1: validation errors (written only with `--force`; a dry run writes nothing) · 2: typed error, nothing written (message on stderr as `error: …`, or JSON with `--json-errors`; a validation failure without `--force` is one of these) |
@@ -184,6 +184,8 @@ See [profiles](profiles.md) for equivalence reasons and repair provenance.
 - `commands.mesh`:
   - `modes`: `legacy_701` (default) and `face_centric`, each with `status: prototype`;
   - `seed_sources`, `seed_rules`, `numberings` (`rasexe`, `rasmapper`), `units` and `lock`;
+  - `lock_default`: the lock without `--lock` or `--no-lock`, per mode (`geometry_text` for
+    `legacy_701`, `locked` for `face_centric`; see [profiles](profiles.md#geometry-lock));
   - `repair`: the repair report `schema` (`fast-mesh-repair/v1`), the `modes` it applies to
     (`legacy_701`) and its `defaults` (see [mesh-repair](mesh-repair.md));
   - `outputs`: `project_copy`, `paths` and `dry_run`, or only `dry_run` without `hdf5`;
@@ -254,7 +256,8 @@ result = GeomFastMesh.mesh_project(
                                      # geometry (*.h5) overrides it per area
     region_type=None,                # derived areas: "triangle_paver" (the only one)
     create_area=False,               # create named conceptual areas missing from the text
-    lock=True,                       # False lets HEC-RAS regenerate the mesh from the seeds
+    lock=True,                       # --lock; False (--no-lock) lets HEC-RAS regenerate the
+                                     # mesh from the seeds; None keeps the authored lock
     force=False,
     hdf_mode="auto",                 # "replace" | "standalone"
     timeout=3600,

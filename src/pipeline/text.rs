@@ -1,6 +1,7 @@
 //! Consistent edits of HEC-RAS plain-text geometry (`.g##`) for an externally
 //! generated mesh: the area's `Storage Area 2D Points=` block becomes the mesh's
-//! cell centers, `2D Locked=-1` is set, and (face_centric only) the
+//! cell centers, `2D Locked=` is set as the run resolved it, and (face_centric
+//! only) the
 //! `Storage Area Surface Line=` block becomes the mesh perimeter. Every other
 //! line, including every mesh-generation setting, is copied unchanged.
 //!
@@ -175,7 +176,8 @@ pub struct AreaTextEdit {
     /// New `Storage Area Surface Line=` values, in the order to store
     /// (HEC-RAS stores perimeters clockwise), or `None` to keep the perimeter.
     pub perimeter: Option<Vec<Point>>,
-    /// Set (`true`) or remove (`false`) `2D Locked=-1`.
+    /// Set `2D Locked=-1` (`true`), or remove a key that locks the area
+    /// (`false`; an authored `2D Locked=0` stays).
     pub locked: bool,
     /// New `2D Face Min Length Ratio=` (repair ratio escalation), or `None`
     /// to keep the key as it is.
@@ -496,7 +498,7 @@ fn set_locked_in_body<'a>(
             .to_string(),
         ));
     }
-    body.retain(|p| !line_key(p.key_line()).starts_with("2D Locked="));
+    body.retain(|p| !crate::export::replaces_lock_line(line_key(p.key_line()), locked));
     if locked {
         const ANCHORS: &[&str] = &[
             "2D Composite LC=",
@@ -725,6 +727,15 @@ pub fn apply(text: &str, edits: &[AreaTextEdit]) -> Result<String, PipelineError
     Ok(text)
 }
 
+/// Whether the area's `2D Locked=` key is what an edit writes for `locked`.
+fn lock_written(y: &gtext::TextArea, locked: bool) -> bool {
+    match y.keys.get("2D Locked").map(|v| v.trim()) {
+        None => !locked,
+        Some("-1") => locked,
+        Some(v) => !locked && crate::export::parse_locked(v) == Some(false),
+    }
+}
+
 /// Re-parse `new` and check it against `old` and `edits`: edited areas carry
 /// exactly the new seeds (and perimeter) and the lock key; everything else
 /// parsed from the file (other areas, breaklines, every other key) is unchanged.
@@ -794,7 +805,7 @@ pub fn verify_parsed(
                 || e.perimeter
                     .as_deref()
                     .is_some_and(|p| !points_eq_bits(&y.perimeter, p))
-                || (y.keys.get("2D Locked").map(|v| v.trim()) == Some("-1")) != e.locked
+                || !lock_written(y, e.locked)
             {
                 return fail(format!("new area {:?} does not round-trip", y.name));
             }
@@ -866,8 +877,8 @@ pub fn verify_parsed(
             }
             _ => {}
         }
-        let lock = y.keys.get("2D Locked").map(|v| v.trim());
-        if (lock == Some("-1")) != e.locked {
+        if !lock_written(y, e.locked) {
+            let lock = y.keys.get("2D Locked");
             return fail(format!("area {:?}: 2D Locked is {lock:?}", x.name));
         }
     }
@@ -1061,8 +1072,18 @@ mod tests {
         assert_eq!(g.area("A1").unwrap().seeds, seeds);
         assert_eq!(g.area("B").unwrap().seeds, vec![[0.5, 0.5]]);
         // Unlock removes the key again.
-        let back = apply(&out, &[AreaTextEdit { locked: false, ..e }]).unwrap();
+        let unlock = [AreaTextEdit { locked: false, ..e }];
+        let back = apply(&out, &unlock).unwrap();
         assert!(!back.contains("2D Locked"));
+        verify(&out, &back, &unlock).unwrap();
+        assert!(verify(&out, &out, &unlock).is_err(), "still locked");
+        // An authored `2D Locked=0` stays; `1` also locks, so it does not.
+        for (value, stays) in [("0", true), ("1", false)] {
+            let old = out.replace("2D Locked=-1", &format!("2D Locked={value}"));
+            let new = apply(&old, &unlock).unwrap();
+            assert_eq!(new.contains("2D Locked"), stays, "{value}");
+            verify(&old, &new, &unlock).unwrap();
+        }
     }
 
     /// A split mesh: the first part edits A1, the second is a renamed copy

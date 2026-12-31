@@ -277,6 +277,8 @@ pub fn capabilities() -> Value {
                 "hdf_modes": hdf_modes,
                 "units": ["us", "si"],
                 "lock": true,
+                // Without --lock or --no-lock: the text's `2D Locked=`, or locked.
+                "lock_default": {"legacy_701": "geometry_text", "face_centric": "locked"},
                 "conceptual_input_schemas": [crate::face_centric::input::SCHEMA_V0],
                 // face_centric without --conceptual derives the conceptual mesh
                 // from the 7.x geometry (fast-mesh's own mapping).

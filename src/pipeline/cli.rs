@@ -15,7 +15,7 @@ pub const USAGE: &str =
       [--seeds generated|stored] [--seed-rules ras701|v6fit] [--no-enforce-breaklines]
       [--numbering rasexe|rasmapper] [--source-hdf <g##.hdf>]
       [--hdf auto|replace|standalone] [--data-date <ddMmmyyyy HH:MM:SS>] [--si | --us]
-      [--no-lock] [--force] [--overwrite]
+      [--lock | --no-lock] [--force] [--overwrite]
       [--repair [--repair-max-iterations <n>] [--repair-seed-budget <n>]
        [--repair-midpoint-rounds <n>] [--repair-polygon-budget <n>]]
       available: hec701-exact (default with legacy_701), hec702-exact (default with legacy_702), ras2025-exact (default with face_centric),
@@ -45,8 +45,16 @@ pub const USAGE: &str =
       validation errors unless --force. The geometry HDF is a copy of the source .g##.hdf with
       the areas replaced (default when it exists) or a standalone 2D-only file; the text gets
       the seed points (legacy_701: the seeds meshed, HEC-RAS 7.0.1's numbering included;
-      face_centric: the cell centers) and `2D Locked=-1` (--no-lock: HEC-RAS will regenerate
-      the mesh). Writes <geometry>.fast-mesh.json, a run manifest with input/output hashes.
+      face_centric: the cell centers). HEC-RAS keeps the mesh of a locked area and rebuilds an
+      unlocked one from its seeds. By default legacy_701 keeps each area's authored `2D Locked=`
+      (no key: not locked) in the text and the HDF, and face_centric locks, because HEC-RAS
+      cannot rebuild its mesh; --lock and --no-lock set it for every meshed area.
+      Without a source .g##.hdf (cold build), breaklines and SA/2D connections come from the
+      text. Refinement regions are not in it; they shape generated seeds only, so --seeds stored
+      does not need them. A standalone file has no land cover, soils, infiltration or sediment
+      associations: name those layers when compiling the mesh (ras-preprocess build-hdf
+      --land-cover, --infiltration) or in RAS Mapper. A warning says what applies to the run.
+      Writes <geometry>.fast-mesh.json, a run manifest with input/output hashes.
       --dry-run meshes and validates only and prints the manifest (no hdf5 feature needed).
       --repair (legacy_701) applies RAS Commander's seed and perimeter repairs until the mesh
       is complete: duplicate and outside seeds are dropped, the seed of a cell HEC-RAS would
@@ -188,7 +196,13 @@ fn parse(path: &str, rest: &[String], command: Vec<String>) -> Result<MeshReques
             }
             "--si" => req.units = Some(Units::Si),
             "--us" => req.units = Some(Units::UsCustomary),
-            "--no-lock" => req.lock = false,
+            "--lock" | "--no-lock" => {
+                let lock = flag.as_str() == "--lock";
+                if req.lock.is_some_and(|given| given != lock) {
+                    return Err("give --lock or --no-lock, not both".into());
+                }
+                req.lock = Some(lock);
+            }
             "--force" => req.force = true,
             "--repair" => {
                 req.repair
@@ -463,8 +477,13 @@ mod tests {
         assert_eq!(r.output, Output::ProjectCopy("new".into()));
         assert_eq!(r.areas, ["A", "B"]);
         assert_eq!(r.seeds, SeedSource::Stored);
-        assert!(!r.lock);
+        assert_eq!(r.lock, Some(false));
+        let r = parse("a.g01", &args("--dry-run --lock"), vec![]).unwrap();
+        assert_eq!(r.lock, Some(true));
+        assert_eq!(super::super::manifest_base(&r)["lock"], true);
         let r = parse("a.g01", &args("--out-geom o.g01"), vec![]).unwrap();
+        assert_eq!(r.lock, None);
+        assert!(super::super::manifest_base(&r)["lock"].is_null());
         assert_eq!(
             r.output,
             Output::Paths {
@@ -558,6 +577,8 @@ mod tests {
             "--out-dir a --out-hdf b",
             "--dry-run --mode face_centric --seeds stored",
             "--dry-run --mode nope",
+            "--dry-run --lock --no-lock",
+            "--dry-run --no-lock --lock",
             "--dry-run --bogus",
         ] {
             assert!(parse("a.g01", &args(bad), vec![]).is_err(), "{bad}");
