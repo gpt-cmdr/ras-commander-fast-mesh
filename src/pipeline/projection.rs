@@ -140,11 +140,27 @@ pub fn rasmap_projection_filename(xml: &str) -> Option<String> {
 /// The file does not say which geometry uses which of them.
 #[cfg(any(feature = "hdf5", test))]
 pub(crate) fn rasmap_classification_layers(xml: &str) -> Vec<String> {
-    let tags = xml.split("<Layer ").skip(1);
-    tags.filter_map(|t| t.split('>').next())
+    let tags = xml.split("<Layer").skip(1);
+    tags.filter(|t| t.starts_with(|c: char| c.is_ascii_whitespace()))
+        .filter_map(start_tag)
         .filter(|tag| attribute(tag, "Type").as_deref() == Some("LandCoverLayer"))
         .filter_map(|tag| attribute(tag, "Name"))
         .collect()
+}
+
+/// `xml` up to the `>` that ends its start tag; quoted values can contain one.
+#[cfg(any(feature = "hdf5", test))]
+fn start_tag(xml: &str) -> Option<&str> {
+    let mut quote = None;
+    let end = xml.find(|c: char| {
+        match quote {
+            Some(q) if q == c => quote = None,
+            None if c == '"' || c == '\'' => quote = Some(c),
+            _ => {}
+        }
+        quote.is_none() && c == '>'
+    })?;
+    Some(&xml[..end])
 }
 
 /// The value of `name="…"` in an XML start tag; `None` if absent or blank.
@@ -331,6 +347,13 @@ mod tests {
             </MapLayers></RASMapper>"#;
         assert_eq!(rasmap_classification_layers(x), ["Land & Cover", "Soils"]);
         assert!(rasmap_classification_layers("<RASMapper/><Layer ").is_empty());
+        // Any XML whitespace after the element name, and `>` in a quoted value.
+        let x = "<Layer\nName=\"NLCD\"\r\n\tType=\"LandCoverLayer\" />\
+            <Layer\tName='Depth > 5\"' Type='LandCoverLayer'></Layer>\
+            <Layers Name=\"no\" Type=\"LandCoverLayer\" />\
+            <Layer Type=\"LandCoverLayer\" Filename=\"a>b\" Name=\"Soils\"/>";
+        let names = ["NLCD", "Depth > 5\"", "Soils"];
+        assert_eq!(rasmap_classification_layers(x), names);
     }
 
     #[test]

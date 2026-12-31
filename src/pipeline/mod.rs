@@ -1192,9 +1192,8 @@ fn resolve_lock(a: &TextArea, req: &MeshRequest) -> Result<(bool, &'static str),
     Ok((locked, "geometry text"))
 }
 
-/// Where the lock of a `legacy_701` area does not go with the rest of the run.
-fn lock_warnings(a: &TextArea, req: &MeshRequest, locked: bool) -> Vec<String> {
-    let mut out = Vec::new();
+/// A `legacy_701` area that HEC-RAS would rebuild into another mesh.
+fn rebuild_warning(a: &TextArea, req: &MeshRequest, locked: bool) -> Option<String> {
     // Before the lock followed the text, such a mesh was kept without asking.
     let rebuilt_differs = [
         (!req.enforce_breaklines, "--no-enforce-breaklines"),
@@ -1203,29 +1202,31 @@ fn lock_warnings(a: &TextArea, req: &MeshRequest, locked: bool) -> Vec<String> {
             "--numbering rasmapper",
         ),
     ];
-    if req.lock.is_none()
-        && !locked
-        && let Some((_, flag)) = rebuilt_differs.iter().find(|(on, _)| *on)
-    {
-        out.push(format!(
-            "area {:?}: the geometry text does not lock this area, so HEC-RAS rebuilds the mesh from \
-             the seeds, without the effect of {flag}; pass --lock to keep this mesh",
-            a.name
-        ));
+    if req.lock.is_some() || locked {
+        return None;
     }
+    let (_, flag) = rebuilt_differs.iter().find(|(on, _)| *on)?;
+    Some(format!(
+        "area {:?}: the geometry text does not lock this area, so HEC-RAS rebuilds the mesh from \
+         the seeds, without the effect of {flag}; pass --lock to keep this mesh",
+        a.name
+    ))
+}
+
+/// An HDF-only run, in either mode, whose lock is not that of the text.
+fn hdf_only_lock_warning(a: &TextArea, req: &MeshRequest, locked: bool) -> Option<String> {
     let authored = a.keys.get("2D Locked");
     let authored = authored.is_some_and(|v| crate::export::parse_locked(v) == Some(true));
-    if matches!(req.output, Output::HdfOnly { .. }) && authored != locked {
-        let state = |l: bool| if l { "locked" } else { "not locked" };
-        out.push(format!(
+    let state = |l: bool| if l { "locked" } else { "not locked" };
+    (matches!(req.output, Output::HdfOnly { .. }) && authored != locked).then(|| {
+        format!(
             "area {:?}: {} in the HDF but {} in the geometry text, which --out-hdf alone does not \
              change; HEC-RAS and ras-preprocess need both to agree",
             a.name,
             state(locked),
             state(authored)
-        ));
-    }
-    out
+        )
+    })
 }
 
 /// `Attributes` row values from the area's text keys (HEC-RAS rewrites this row
@@ -1711,7 +1712,8 @@ fn legacy_area_inner(
             .warnings
             .iter()
             .map(|w| format!("area {:?}: {w}", a.name))
-            .chain(lock_warnings(a, req, locked))
+            .chain(rebuild_warning(a, req, locked))
+            .chain(hdf_only_lock_warning(a, req, locked))
             .collect(),
         conceptual_input: None,
         derived_conceptual: None,
@@ -1860,6 +1862,9 @@ fn face_centric_area(
     let old_area = geom::signed_area(&ccw_closed(&a.perimeter)).abs();
     let attr = area_settings_from_text(a);
     let (locked, lock_source) = resolve_lock(a, req)?;
+    if !is_new {
+        warnings_in.extend(hdf_only_lock_warning(a, req, locked));
+    }
     let n_parts = parts.len();
     // A connection line within a typical face length of a part's perimeter.
     let face_len = mesh.quality.face_length.mean;
@@ -3216,6 +3221,41 @@ mod tests {
         assert!(hdf_only(None).is_empty() && hdf_only(Some(false)).is_empty());
         let w = hdf_only(Some(true));
         assert!(w.len() == 1 && w[0].contains("need both to agree"), "{w:?}");
+
+        // face_centric: the same HDF-only check, without the rebuild warning.
+        let face_centric = |locked_text: bool, hdf_only: bool, lock: Option<bool>| {
+            let mut g = g.clone();
+            if locked_text {
+                let keys = &mut g.areas[0].keys;
+                keys.insert("2D Locked".into(), "-1".into());
+            }
+            let mut req = MeshRequest::new("x.g01", Output::DryRun);
+            req.mode = Mode::FaceCentric;
+            req.lock = lock;
+            if hdf_only {
+                req.output = Output::HdfOnly {
+                    hdf: "x.hdf".into(),
+                };
+            }
+            let areas = mesh_geometry(&g, &req, &NO_HDF).unwrap();
+            let warnings = areas.iter().flat_map(|a| &a.warnings);
+            let found = warnings.filter(|w| w.contains("need both to agree"));
+            found.cloned().collect::<Vec<_>>()
+        };
+        let only_hdf = Some(": locked in the HDF but not locked in the geometry text");
+        let only_text = Some(": not locked in the HDF but locked in the geometry text");
+        for (locked_text, lock, says) in [
+            (false, None, only_hdf),
+            (false, Some(true), only_hdf),
+            (false, Some(false), None),
+            (true, None, None),
+            (true, Some(false), only_text),
+        ] {
+            let w = face_centric(locked_text, true, lock);
+            assert_eq!(w.len(), usize::from(says.is_some()), "{w:?}");
+            assert!(says.is_none_or(|s| w[0].contains(s)), "{w:?}");
+            assert!(face_centric(locked_text, false, lock).is_empty());
+        }
     }
 
     /// What a cold build says of refinement regions is what they do: they shape

@@ -14,7 +14,8 @@
     written mesh. A run whose mesh would come back different (`--no-enforce-breaklines`,
     `--numbering rasmapper`) warns.
   - `face_centric` runs still lock by default, because HEC-RAS cannot rebuild their mesh.
-  - `--out-hdf` alone does not change the text, so it warns when a flag makes the HDF's lock differ.
+  - `--out-hdf` alone does not change the text, so it warns when the HDF's lock differs from the
+    text's: because of a flag, or because `face_centric` locks by default.
   - A `2D Locked=` that is neither -1 (or 1) nor 0 is a settings error unless a flag is given. An
     authored `2D Locked=0` stays in the text.
   - The manifest's `lock` is null without a flag. `areas[].locked` is the lock written, and the new

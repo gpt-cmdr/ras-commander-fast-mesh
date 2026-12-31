@@ -533,6 +533,24 @@ fn generated_validation_failure_still_compares_stored_seeds() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `check_real_project` accepts every authored lock value that the pipeline does.
+#[test]
+fn real_project_check_accepts_every_lock_value() {
+    let dir = tmp("lock-values");
+    let g = project(&dir);
+    for (k, lock) in ["-1", "1", "true", "True", "0", "false"]
+        .into_iter()
+        .enumerate()
+    {
+        let key = format!("2D Composite LC=0\r\n2D Locked={lock}\r\n");
+        std::fs::write(&g, G.replace("2D Composite LC=0\r\n", &key)).unwrap();
+        let out = dir.join(format!("case{k}"));
+        std::fs::create_dir(&out).unwrap();
+        assert_eq!(check_real_project(&g, &out, false), (None, 0), "{lock}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Report validation failures from raw generated seeds and still compare stored seeds.
 fn check_real_project(geom: &Path, dir: &Path, expect_exact: bool) -> (Option<String>, usize) {
     let before = fsx::sha256_file(geom).unwrap();
@@ -549,7 +567,12 @@ fn check_real_project(geom: &Path, dir: &Path, expect_exact: bool) -> (Option<St
                     let area = a["name"].as_str().unwrap();
                     let r = reader::read_area(&hdf, area).unwrap();
                     let authored = text.area(area).unwrap().keys.get("2D Locked");
-                    assert_eq!(r.locked, authored.is_some_and(|v| v.trim() == "-1"));
+                    // The values that `export::parse_locked` reads as locked.
+                    let locks = |v: &String| {
+                        let v = v.trim().to_ascii_lowercase();
+                        ["-1", "1", "true"].contains(&v.as_str())
+                    };
+                    assert_eq!(r.locked, authored.is_some_and(locks));
                     assert_eq!(serde_json::json!(r.cell_count), a["mesh"]["real_cells"]);
                     assert_eq!(a["validation"]["errors"], 0);
                     eprintln!(
@@ -763,6 +786,16 @@ fn cold_build_warnings_are_specific_to_the_run() {
     .unwrap();
     let w = one(&run("layers", SeedSource::Stored), "no land cover");
     assert!(w.contains("Syn.rasmap lists NLCD, Infiltration"), "{w}");
+    // UTF-8 as XML has it, and Latin-1 bytes, which are not UTF-8.
+    let accented = r#"<RASMapper><Layer Name="Végétation" Type="LandCoverLayer" /></RASMapper>"#;
+    for (name, bytes) in [
+        ("utf8", accented.as_bytes().to_vec()),
+        ("latin1", pipeline::text::encode(accented)),
+    ] {
+        std::fs::write(&rasmap, bytes).unwrap();
+        let w = one(&run(name, SeedSource::Stored), "no land cover");
+        assert!(w.contains("Syn.rasmap lists Végétation."), "{name}: {w}");
+    }
     std::fs::write(&rasmap, "<RASMapper></RASMapper>").unwrap();
     let w = one(&run("none", SeedSource::Stored), "no land cover");
     assert!(w.contains("Syn.rasmap lists no such layer"), "{w}");

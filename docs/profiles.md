@@ -256,9 +256,9 @@ HDF (1 or 0). `mesh` writes both alike:
 | `legacy_701` (`hec701-exact`, `hec702-exact`) | the authored `2D Locked=` of each area | locked | not locked |
 | `face_centric` (`ras2025-exact`, `rascmdr-7x`) | locked: HEC-RAS cannot rebuild this mesh from seeds | locked | not locked |
 
-`--out-hdf` without `--out-geom` writes no text. A flag that makes the HDF's lock
-differ from the text's gives a warning there, and `ras-preprocess build-hdf`
-refuses such a pair. A `legacy_701` run that HEC-RAS would not rebuild alike
+`--out-hdf` without `--out-geom` writes no text. It warns when the HDF's lock
+differs from the text's, because of a flag or the `face_centric` default, and
+`ras-preprocess build-hdf` refuses such a pair. A `legacy_701` run that HEC-RAS would not rebuild alike
 (`--no-enforce-breaklines`, `--numbering rasmapper`) warns when the text leaves
 the area unlocked. The manifest records `areas[].locked` and
 `areas[].lock_source`.

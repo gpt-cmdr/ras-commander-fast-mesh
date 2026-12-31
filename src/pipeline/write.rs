@@ -26,7 +26,9 @@ fn standalone_warning(geometry: &Path) -> String {
     let listed = super::projection::project_rasmap(geometry)
         .and_then(|p| Some((std::fs::read(&p).ok()?, file_name(&p).ok()?)))
         .map(|(xml, name)| {
-            let layers = super::projection::rasmap_classification_layers(&text::decode(&xml));
+            // XML is UTF-8, unlike the geometry text; anything else reads as Latin-1.
+            let xml = String::from_utf8(xml).unwrap_or_else(|e| text::decode(e.as_bytes()));
+            let layers = super::projection::rasmap_classification_layers(&xml);
             if layers.is_empty() {
                 format!("; {name} lists no such layer")
             } else {
