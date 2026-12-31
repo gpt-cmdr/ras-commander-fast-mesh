@@ -640,7 +640,7 @@ dependencies = [
 
 [[package]]
 name = "ras-commander-fast-mesh"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hdf5-metno-sys",
  "libz-sys",
