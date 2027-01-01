@@ -125,6 +125,14 @@ impl Area {
         })
     }
 
+    /// Vertices of the area's perimeter.
+    pub fn perimeter(&self) -> Result<Vec<[f64; 2]>, ExportError> {
+        let p: Vec<f64> = self
+            .file
+            .read(&join(&join(BASE, &self.name), "Perimeter"))?;
+        Ok(p.as_chunks::<2>().0.to_vec())
+    }
+
     /// Highest water level of each cell over all steps of the run.
     pub fn max_stage(&self) -> Result<Vec<f64>, ExportError> {
         let g = join(SUMMARY, &self.name);

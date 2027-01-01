@@ -30,7 +30,10 @@ ras-commander-fast-mesh mesh <new.g##> --seeds stored --repair \
 - Large cells beside small ones get more than 8 sides, which HEC-RAS refuses. Each repair round adds
   seeds on their long faces. The default of 5 rounds was just enough for corridor A and left two cells
   in two other meshes, which one more round mended, hence the 10.
-- The command stops when the coarse text is not the one of the run, or the perimeters differ.
+- The command stops when the seeds or the perimeter of the coarse text are not those of the run, or the
+  fine perimeter differs. It does not compare breaklines: the new mesh follows those of the coarse text.
+- Beside a breakline a seed can be nearer to the centre of the cell across it, and is then treated as
+  part of that cell. The meshes below were made the same way.
 - Needs the `hdf` feature.
 
 ## Measured
@@ -54,7 +57,8 @@ Peak outflow: 198,900 cfs at 500 ft, 194,700 at 305 ft, 201,300 at 200 ft, 216,7
 corridor B and A, 220,500 for the finest mesh.
 
 - **With fewer cells than the 305 ft mesh, corridor B has a third of its median error.**
-- **Corridor A gives the deep crests of the finest mesh to about 0.1 ft in under a fifth of the time.**
+- **Corridor A gives the deep crests of the finest mesh to 0.09 ft in the median, in under a fifth of
+  the time.** One cell in twenty is off by more than 0.44 ft.
 - With local time stepping (fast-unsteady Mode 2, experimental, not HEC-RAS) the result is the same:
   corridor A is 0.09 ft from the finest mesh in the median of the deep cells, the 305 ft mesh 0.52 ft
   (hourly crests). It took 11 minutes on a small GPU against 24 for the finest mesh, and 4 for 305 ft.

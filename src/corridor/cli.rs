@@ -46,6 +46,7 @@ mod with_hdf {
     use crate::gtext::{self, TextArea};
     use crate::lts_cost::hdf;
     use crate::pipeline::fsx;
+    use crate::pipeline::publish::{self, Move};
     use crate::pipeline::text::{self, AreaTextEdit};
     use serde_json::json;
     use std::path::Path;
@@ -115,6 +116,45 @@ mod with_hdf {
         Ok((t, a.clone()))
     }
 
+    /// No output may replace an input or another output, or an old file without `--overwrite`.
+    fn check_outputs(out: &[&str], inputs: &[&str], overwrite: bool) -> Result<(), CliError> {
+        for (i, o) in out.iter().enumerate() {
+            for other in inputs.iter().chain(&out[..i]) {
+                if fsx::same_path(Path::new(o), Path::new(other))? {
+                    return Err(CliError::usage(format!(
+                        "the output {o} is also {other}, an input or another output"
+                    )));
+                }
+            }
+            if !overwrite && Path::new(o).exists() {
+                return Err(CliError::new(
+                    ErrorCode::Io,
+                    format!("{o} exists (use --overwrite)"),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Write every file or none.
+    fn write_all(files: &[(&str, Vec<u8>)], overwrite: bool) -> Result<(), CliError> {
+        let mut moves = Vec::new();
+        let done = (|| {
+            for (dest, bytes) in files {
+                let dest = Path::new(dest).to_path_buf();
+                let staged = fsx::sibling(&dest, "tmp")?;
+                moves.push(Move { staged, dest });
+                let staged = &moves[moves.len() - 1].staged;
+                std::fs::write(staged, bytes).map_err(|e| fsx::io_err(staged, e))?;
+            }
+            publish::publish(&moves, overwrite)
+        })();
+        for m in &moves {
+            let _ = std::fs::remove_file(&m.staged);
+        }
+        Ok(done?)
+    }
+
     pub(super) fn corridor(path: &str, rest: &[String]) -> Result<bool, CliError> {
         let o = options(rest)?;
         let need = |v: &Option<String>, f: &str| {
@@ -123,17 +163,12 @@ mod with_hdf {
         };
         let (coarse, fine) = (need(&o.coarse, "--coarse")?, need(&o.fine, "--fine")?);
         let out = need(&o.out, "--out-geom")?;
-        for f in [path, &coarse, &fine] {
-            if fsx::same_path(Path::new(&out), Path::new(f))? {
-                return Err(CliError::usage("--out-geom is one of the inputs"));
-            }
-        }
-        if !o.overwrite && Path::new(&out).exists() {
-            return Err(CliError::new(
-                ErrorCode::Io,
-                format!("{out} exists (use --overwrite)"),
-            ));
-        }
+        let outputs: Vec<&str> = [Some(&out), o.json.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        check_outputs(&outputs, &[path, &coarse, &fine], o.overwrite)?;
         let p = Path::new(path);
         let name = hdf::pick_area(p, o.area.as_deref()).map_err(input)?;
         let area = hdf::Area::open(p, &name).map_err(input)?;
@@ -163,13 +198,13 @@ mod with_hdf {
                 m.n_cells
             )));
         }
-        let same = from.perimeter.len() == to.perimeter.len()
-            && (from.perimeter.iter().zip(&to.perimeter))
-                .all(|(a, b)| crate::geom::distance(*a, *b) < 0.01);
-        if !same {
-            return Err(input(format!(
-                "{coarse} and {fine} have different perimeters for {name:?}"
-            )));
+        let run = area.perimeter().map_err(input)?;
+        for (other, file) in [(&run, path), (&to.perimeter, fine.as_str())] {
+            if !crate::corridor::same_perimeter(&from.perimeter, other) {
+                return Err(input(format!(
+                    "{coarse} and {file} have different perimeters for {name:?}"
+                )));
+            }
         }
 
         let feet = hyd.gravity > 20.0;
@@ -210,8 +245,19 @@ mod with_hdf {
         }];
         let new = text::apply(&old, &edit)?;
         text::verify(&old, &new, &edit)?;
-        fsx::write_atomic(Path::new(&out), &text::encode(&new))?;
         let unit = if feet { "ft" } else { "m" };
+        let report = json!({
+            "schema": SCHEMA, "result": path, "coarse": coarse, "fine": fine, "out": out,
+            "area": name, "min_mean_depth": min_depth, "length_unit": unit, "rings": o.rings,
+            "coarse_cells": m.n_cells, "corridor_cells": cells, "corridor_area_share": share,
+            "seeds": r.seeds.len(), "seeds_coarse": r.coarse, "seeds_fine": r.fine,
+            "seeds_dropped_at_seam": r.seam, "seeds_of_fine_mesh": to.seeds.len(),
+        });
+        let mut files = vec![(out.as_str(), text::encode(&new))];
+        if let Some(j) = &o.json {
+            files.push((j, format!("{report:#}\n").into_bytes()));
+        }
+        write_all(&files, o.overwrite)?;
         println!(
             "{name}: {cells} of {} coarse cells are deeper than {min_depth} {unit} ({:.1} % of the area)",
             m.n_cells,
@@ -229,23 +275,40 @@ mod with_hdf {
             "  next: ras-commander-fast-mesh mesh {out} --seeds stored --repair \
              --repair-midpoint-rounds 10 --repair-max-iterations 20 ..."
         );
-        if let Some(j) = &o.json {
-            let report = json!({
-                "schema": SCHEMA, "result": path, "coarse": coarse, "fine": fine, "out": out,
-                "area": name, "min_mean_depth": min_depth, "length_unit": unit, "rings": o.rings,
-                "coarse_cells": m.n_cells, "corridor_cells": cells, "corridor_area_share": share,
-                "seeds": r.seeds.len(), "seeds_coarse": r.coarse, "seeds_fine": r.fine,
-                "seeds_dropped_at_seam": r.seam, "seeds_of_fine_mesh": to.seeds.len(),
-            });
-            std::fs::write(j, format!("{report:#}\n"))
-                .map_err(|e| CliError::new(ErrorCode::Io, format!("{j}: {e}")))?;
-        }
         Ok(true)
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn outputs_replace_no_input_and_are_written_together() {
+            let d = std::env::temp_dir().join(format!("fm-corridor-{}", std::process::id()));
+            std::fs::create_dir_all(&d).unwrap();
+            let at = |n: &str| d.join(n).display().to_string();
+            let (a, g, j) = (at("in.g01"), at("new.g01"), at("new.json"));
+            std::fs::write(&a, "input").unwrap();
+            assert!(check_outputs(&[&g, &j], &[&a], false).is_ok());
+            assert!(check_outputs(&[&g, &a], &[&a], true).is_err());
+            assert!(check_outputs(&[&g, &g], &[&a], true).is_err());
+            // A report that cannot be written leaves no geometry behind.
+            let nowhere = at("none/new.json");
+            let files = |j: &str| [(g.clone(), b"g".to_vec()), (j.to_string(), b"{}".to_vec())];
+            let write = |f: &[(String, Vec<u8>)], over| {
+                let f: Vec<_> = f.iter().map(|(p, b)| (p.as_str(), b.clone())).collect();
+                write_all(&f, over)
+            };
+            assert!(write(&files(&nowhere), false).is_err());
+            assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+            write(&files(&j), false).unwrap();
+            assert!(check_outputs(&[&g, &j], &[&a], false).is_err());
+            assert!(write(&files(&j), false).is_err());
+            write(&files(&j), true).unwrap();
+            assert_eq!(std::fs::read(&a).unwrap(), b"input");
+            assert_eq!(std::fs::read_dir(&d).unwrap().count(), 3);
+            std::fs::remove_dir_all(&d).unwrap();
+        }
 
         #[test]
         fn options_are_checked() {

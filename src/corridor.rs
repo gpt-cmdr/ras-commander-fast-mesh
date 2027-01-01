@@ -79,6 +79,13 @@ pub fn off_center(mesh: &CostMesh, side: &[f64], seeds: &[Point]) -> Result<usiz
         .count())
 }
 
+/// Whether two perimeters have the same vertices, whatever the start and the direction. HEC-RAS
+/// stores them differently in the text and the HDF.
+pub fn same_perimeter(a: &[Point], b: &[Point]) -> bool {
+    let grid = PointGrid::new(b, 100.0);
+    a.len() == b.len() && (a.iter()).all(|&p| grid.nearest(b, p).is_some_and(|(_, d)| d < 0.01))
+}
+
 /// Put the two sets of seeds together. `side` is the side of each coarse cell, as the root of its
 /// area. Every seed belongs to the coarse cell with the nearest centre, which is the cell that
 /// holds it except beside an enforced line.
@@ -213,6 +220,29 @@ mod tests {
             Ok(1)
         );
         assert!(off_center(&m, &[10.0; 5], &[]).is_err());
+    }
+
+    #[test]
+    fn a_perimeter_may_start_and_run_elsewhere() {
+        let a = [
+            [0.0, 0.0],
+            [10.0, 0.0],
+            [10.0, 10.0],
+            [0.0, 10.0],
+            [0.0, 0.0],
+        ];
+        let turned = [
+            [10.0, 10.0],
+            [10.0, 0.004],
+            [0.0, 0.0],
+            [0.0, 10.0],
+            [10.0, 10.0],
+        ];
+        assert!(same_perimeter(&a, &turned));
+        assert!(!same_perimeter(&a, &a[..4]));
+        let mut moved = a;
+        moved[2][0] = 11.0;
+        assert!(!same_perimeter(&a, &moved));
     }
 
     #[test]
