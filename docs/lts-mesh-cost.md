@@ -152,8 +152,10 @@ changes only the number of halvings. Every step converged, and the largest volum
 | | 4 | 3.75 s | 13,089 | 9,923 s | | | | |
 
 - **Control:** two halvings reproduce the stored HEC-RAS result to 0.001 ft in every cell.
-- Errors fall about threefold from 15 s to 7.5 s, as a first-order method should against a 3.75 s
-  reference. That reference has an error of its own, about a third of the 15 s difference.
+- From 15 s to 7.5 s the 95th and 99th percentile fall about threefold on the smaller mesh, as a
+  first-order method should against a 3.75 s reference. That reference then has an error of its own,
+  about a third of the 15 s difference. On the larger mesh they fall 4 and 7 times, so 15 s is too
+  coarse there for that estimate to hold.
 - "Every step converged" says nothing about the step being small enough. Both are needed.
 - A fifth halving on the 53,134-cell mesh changed nothing: the controller never asked for it. An
   unused halving costs nothing.
