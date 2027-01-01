@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- **`lts-cost`: what a mesh costs a local-time-stepping solver.** Reports the step limit of every
+  cell, the cell updates per second of simulation and the worst cells, from a geometry HDF, a plan
+  result HDF, a fixture or a face-centric input. Library: `lts_cost`, with `drop_slivers` to take
+  out the seeds of sliver cells and mesh again. See [lts-mesh-cost](docs/lts-mesh-cost.md).
+
+### Fixes
+
+- The face-centric size search visits only the border cells of each ring, not the whole square. The
+  result is the same; its test was most of the test suite's run time.
+
 ## 0.3.0
 
 ### Changed default

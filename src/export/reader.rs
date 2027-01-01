@@ -20,7 +20,7 @@ use crate::table_layout::{LayoutTables, Ragged};
 use ras_commander_fast_hdf::hdf::metadata::TypedAttribute;
 use ras_commander_fast_hdf::hdf::metadata::{CompoundTable, MetadataValue};
 use ras_commander_fast_hdf::hdf::{
-    AttributeType, DEFAULT_READ_MAX_BYTES, NumericValues, ReadOnlyHdfSession,
+    AttributeType, DEFAULT_READ_MAX_BYTES, NumericValues, ReadOnlyHdfSession, Slice,
 };
 use std::path::Path;
 
@@ -97,7 +97,7 @@ fn kind_name(v: &NumericValues) -> &'static str {
     }
 }
 
-fn join(group: &str, name: &str) -> String {
+pub(crate) fn join(group: &str, name: &str) -> String {
     let g = group.trim_end_matches('/');
     if g.is_empty() {
         format!("/{name}")
@@ -170,6 +170,21 @@ impl Hdf {
             )
         })?;
         Ok(Array { shape, values })
+    }
+
+    /// The first `width` values of row `row` of a two-dimensional dataset.
+    pub(crate) fn row<T: Elem>(
+        &self,
+        path: &str,
+        row: usize,
+        width: usize,
+    ) -> Result<Vec<T>, ExportError> {
+        let (r, w) = (row as u64, width as u64);
+        let a = self
+            .s
+            .read_numeric(path, Some(&[Slice::new(r, r + 1, 1), Slice::new(0, w, 1)]))
+            .map_err(|e| self.err(path, e))?;
+        T::from_values(a.values).map_err(|v| self.err(path, format!("stored as {}", kind_name(&v))))
     }
 
     pub(crate) fn read<T: Elem>(&self, path: &str) -> Result<Vec<T>, ExportError> {

@@ -20,6 +20,7 @@ pub mod fxhash;
 pub mod geom;
 pub mod gtext;
 pub mod legacy;
+pub mod lts_cost;
 pub mod par;
 pub mod pipeline;
 pub mod settings;
