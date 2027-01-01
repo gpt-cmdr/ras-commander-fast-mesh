@@ -33,7 +33,7 @@ sha2 = { version = "0.10", default-features = false }
 spade = { version = "2.15.1", default-features = false, features = ["std"] }
 hdf5-sys = { package = "hdf5-metno-sys", version = "0.12.5", optional = true, features = ["static", "zlib"] }
 # Pure-Rust, read-only HEC-RAS HDF engine (CLB); HDF5 decoding by the pure-Rust hdf5-reader crate.
-ras-commander-fast-hdf = { version = "0.5", optional = true, default-features = false, features = ["hdf"] }
+ras-commander-fast-hdf = { version = "0.5.3", optional = true, default-features = false, features = ["hdf"] }
 # The zlib the bundled HDF5 links (same crate and features, unified by Cargo),
 # for parallel chunk precompression in the HDF writer (`export::pzip`).
 libz-sys = { version = "1.1.33", optional = true, default-features = false }

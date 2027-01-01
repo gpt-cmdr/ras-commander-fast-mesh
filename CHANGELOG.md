@@ -14,6 +14,11 @@
 - The face-centric size search visits only the border cells of each ring, not the whole square. The
   result is the same; its test was most of the test suite's run time.
 
+### Dependencies
+
+- `ras-commander-fast-hdf` 0.5.1 to 0.5.3, now the minimum. It moves `hdf5-reader` to 0.13.1 and
+  `lru` from 0.16.4 to 0.19.4, which RUSTSEC-2026-0253 (possible use-after-free) does not affect.
+
 ## 0.3.0
 
 ### Changed default
