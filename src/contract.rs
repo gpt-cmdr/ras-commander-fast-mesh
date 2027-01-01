@@ -304,6 +304,7 @@ pub fn capabilities() -> Value {
         },
         "research_commands": {
             "lts-cost": {"schema": crate::lts_cost::cli::SCHEMA, "hdf_input": cfg!(feature = "hdf")},
+            "corridor": {"schema": crate::corridor::cli::SCHEMA, "available": cfg!(feature = "hdf")},
         },
         "manifest_schemas": [MANIFEST_SCHEMA],
         "errors": {

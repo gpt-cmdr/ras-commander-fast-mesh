@@ -198,7 +198,7 @@ pub struct Tables {
 
 impl Tables {
     /// Value and slope at `z`; above the last row the value goes on with `beyond`.
-    fn look(&self, i: usize, z: f64, beyond: f64) -> (f64, f64) {
+    pub(crate) fn look(&self, i: usize, z: f64, beyond: f64) -> (f64, f64) {
         let (s, n) = (self.start[i], self.count[i]);
         if n == 0 {
             return (0.0, beyond);

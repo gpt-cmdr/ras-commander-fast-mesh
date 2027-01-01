@@ -180,20 +180,8 @@ type States = Vec<(usize, Vec<f64>)>;
 /// The mesh, its shape and the step limits of each asked row.
 #[cfg(feature = "hdf")]
 fn from_hdf(path: &str, o: &Options) -> Result<(String, CostMesh, Shape, States), String> {
-    use crate::export::reader;
     let p = Path::new(path);
-    let name = match &o.area {
-        Some(a) => a.clone(),
-        None => {
-            let mut names = reader::area_names(p).map_err(|e| e.to_string())?;
-            if names.len() != 1 {
-                return Err(format!(
-                    "{path} has areas {names:?}: choose one with --area"
-                ));
-            }
-            names.remove(0)
-        }
-    };
+    let name = super::hdf::pick_area(p, o.area.as_deref())?;
     let area = super::hdf::Area::open(p, &name).map_err(|e| e.to_string())?;
     let s = shape(&area.mesh)?;
     let mut states = Vec::new();

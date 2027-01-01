@@ -82,6 +82,7 @@ Verify equivalence on your own project before relying on the engine. See
 [legacy-mesher](docs/legacy-mesher.md), [mesh-repair](docs/mesh-repair.md),
 [corpus-results](docs/corpus-results.md), [benchmarks](docs/benchmarks.md),
 [mesh cost under local time stepping](docs/lts-mesh-cost.md),
+[fine cells only where water collects](docs/corridor-mesh.md),
 [research](docs/research.md), [architecture](docs/architecture.md),
 [roadmap](docs/roadmap.md), and the [HDF schema inventory](docs/hdf-schema-inventory.md).
 

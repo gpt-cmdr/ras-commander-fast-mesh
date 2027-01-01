@@ -8,6 +8,10 @@
   cell, the cell updates per second of simulation and the worst cells, from a geometry HDF, a plan
   result HDF, a fixture or a face-centric input. Library: `lts_cost`, with `drop_slivers` to take
   out the seeds of sliver cells and mesh again. See [lts-mesh-cost](docs/lts-mesh-cost.md).
+- **`corridor`: fine cells only where water collects.** Takes the seeds of a fine geometry where a
+  coarse run holds water and the coarse seeds elsewhere, and writes geometry text to mesh from. On one
+  model, 165,000 such cells gave the deep crests of a 413,000-cell mesh to about 0.1 ft in under a
+  fifth of the time. Library: `corridor`. See [corridor-mesh](docs/corridor-mesh.md).
 - `ras-commander-fast-mesh.exe` in the Windows wheel is signed by CLB Engineering Corporation.
   `netpow32.exe` is not: the engine counts results as verified only with the helper whose SHA-256 is
   built into it, and a signature would change that hash.

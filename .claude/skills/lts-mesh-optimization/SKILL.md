@@ -1,6 +1,6 @@
 ---
 name: lts-mesh-optimization
-description: Judge and improve a HEC-RAS 2D mesh for a local-time-stepping (LTS) solver such as fast-unsteady Mode 2. Use when asked why an LTS run is slow or stalls, which cells set the time step, which meshing method to use, how fine a mesh can be made for its cost, or whether a diffusion-wave run is converged in time step.
+description: Judge and improve a HEC-RAS 2D mesh for a local-time-stepping (LTS) solver such as fast-unsteady Mode 2. Use when asked why an LTS run is slow or stalls, which cells set the time step, which meshing method to use, where to refine, how fine a mesh can be made for its cost, or whether a diffusion-wave run is converged in time step.
 ---
 
 # Mesh optimization for local time stepping
@@ -45,6 +45,18 @@ LTS Mode 2 is experimental. It is not HEC-RAS and never a regulatory result; say
 Allow three halvings of a 1 minute step (7.5 s floor). To check a model, run it once more with four and
 compare crests in feet by cell, from `Maximum Water Surface`; hourly rows hide most of the error.
 Converged iterations do not prove the step is small enough.
+
+## Where to put fine cells
+
+Do not refine everywhere. Run a coarse mesh once, then use `corridor` to put the seeds of a fine
+geometry where that run holds water, and mesh with `--seeds stored --repair
+--repair-midpoint-rounds 10 --repair-max-iterations 20`
+([docs/corridor-mesh.md](../../../docs/corridor-mesh.md)).
+
+- It serves the diffusion wave and LTS alike: both need the same mesh.
+- Compare with a uniform mesh of about as many cells, in feet at flooded cells only. On a hillside the
+  stage of a coarse cell is not comparable with that of a small one.
+- Say that it was measured on one watershed. Check shallow flooding (1 to 3 ft) separately.
 
 ## Choosing a method
 

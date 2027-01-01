@@ -6,6 +6,7 @@ See [.github/CI-EFFICIENCY.md](.github/CI-EFFICIENCY.md) for the owner-requested
 
 ## Mesh cost under local time stepping
 
-To judge or improve a mesh for the experimental LTS solver, follow
+To judge or improve a mesh, for the experimental LTS solver or to decide where fine cells belong, follow
 [the skill](.claude/skills/lts-mesh-optimization/SKILL.md). Background and measurements are in
-[docs/lts-mesh-cost.md](docs/lts-mesh-cost.md).
+[docs/lts-mesh-cost.md](docs/lts-mesh-cost.md) and
+[docs/corridor-mesh.md](docs/corridor-mesh.md).
