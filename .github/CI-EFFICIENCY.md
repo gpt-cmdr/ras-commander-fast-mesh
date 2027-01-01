@@ -17,3 +17,15 @@ Compare the same OS/toolchain, revision, selected inventory and warm/cold cache 
 No runner cap, guest memory profile, network isolation, credential scope or dedicated/burst policy changes here. Only the dedicated runner hosts are reserved for CI; burst hosts finish active CI before yielding. Revert the workflow/script patch to roll back; retain required check names and inspect repository rules before changing them. Full native CI receipts and owner review remain the promotion gate; local static tests are not a claim that all platform tests passed.
 
 Main pushes always retain full validation; documentation-only narrowing is PR-only. Existing fast-mesh supersession still validates the newest complete revision, including release/tag paths.
+
+## Where the test time went
+
+Measured 2026-12-31 on quiet 4-core Linux nodes: Rust 1.99.1, `hdf` feature, `CARGO_INCREMENTAL=0`, dependencies already built, the same 449 tests each time.
+
+| change | rebuild crate and tests | run | total |
+|---|---|---|---|
+| before | 22.9 s | 129.8 s | 153 s |
+| tests at optimization level 1, line tables | 57.3 s | 26.5 s | 84 s |
+| **slow search fixed, level 0, line tables** | 17.4 s | 29.5 s | 47 s |
+
+One test, `size_sources_tree_matches_ring_search`, took 102 s. Its reference search walked the whole square for every ring instead of the border. The code is fixed; the test and its queries are unchanged. `ci.yml` sets `line-tables-only` debug info, and the optimization level stays 0: a higher one costs more to build than it saves. Look at the slowest tests (`--report-time`) before changing profiles or splitting jobs. The effect on the GitHub runners, Windows included, still has to be read from their own timing receipts.
