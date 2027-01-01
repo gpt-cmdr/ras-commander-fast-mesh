@@ -2,11 +2,25 @@
 
 ## Unreleased
 
-### Added
+### Features
 
+- **`lts-cost`: what a mesh costs a local-time-stepping solver.** Reports the step limit of every
+  cell, the cell updates per second of simulation and the worst cells, from a geometry HDF, a plan
+  result HDF, a fixture or a face-centric input. Library: `lts_cost`, with `drop_slivers` to take
+  out the seeds of sliver cells and mesh again. See [lts-mesh-cost](docs/lts-mesh-cost.md).
 - `ras-commander-fast-mesh.exe` in the Windows wheel is signed by CLB Engineering Corporation.
   `netpow32.exe` is not: the engine counts results as verified only with the helper whose SHA-256 is
   built into it, and a signature would change that hash.
+
+### Fixes
+
+- The face-centric size search visits only the border cells of each ring, not the whole square. The
+  result is the same; its test was most of the test suite's run time.
+
+### Dependencies
+
+- `ras-commander-fast-hdf` 0.5.1 to 0.5.3, now the minimum. It moves `hdf5-reader` to 0.13.1 and
+  `lru` from 0.16.4 to 0.19.4, which RUSTSEC-2026-0253 (possible use-after-free) does not affect.
 
 ## 0.3.0
 

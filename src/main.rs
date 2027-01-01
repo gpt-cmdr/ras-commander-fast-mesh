@@ -7,6 +7,7 @@ use ras_commander_fast_mesh::gtext;
 use ras_commander_fast_mesh::legacy::compare::{self, CompareOptions, SeedMode};
 use ras_commander_fast_mesh::legacy::seeds::SeedRules;
 use ras_commander_fast_mesh::legacy::{self, InteriorMerge, predicates};
+use ras_commander_fast_mesh::lts_cost;
 use ras_commander_fast_mesh::pipeline;
 use ras_commander_fast_mesh::settings::LegacyMeshSettings;
 use ras_commander_fast_mesh::validate::{self, ValidationOptions};
@@ -500,6 +501,9 @@ fn run(args: &[String]) -> Result<bool, CliError> {
     if let Some(result) = export::cli::run(args) {
         return result.map_err(CliError::from);
     }
+    if let Some(result) = lts_cost::cli::run(args) {
+        return result;
+    }
     if let Some(result) = pipeline::cli::run(args) {
         return result;
     }
@@ -766,8 +770,9 @@ fn run_research(args: &[String]) -> Result<bool, String> {
         }
         _ => {
             println!(
-                "{USAGE}{}\nEnd to end (writing needs the `hdf5` feature):\n{}",
+                "{USAGE}{}\n{}\nEnd to end (writing needs the `hdf5` feature):\n{}",
                 export::cli::USAGE,
+                lts_cost::cli::USAGE,
                 pipeline::cli::USAGE
             );
             Ok(args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h"))

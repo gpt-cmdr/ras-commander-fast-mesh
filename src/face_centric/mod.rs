@@ -518,16 +518,21 @@ impl SizeSources {
             if g > 0.0 && bound >= best {
                 break;
             }
-            for x in c.0 - r..=c.0 + r {
-                for y in c.1 - r..=c.1 + r {
-                    if (x - c.0).abs() != r && (y - c.1).abs() != r {
-                        continue;
-                    }
-                    if let Some(v) = self.buckets.get(&(x, y)) {
-                        for &i in v {
-                            let (a, b, l) = self.faces[i];
-                            let d = predicates::point_segment_distance(p, a, b);
-                            best = best.min(l + g * d);
+            // The border of the square, where there are faces at all.
+            let mut visit = |x: i64, y: i64| {
+                for &i in self.buckets.get(&(x, y)).into_iter().flatten() {
+                    let (a, b, l) = self.faces[i];
+                    best = best.min(l + g * predicates::point_segment_distance(p, a, b));
+                }
+            };
+            let (bottom, top) = (c.1 - r, c.1 + r);
+            for x in self.lo.0.max(c.0 - r)..=self.hi.0.min(c.0 + r) {
+                if (x - c.0).abs() == r {
+                    (self.lo.1.max(bottom)..=self.hi.1.min(top)).for_each(|y| visit(x, y));
+                } else {
+                    for y in [bottom, top] {
+                        if (self.lo.1..=self.hi.1).contains(&y) {
+                            visit(x, y);
                         }
                     }
                 }

@@ -3,7 +3,7 @@
 Status 2026-11-22. Every HEC-RAS geometry HDF read in fast-mesh goes through CLB's pure-Rust,
 read-only HEC-RAS HDF engine, [`ras-commander-fast-hdf`](https://github.com/gpt-cmdr/ras-commander-fast-hdf)
 (crates.io `=0.5.0`, default features off, feature `hdf`), which decodes HDF5 with the pure-Rust
-[`hdf5-reader`](https://crates.io/crates/hdf5-reader) 0.12.1. No HDF5 C library is involved in
+[`hdf5-reader`](https://crates.io/crates/hdf5-reader) 0.13.1. No HDF5 C library is involved in
 reading. Writing still uses the bundled HDF5 C library (`hdf5` feature); see
 [hdf-writer.md](hdf-writer.md) and, for the pure-Rust write path, [hdf-write-path.md](hdf-write-path.md).
 

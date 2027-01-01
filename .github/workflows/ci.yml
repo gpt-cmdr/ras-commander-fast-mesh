@@ -21,6 +21,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # Line tables are enough for a backtrace and build faster: .github/CI-EFFICIENCY.md.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
   # Recorded in `mesh` run manifests.
   FAST_MESH_GIT_SHA: ${{ github.sha }}
 
