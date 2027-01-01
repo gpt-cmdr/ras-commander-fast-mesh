@@ -8,6 +8,9 @@
   cell, the cell updates per second of simulation and the worst cells, from a geometry HDF, a plan
   result HDF, a fixture or a face-centric input. Library: `lts_cost`, with `drop_slivers` to take
   out the seeds of sliver cells and mesh again. See [lts-mesh-cost](docs/lts-mesh-cost.md).
+- `ras-commander-fast-mesh.exe` in the Windows wheel is signed by CLB Engineering Corporation.
+  `netpow32.exe` is not: the engine counts results as verified only with the helper whose SHA-256 is
+  built into it, and a signature would change that hash.
 
 ### Fixes
 

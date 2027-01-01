@@ -3,6 +3,10 @@ name: wheels
 # Builds the engine wheel (maturin `bindings = "bin"`, the `ras-commander-fast-mesh`
 # executable with the `hdf5` feature) and smoke-tests the installed wheel.
 # The internal release workflow consumes the sanitized wheel artifacts. Runners as in ci.yml.
+#
+# On `v*` tags and manual runs on `main`, the Windows engine is signed as CLB Engineering
+# Corporation with Azure Artifact Signing. There is no key: Azure trusts this repository's `signing` environment, and that
+# environment admits only `main` and `v*` tags. Other runs build unsigned.
 
 on:
   push:
@@ -54,6 +58,12 @@ jobs:
     if: ${{ !cancelled() && (needs.change-plan.result != 'success' || needs.change-plan.outputs.heavy != 'false') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && 'windows-latest' || fromJSON('["self-hosted", "Windows", "X64", "clb-ci-windows"]') }}
     timeout-minutes: 60
+    environment: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && 'signing' || '' }}
+    permissions:
+      contents: read
+      id-token: write # to sign in to Azure without a password
+    env:
+      SIGN: ${{ github.repository == 'gpt-cmdr/ras-commander-fast-mesh' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
     steps:
       - name: Require a valid admission receipt
         shell: bash
@@ -120,6 +130,67 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check "maturin==$MATURIN_VERSION"
           python .github/scripts/ci_time.py wheel-build -- python -m maturin build --release --out dist/raw
+
+      # The wheel is taken apart, the engine is signed, and it is packed again, with the new hash in the
+      # wheel's RECORD. Everything after this uses the signed file. netpow32.exe is never signed: the
+      # engine counts results as verified only with the helper whose SHA-256 is built into it
+      # (src/legacy/netpow.rs), and a signature would change that hash.
+      - name: Unpack the engine to sign
+        if: env.SIGN == 'true'
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check wheel==0.45.1
+          python -m wheel unpack dist/raw/*.whl --dest signing/wheel
+          exe=$(ls signing/wheel/*/*.data/scripts/ras-commander-fast-mesh.exe)
+          echo "ENGINE_EXE=$(cygpath -aw "$exe")" >> "$GITHUB_ENV"
+
+      - name: Sign in to Azure
+        if: env.SIGN == 'true'
+        uses: Azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: Sign as CLB Engineering Corporation
+        if: env.SIGN == 'true'
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: https://eus.codesigning.azure.net/
+          signing-account-name: clbengineering
+          certificate-profile-name: clb-public-trust
+          files: ${{ env.ENGINE_EXE }}
+          file-digest: SHA256
+          # The certificate lasts three days; the time stamp keeps the signature valid after that.
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          # Use only the sign-in above.
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+
+      - name: Pack the signed engine again and check it
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m wheel pack (Get-Item signing/wheel/*).FullName --dest-dir dist/raw
+          python -m wheel unpack (Get-Item dist/raw/*.whl).FullName --dest shipped/wheel
+          $programs = @(Get-ChildItem shipped -Recurse -File -Include ras-commander-fast-mesh.exe)
+          if (!$programs) { throw 'no programs found' }
+          foreach ($program in $programs) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $program.FullName
+            $who = $signature.SignerCertificate.Subject
+            if ($signature.Status -ne 'Valid') { throw "$($program.Name): $($signature.Status), $($signature.StatusMessage)" }
+            if ($who -notlike 'CN=CLB Engineering Corporation,*') { throw "$($program.Name): signed by $who" }
+            if (!$signature.TimeStamperCertificate) { throw "$($program.Name): no time stamp" }
+            "$($program.Name): signed by $who"
+          }
 
       - name: Test and sanitize wheel SBOM
         run: |
