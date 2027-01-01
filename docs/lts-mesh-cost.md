@@ -73,6 +73,10 @@ One 2D area of a base-level-engineering model with rain on grid, 500 ft cells an
   times less work. Merging away 70 small cells gave 2.3 times fewer base steps but only 14 % fewer
   cell updates and 14 % less time. Use the ranking to find cells, and a solver run to price them.
 
+These figures were taken before concave cells (at bends of the perimeter) were measured exactly. That
+changes `h_e` by more than 1 % in 85 cells (up to 47 %) and a step limit by more than 1 % in about 50
+(up to 6 %). The smallest `h_e`, the slivers and the base steps are the same.
+
 ### Meshing methods
 
 Same area, by shape only. "Slivers" have `h_e` under 0.05 of the median; "one step" is the work of a

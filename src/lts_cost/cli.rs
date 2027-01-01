@@ -100,6 +100,7 @@ fn section(mesh: &CostMesh, s: &Shape, limits: &[f64], o: &Options, cfl: f64) ->
     Some(json!({
         "active_cells": as_built.active_cells,
         "base_step": as_built.base_step_s,
+        "smallest_limit": order.first().map(|&c| limits[c]),
         "median_limit": median(limits),
         "work_lts": as_built.lts,
         "work_ideal": as_built.ideal,
@@ -117,7 +118,7 @@ fn print_section(title: &str, v: &Value) {
     println!(
         "  cells {}  smallest {:.4}  median {:.4}",
         v["active_cells"],
-        v["worst_cells"][0]["limit"].as_f64().unwrap_or(f64::NAN),
+        f("smallest_limit"),
         f("median_limit")
     );
     println!(
@@ -285,8 +286,53 @@ fn lts_cost(path: &str, rest: &[String]) -> Result<bool, CliError> {
 /// Handle `args` when they name this subcommand.
 pub fn run(args: &[String]) -> Option<Result<bool, CliError>> {
     match args {
+        [cmd, h, ..] if cmd == "lts-cost" && (h == "--help" || h == "-h") => {
+            println!("{USAGE}");
+            Some(Ok(true))
+        }
         [cmd, path, rest @ ..] if cmd == "lts-cost" => Some(lts_cost(path, rest)),
         [cmd] if cmd == "lts-cost" => Some(Err(CliError::usage(USAGE))),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn help_is_not_a_file_name() {
+        for h in ["--help", "-h"] {
+            assert!(matches!(run(&args(&["lts-cost", h])), Some(Ok(true))));
+        }
+        assert!(run(&args(&["mesh", "--help"])).is_none());
+    }
+
+    #[test]
+    fn the_smallest_limit_is_reported_without_a_cell_list() {
+        // Two squares side by side.
+        let mesh = CostMesh {
+            n_cells: 2,
+            centers: vec![[0.5, 0.5], [1.5, 0.5]],
+            face_cells: vec![[0, 1], [0, -1], [0, -1], [0, -1], [1, -1], [1, -1], [1, -1]],
+            face_ends: vec![
+                [[1.0, 0.0], [1.0, 1.0]],
+                [[0.0, 0.0], [1.0, 0.0]],
+                [[1.0, 1.0], [0.0, 1.0]],
+                [[0.0, 1.0], [0.0, 0.0]],
+                [[1.0, 0.0], [2.0, 0.0]],
+                [[2.0, 0.0], [2.0, 1.0]],
+                [[2.0, 1.0], [1.0, 1.0]],
+            ],
+        };
+        let s = shape(&mesh).unwrap();
+        let o = options(&args(&["--worst", "0"])).unwrap();
+        let v = section(&mesh, &s, &[3.0, 2.0], &o, 1.0).unwrap();
+        assert_eq!(v["worst_cells"], json!([]));
+        assert_eq!(v["smallest_limit"], 2.0);
     }
 }

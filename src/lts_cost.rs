@@ -86,8 +86,32 @@ fn interior(mesh: &CostMesh, f: usize) -> Option<(usize, usize)> {
     Some((real(a)?, real(b)?))
 }
 
-/// Areas, centroids and effective lengths. Each cell is summed as the triangles from its centre
-/// to its face chords, which is exact while the centre sees every face (HEC-RAS cells are convex).
+/// Signed area and first moment about `o` of the polygon that `edges` close. The edges come in any
+/// order and direction; `None` when they do not close. Signed, because a cell cut by a bend of the
+/// perimeter can be concave, and its centre then does not see every face.
+fn outline(mut edges: Vec<[[f64; 2]; 2]>, o: [f64; 2]) -> Option<(f64, [f64; 2])> {
+    let (mut area, mut moment) = (0.0, [0.0; 2]);
+    while let Some([start, mut tip]) = edges.pop() {
+        let mut from = start;
+        loop {
+            let (px, py) = (from[0] - o[0], from[1] - o[1]);
+            let (qx, qy) = (tip[0] - o[0], tip[1] - o[1]);
+            let t = 0.5 * (px * qy - qx * py);
+            area += t;
+            moment[0] += t * (px + qx) / 3.0;
+            moment[1] += t * (py + qy) / 3.0;
+            if tip == start {
+                break;
+            }
+            let next = edges.iter().position(|e| e.contains(&tip))?;
+            let [a, b] = edges.swap_remove(next);
+            (from, tip) = if a == tip { (a, b) } else { (b, a) };
+        }
+    }
+    Some((area, moment))
+}
+
+/// Areas, centroids and effective lengths, from the face chords.
 pub fn shape(mesh: &CostMesh) -> Result<Shape, String> {
     let (nc, nf) = (mesh.n_cells, mesh.face_cells.len());
     if mesh.centers.len() < nc || mesh.face_ends.len() != nf {
@@ -97,35 +121,25 @@ pub fn shape(mesh: &CostMesh) -> Result<Shape, String> {
             mesh.face_ends.len()
         ));
     }
-    let mut area = vec![0.0; nc];
-    let mut moment = vec![[0.0; 2]; nc];
-    let mut sides = vec![0u32; nc];
+    let mut edges = vec![Vec::new(); nc];
     for f in 0..nf {
-        let [p, q] = mesh.face_ends[f];
         for c in mesh.face_cells[f] {
-            let Some(c) = usize::try_from(c).ok().filter(|&c| c < nc) else {
-                continue;
-            };
-            let o = mesh.centers[c];
-            let (px, py) = (p[0] - o[0], p[1] - o[1]);
-            let (qx, qy) = (q[0] - o[0], q[1] - o[1]);
-            let t = 0.5 * (px * qy - qx * py).abs();
-            area[c] += t;
-            moment[c][0] += t * (px + qx) / 3.0;
-            moment[c][1] += t * (py + qy) / 3.0;
-            sides[c] += 1;
+            if let Some(e) = usize::try_from(c).ok().and_then(|c| edges.get_mut(c)) {
+                e.push(mesh.face_ends[f]);
+            }
         }
     }
-    let centroid: Vec<[f64; 2]> = (0..nc)
-        .map(|c| {
-            let o = mesh.centers[c];
-            if area[c] > 0.0 {
-                [o[0] + moment[c][0] / area[c], o[1] + moment[c][1] / area[c]]
-            } else {
-                o
-            }
-        })
-        .collect();
+    let sides: Vec<u32> = edges.iter().map(|e| e.len() as u32).collect();
+    let mut area = vec![0.0; nc];
+    let mut centroid = mesh.centers[..nc].to_vec();
+    for (c, e) in edges.into_iter().enumerate() {
+        let o = mesh.centers[c];
+        let (a, m) = outline(e, o).ok_or_else(|| format!("the faces of cell {c} do not close"))?;
+        if a != 0.0 {
+            area[c] = a.abs();
+            centroid[c] = [o[0] + m[0] / a, o[1] + m[1] / a];
+        }
+    }
     let mut sum = vec![0.0; nc];
     let mut face_length = vec![0.0; nf];
     let mut face_dist = vec![0.0; nf];
@@ -596,6 +610,36 @@ mod tests {
         let s = shape(&m).unwrap();
         assert!((s.centroid[4][0] - 15.0).abs() < 1e-12);
         assert!((s.centroid[4][1] - 15.0).abs() < 1e-12);
+    }
+
+    /// An L of three squares and the square in its corner. The second centre lies in the L but
+    /// does not see every face.
+    #[test]
+    fn a_concave_cell_measures_the_same_from_any_centre() {
+        let mut m = grid(&[10.0; 2], 2, 10.0);
+        for c in m.face_cells.iter_mut().flatten() {
+            *c = [-1, 0, 0, 0, 1][(*c + 1) as usize];
+        }
+        let keep: Vec<bool> = m.face_cells.iter().map(|c| c[0] != c[1]).collect();
+        let mut k = keep.iter();
+        m.face_cells.retain(|_| *k.next().unwrap());
+        let mut k = keep.iter();
+        m.face_ends.retain(|_| *k.next().unwrap());
+        m.n_cells = 2;
+        let mut h_e = Vec::new();
+        for centre in [[1.0, 1.0], [18.0, 2.0]] {
+            m.centers = vec![centre, [15.0, 15.0]];
+            let s = shape(&m).unwrap();
+            assert!((s.area[0] - 300.0).abs() < 1e-9, "{}", s.area[0]);
+            for x in s.centroid[0] {
+                assert!((x - 25.0 / 3.0).abs() < 1e-9, "{x}");
+            }
+            h_e.push(s.h_e[0]);
+        }
+        assert!((h_e[0] - h_e[1]).abs() < 1e-9);
+        m.face_cells.pop();
+        m.face_ends.pop();
+        assert!(shape(&m).unwrap_err().contains("do not close"));
     }
 
     #[test]

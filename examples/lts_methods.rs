@@ -55,7 +55,13 @@ fn breaklines(path: &Path) -> Result<Vec<Breakline>, String> {
             _ => Err(format!("{name} is not a table of 32-bit integers")),
         }
     };
-    let (info, parts) = (ints("Polyline Info")?, ints("Polyline Parts")?);
+    let info = ints("Polyline Info")?;
+    // A line without parts is one part, and a file without any need not have the table.
+    let parts = if info.as_chunks::<4>().0.iter().any(|i| i[3] > 0) {
+        ints("Polyline Parts")?
+    } else {
+        Vec::new()
+    };
     let points = match f
         .read_numeric(&format!("{GROUP}/Polyline Points"), None)
         .map_err(|e| e.to_string())?
@@ -83,10 +89,14 @@ fn breaklines(path: &Path) -> Result<Vec<Breakline>, String> {
                 protection_radius: number(radius, r).map(|x| x as i64),
             },
             points: points[i[0]..i[0] + i[1]].to_vec(),
-            parts: parts[i[2]..i[2] + i[3]]
-                .iter()
-                .map(|p| [p[0] as i64, p[1] as i64])
-                .collect(),
+            parts: if i[3] == 0 {
+                vec![[0, i[1] as i64]]
+            } else {
+                parts[i[2]..i[2] + i[3]]
+                    .iter()
+                    .map(|p| [p[0] as i64, p[1] as i64])
+                    .collect()
+            },
         })
         .collect())
 }
@@ -104,10 +114,12 @@ fn load(path: &Path, area: &str, lines: bool) -> Result<ReferenceFixture, String
 }
 
 fn mesh(fx: &ReferenceFixture, method: &str) -> Result<MeshTopology, String> {
+    if method.trim_end_matches("-lines") == "stored" {
+        return fx.topology_with_hec_faces().map_err(|e| e.to_string());
+    }
     let inputs = fx.inputs.as_ref().ok_or("no mesher inputs")?;
     let settings = LegacyMeshSettings::from_fixture(inputs).map_err(|e| e.to_string())?;
     match method.trim_end_matches("-lines") {
-        "stored" => fx.topology_with_hec_faces().map_err(|e| e.to_string()),
         kind @ ("seeds" | "repaired") => {
             let lines = compare::enforced_lines(inputs);
             let opts = LegacyOptions::from_settings(&settings);

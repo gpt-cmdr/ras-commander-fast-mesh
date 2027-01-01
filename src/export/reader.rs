@@ -180,9 +180,12 @@ impl Hdf {
         width: usize,
     ) -> Result<Vec<T>, ExportError> {
         let (r, w) = (row as u64, width as u64);
+        let end = r
+            .checked_add(1)
+            .ok_or_else(|| self.err(path, format!("there is no row {row}")))?;
         let a = self
             .s
-            .read_numeric(path, Some(&[Slice::new(r, r + 1, 1), Slice::new(0, w, 1)]))
+            .read_numeric(path, Some(&[Slice::new(r, end, 1), Slice::new(0, w, 1)]))
             .map_err(|e| self.err(path, e))?;
         T::from_values(a.values).map_err(|v| self.err(path, format!("stored as {}", kind_name(&v))))
     }
@@ -1663,6 +1666,13 @@ mod tests {
         assert_eq!(rows[0].parts, vec![[0, 3]]);
         assert_eq!(rows[0].attributes["Name"], "bl");
         assert_eq!(rows[0].attributes["X"], 0.0);
+        // One row of a dataset; a row past the end is refused, the last index included.
+        let f = Hdf::open(&ok).unwrap();
+        let points = format!("{GROUP}/Polyline Points");
+        assert_eq!(f.row::<f64>(&points, 2, 2).unwrap(), [2.0, 1.0]);
+        assert!(f.row::<f64>(&points, 3, 2).is_err());
+        assert!(f.row::<f64>(&points, usize::MAX, 2).is_err());
+        drop(f);
         // Without a Parts dataset the row is one part.
         let np = table("noparts", &[0, 3, 0, 0], (&pts, [3, 2]), None);
         assert_eq!(

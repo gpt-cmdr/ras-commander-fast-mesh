@@ -28,4 +28,16 @@ Measured 2026-12-31 on quiet 4-core Linux nodes: Rust 1.99.1, `hdf` feature, `CA
 | tests at optimization level 1, line tables | 57.3 s | 26.5 s | 84 s |
 | **slow search fixed, level 0, line tables** | 17.4 s | 29.5 s | 47 s |
 
-One test, `size_sources_tree_matches_ring_search`, took 102 s. Its reference search walked the whole square for every ring instead of the border. The code is fixed; the test and its queries are unchanged. `ci.yml` sets `line-tables-only` debug info, and the optimization level stays 0: a higher one costs more to build than it saves. Look at the slowest tests (`--report-time`) before changing profiles or splitting jobs. The effect on the GitHub runners, Windows included, still has to be read from their own timing receipts.
+One test, `size_sources_tree_matches_ring_search`, took 102 s. Its reference search walked the whole square for every ring instead of the border. The code is fixed; the test and its queries are unchanged. `ci.yml` sets `line-tables-only` debug info, and the optimization level stays 0: a higher one costs more to build than it saves. Look at the slowest tests (`--report-time`) before changing profiles or splitting jobs. 
+
+On the GitHub runners, whole jobs in seconds, one run each (the pull request before, 2026-12-31, and this change, 2027-01-01):
+
+| job | before | after |
+|---|---|---|
+| linux / default | 275 | 86 |
+| linux / hdf | 256 | 127 |
+| windows / default | 217 | 181 |
+| windows / hdf | 305 | 167 |
+| windows / hdf5 | 323 | 393 |
+
+The `hdf5` job spent 209 s in clippy, which comes first. The changed profile variables gave it a new cache key, so a cold HDF5 build is the likely reason; compare a later run with a warm cache.
