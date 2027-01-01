@@ -79,11 +79,22 @@ pub fn off_center(mesh: &CostMesh, side: &[f64], seeds: &[Point]) -> Result<usiz
         .count())
 }
 
-/// Whether two perimeters have the same vertices, whatever the start and the direction. HEC-RAS
-/// stores them differently in the text and the HDF.
+/// Whether two perimeters are the same ring, whatever its start and direction. HEC-RAS stores it
+/// differently in the text and the HDF.
 pub fn same_perimeter(a: &[Point], b: &[Point]) -> bool {
-    let grid = PointGrid::new(b, 100.0);
-    a.len() == b.len() && (a.iter()).all(|&p| grid.nearest(b, p).is_some_and(|(_, d)| d < 0.01))
+    let near = |p: Point, q: Point| crate::geom::distance(p, q) < 0.01;
+    // Without the closing vertex.
+    let open = |r: &[Point]| match r {
+        [first, .., last] if near(*first, *last) => r.len() - 1,
+        _ => r.len(),
+    };
+    let n = open(a);
+    if n == 0 || n != open(b) {
+        return false;
+    }
+    (0..n).filter(|&s| near(a[0], b[s])).any(|s| {
+        (0..n).all(|i| near(a[i], b[(s + i) % n])) || (0..n).all(|i| near(a[i], b[(s + n - i) % n]))
+    })
 }
 
 /// Put the two sets of seeds together. `side` is the side of each coarse cell, as the root of its
@@ -239,7 +250,12 @@ mod tests {
             [10.0, 10.0],
         ];
         assert!(same_perimeter(&a, &turned));
-        assert!(!same_perimeter(&a, &a[..4]));
+        // The closing vertex may be left out, but no other, and the order counts.
+        assert!(same_perimeter(&a, &a[..4]));
+        assert!(!same_perimeter(&a, &a[..3]));
+        let crossed = [a[0], a[2], a[1], a[3], a[0]];
+        assert!(!same_perimeter(&a, &crossed));
+        assert!(!same_perimeter(&[], &[]));
         let mut moved = a;
         moved[2][0] = 11.0;
         assert!(!same_perimeter(&a, &moved));
