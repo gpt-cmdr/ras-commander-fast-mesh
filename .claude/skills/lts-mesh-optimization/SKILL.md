@@ -43,7 +43,8 @@ LTS Mode 2 is experimental. It is not HEC-RAS and never a regulatory result; say
 ## Diffusion-wave time step
 
 Allow three halvings of a 1 minute step (7.5 s floor). To check a model, run it once more with four and
-compare crests in feet by cell. Converged iterations do not prove the step is small enough.
+compare crests in feet by cell, from `Maximum Water Surface`; hourly rows hide most of the error.
+Converged iterations do not prove the step is small enough.
 
 ## Choosing a method
 

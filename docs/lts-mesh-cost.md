@@ -140,15 +140,15 @@ solves the full momentum equation, so the two are not the same job.
 
 The plans use a 1 minute step, and the Courant controller may halve it twice (15 s). Each run below
 changes only the number of halvings. Every step converged, and the largest volume error was
-0.012 %. Differences are crest stage against the run with a 3.75 s floor.
+0.012 %. Differences are crest stage, the maximum over all steps, against the run with a 3.75 s floor.
 
 | cells | halvings | floor | steps | wall, 1 core | p95, ft | p99, ft | largest, ft | cells over 0.1 ft |
 |---|---|---|---|---|---|---|---|---|
-| 53,134 (48 h) | 2 | 15 s | 8,839 | 696 s | 0.017 | 0.026 | 1.25 | 25 |
-| | 3 | 7.5 s | 15,928 | 1,043 s | 0.006 | 0.008 | 0.76 | 6 |
+| 53,134 (48 h) | 2 | 15 s | 8,839 | 696 s | 0.025 | 0.040 | 2.36 | 75 |
+| | 3 | 7.5 s | 15,928 | 1,043 s | 0.008 | 0.012 | 1.09 | 8 |
 | | 4 | 3.75 s | 27,670 | 1,514 s | | | | |
-| 273,628 (16 h) | 2 | 15 s | 3,684 | 4,192 s | 0.033 | 0.108 | 7.23 | 3,254 (1.2 %) |
-| | 3 | 7.5 s | 7,105 | 6,493 s | 0.009 | 0.025 | 6.27 | 478 (0.2 %) |
+| 273,628 (16 h) | 2 | 15 s | 3,684 | 4,192 s | 0.106 | 0.395 | 8.67 | 14,448 (5.3 %) |
+| | 3 | 7.5 s | 7,105 | 6,493 s | 0.027 | 0.054 | 4.62 | 456 (0.2 %) |
 | | 4 | 3.75 s | 13,089 | 9,923 s | | | | |
 
 - **Control:** two halvings reproduce the stored HEC-RAS result to 0.001 ft in every cell.
@@ -159,10 +159,13 @@ changes only the number of halvings. Every step converged, and the largest volum
   unused halving costs nothing.
 - Errors peak on the rising limb (hours 11 to 13) and fade after the crest.
 
-- **A high Courant number does not mark the cells that are wrong.** At the 15 s floor, 2 cells of the
-  53,134 and 6,382 of the 273,628 ever pass Courant 1.5. They hold none of the 25 and 35 of the 3,254
-  cells whose crest is off by more than 0.1 ft. So small or fast cells shorten the step for all
-  without being where the error is, and refining in time there is not enough.
+- **Take the crest from `Maximum Water Surface`, not from the hourly rows.** An earlier version of this
+  page used the rows. It gave 25 and 3,254 cells over 0.1 ft at the 15 s floor instead of 75 and 14,448.
+- **The Courant number that halves the step does not mark the cells that are wrong.** At the 15 s
+  floor, 2 cells of the 53,134 and 6,382 of the 273,628 ever pass Courant 1.5. They hold none of the 75
+  and 179 of the 14,448 cells whose crest is off by more than 0.1 ft. On the larger mesh a limit of 0.5
+  would catch 87 % of them, but it also marks 36 % of all wet cells, and on the smaller mesh it catches
+  none.
 
 **Use three halvings (7.5 s floor)**: 1.5 times the run time of two. Two are enough for mean results
 at 500 ft cells. Use four to check a model once, or where a few cells decide the answer. The
