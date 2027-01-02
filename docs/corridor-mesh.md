@@ -105,7 +105,7 @@ times are good to some tens of percent.
   are coarse and their lines were shortened; which of the two does it was not separated.
 
 The same meshes against a finer one: a corridor from the original with every spacing divided by 1.45
-(246,293 cells, 5,466 s). Only 0.3 % of its deep area has the same cells as the original or the
+and its seeds generated anew (246,293 cells, 5,466 s). Only 0.3 % of its deep area has the same cells as the original or the
 corridor.
 
 | mesh | deep: median / p95, ft | deep: over 1 ft | shallow: median / p95, ft | shallow: over 1 ft |
