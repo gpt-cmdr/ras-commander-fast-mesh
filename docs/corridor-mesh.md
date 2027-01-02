@@ -55,19 +55,24 @@ maximum over all steps, against the finest mesh at the centres of its flooded ce
 | 305 ft | 138,699 | 2,361 s | 0.52 / 2.28 | 26 % | 0.78 / 4.36 | 40 % |
 | **corridor A** | 164,936 | 2,800 s | 0.09 / 0.44 | 1 % | 0.20 / 3.00 | 13 % |
 | **`corridor`, default 0.35 ft** | 164,196 | 3,342 s | 0.10 / 0.47 | 1 % | 0.21 / 2.88 | 13 % |
+| finest, every spacing x 1.58 | 188,642 | 3,792 s | 0.34 / 1.41 | 13 % | 0.45 / 3.58 | 22 % |
 | **`corridor`, 0.25 ft** | 204,336 | 4,405 s | 0.12 / 0.39 | 1 % | 0.18 / 1.78 | 9 % |
 | 200 ft | 320,251 | 9,195 s | 0.41 / 1.90 | 17 % | 0.28 / 1.62 | 12 % |
 | finest: 200 ft, breaklines 100 and 50 ft | 413,150 | 15,289 s | | | | |
 
-Peak outflow: 198,900 cfs at 500 ft, 194,700 at 305 ft, 201,300 at 200 ft, 216,700 and 219,900 for
-corridor B and A, 220,300 and 221,000 for the two meshes of the command, 220,500 for the finest mesh.
+Peak outflow: 198,900 cfs at 500 ft, 194,700 at 305 ft, 201,300 at 200 ft, 202,800 for the finest
+with every spacing x 1.58, 216,700 and 219,900 for corridor B and A, 220,300 and 221,000 for the two
+meshes of the command, 220,500 for the finest mesh.
 Corridor A and B were made by hand before the command existed. The two meshes of the command shared a
 node with another job, so their times are high.
 
-- **With fewer cells than the 305 ft mesh, corridor B has a third of its median error.** The 200 to
-  500 ft meshes use one size everywhere, breaklines too, while the corridors keep the 100 and 50 ft
-  cells of the finest mesh along the lines. Part of the gain may be that. The second area below has
-  the fair comparison, this one does not yet.
+- The fair comparison is the finest mesh with every spacing 1.58 times as large: the 200 to 500 ft
+  meshes use one size everywhere, breaklines too. **It is 0.34 ft off, the mesh of the command 0.10 ft
+  with fewer cells.** But 92 % of the deep area has the same cells in the finest mesh and in corridor A,
+  and the command's meshes are made the same way.
+- **Against the 200 ft mesh, which has the same cells in only 5 % of the deep area, the two are level**: 0.38 ft and
+  0.36 ft. The finest mesh is 0.40 ft off there, so the 200 ft mesh is too coarse to tell them apart.
+  The second area below has a finer judge, this one does not yet.
 - **Corridor A gives the deep crests of the finest mesh to 0.09 ft in the median, in under a fifth of
   the time.** One cell in twenty is off by more than 0.44 ft.
 - With local time stepping (fast-unsteady Mode 2, experimental, not HEC-RAS) the result is the same:
@@ -105,8 +110,8 @@ times are good to some tens of percent.
   are coarse and their lines were shortened; which of the two does it was not separated.
 
 The same meshes against a finer one: a corridor from the original with every spacing divided by 1.45
-and its seeds generated anew (246,293 cells, 5,466 s). Only 0.3 % of its deep area has the same cells as the original or the
-corridor.
+and its seeds generated anew (246,293 cells, 5,466 s). Only 0.3 % of its deep
+area has the same cells as the original or the corridor.
 
 | mesh | deep: median / p95, ft | deep: over 1 ft | shallow: median / p95, ft | shallow: over 1 ft |
 |---|---|---|---|---|
@@ -116,8 +121,8 @@ corridor.
 | 260 ft | 3.31 / 10.66 | 87 % | 1.65 / 8.31 | 68 % |
 
 - **Judged by a mesh that shares almost no fine cells with either, the corridor is as good as the
-  original in deep water**, with half the cells and a third of the time. Two fine meshes still differ by a third of
-  a foot in the median.
+  original in deep water**, with half the cells and a third of the time. Two fine meshes still
+  differ by a third of a foot in the median.
 - The judge and the corridor have the same coarse cells outside, which favours the corridor there.
 
 ### How far to trust this
@@ -125,7 +130,7 @@ corridor.
 - **Two neighbouring areas and one kind of storm.** Check the recipe on your model before relying on
   it.
 - **The corridor meshes share their fine cells with the reference, which favours them.** Against the
-  200 ft mesh, which shares no fine cells with them, corridor A is 0.36 ft off in the median and the
+  200 ft mesh, which shares few fine cells with them, corridor A is 0.36 ft off in the median and the
   finest mesh itself 0.40 ft. So A is as good as the finest mesh, but two fine meshes differ by that
   much.
 - **Shallow flooding is the weak spot.** At the default limit the corridor covers 80 % of it. At
