@@ -56,7 +56,8 @@ geometry where that run holds water, and mesh with `--seeds stored --repair
 - It serves the diffusion wave and LTS alike: both need the same mesh.
 - Compare with a uniform mesh of about as many cells, in feet at flooded cells only. On a hillside the
   stage of a coarse cell is not comparable with that of a small one.
-- Say that it was measured on one watershed. Check shallow flooding (1 to 3 ft) separately.
+- Say that it was measured on one watershed. Check shallow flooding (1 to 3 ft)
+  separately, and use `--min-depth 0.25` (ft) where it matters.
 
 ## Choosing a method
 

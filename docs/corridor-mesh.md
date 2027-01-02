@@ -39,7 +39,7 @@ ras-commander-fast-mesh mesh <new.g##> --seeds stored --repair \
 ## Measured
 
 One base-level-engineering area (13 billion square feet, 2,940 breaklines, 1 % storm on the grid,
-48 h), HEC-RAS 6.6, diffusion wave, two cores. Measured 2027-01-01. Differences are crest stage, the
+48 h), HEC-RAS 6.6, diffusion wave, two cores. Measured 2027-01-01 and 02. Differences are crest stage, the
 maximum over all steps, against the finest mesh at the centres of its flooded cells, weighted by area.
 "Deep" is a mean depth over 3 ft (3.1 % of the area), "shallow" 1 to 3 ft (1.6 %).
 
@@ -50,11 +50,15 @@ maximum over all steps, against the finest mesh at the centres of its flooded ce
 | **corridor B** | 116,240 | 1,856 s | 0.17 / 0.71 | 3 % | 0.34 / 5.48 | 28 % |
 | 305 ft | 138,699 | 2,361 s | 0.52 / 2.28 | 26 % | 0.78 / 4.36 | 40 % |
 | **corridor A** | 164,936 | 2,800 s | 0.09 / 0.44 | 1 % | 0.20 / 3.00 | 13 % |
+| **`corridor`, default 0.35 ft** | 164,196 | 3,342 s | 0.10 / 0.47 | 1 % | 0.21 / 2.88 | 13 % |
+| **`corridor`, 0.25 ft** | 204,336 | 4,405 s | 0.12 / 0.39 | 1 % | 0.18 / 1.78 | 9 % |
 | 200 ft | 320,251 | 9,195 s | 0.41 / 1.90 | 17 % | 0.28 / 1.62 | 12 % |
 | finest: 200 ft, channels 100 ft | 413,150 | 15,289 s | | | | |
 
 Peak outflow: 198,900 cfs at 500 ft, 194,700 at 305 ft, 201,300 at 200 ft, 216,700 and 219,900 for
-corridor B and A, 220,500 for the finest mesh.
+corridor B and A, 220,300 and 221,000 for the two meshes of the command, 220,500 for the finest mesh.
+Corridor A and B were made by hand before the command existed. The two meshes of the command shared a
+node with another job, so their times are high.
 
 - **With fewer cells than the 305 ft mesh, corridor B has a third of its median error.**
 - **Corridor A gives the deep crests of the finest mesh to 0.09 ft in the median, in under a fifth of
@@ -70,11 +74,12 @@ corridor B and A, 220,500 for the finest mesh.
   200 ft mesh, which shares no fine cells with them, corridor A is 0.36 ft off in the median and the
   finest mesh itself 0.40 ft. So A is as good as the finest mesh, but two fine meshes differ by that
   much.
-- **Shallow flooding is the weak spot.** Corridor A covers 79 % of it.
-- **The tested meshes are not the default.** They were chosen by hourly water levels, over 0.25 ft (A)
-  and 0.5 ft (B). `Maximum Water Surface` is higher, so the default is 0.35 ft: nearly as many cells as
-  A (159,300 against 160,100 seeds expected), 93 % of its coarse cells, and the same cover of the
-  flooded area.
+- **Shallow flooding is the weak spot.** At the default limit the corridor covers 80 % of it. At
+  0.25 ft it covers 87 % for a third more time, and the 95th percentile there falls from 2.9 to 1.8 ft,
+  near the 1.6 ft of the 200 ft mesh.
+- Corridor A and B were chosen by hourly water levels, over 0.25 ft (A) and 0.5 ft (B). `Maximum Water
+  Surface` is higher, so the same limit gives a larger corridor. The default of 0.35 ft picks 93 % of
+  the coarse cells of A and does as well.
 
 ### What was tried and refuted
 
