@@ -66,15 +66,17 @@ fn centers<'a>(mesh: &'a CostMesh, side: &[f64]) -> Result<&'a [Point], String> 
         .ok_or_else(|| "the cell sides do not fit the coarse mesh".into())
 }
 
-/// How many seeds are not at the centre of a cell. None are when the mesh was made from them.
+/// How many seeds are not at the centre of a cell, or at one that already has a seed. None are when
+/// the mesh was made from them.
 pub fn off_center(mesh: &CostMesh, side: &[f64], seeds: &[Point]) -> Result<usize, String> {
     let centers = centers(mesh, side)?;
     let grid = PointGrid::new(centers, crate::lts_cost::median(side).unwrap_or(1.0));
+    let mut taken = vec![false; centers.len()];
     Ok(seeds
         .iter()
         .filter(|&&s| {
             grid.nearest(centers, s)
-                .is_none_or(|(c, d)| d > 0.01 * side[c])
+                .is_none_or(|(c, d)| d > 0.01 * side[c] || std::mem::replace(&mut taken[c], true))
         })
         .count())
 }
@@ -230,6 +232,9 @@ mod tests {
             off_center(&m, &[10.0; 4], &[[5.05, 5.0], [5.2, 5.0]]),
             Ok(1)
         );
+        // Two seeds in one cell leave another without.
+        let c = &m.centers;
+        assert_eq!(off_center(&m, &[10.0; 4], &[c[0], c[0], c[2], c[3]]), Ok(1));
         assert!(off_center(&m, &[10.0; 5], &[]).is_err());
     }
 

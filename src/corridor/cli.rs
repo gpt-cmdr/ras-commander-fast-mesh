@@ -126,6 +126,9 @@ mod with_hdf {
                     )));
                 }
             }
+            if Path::new(o).is_dir() {
+                return Err(CliError::usage(format!("the output {o} is a folder")));
+            }
             if !overwrite && Path::new(o).exists() {
                 return Err(CliError::new(
                     ErrorCode::Io,
@@ -193,7 +196,7 @@ mod with_hdf {
         if from.seeds.len() != m.n_cells || off > 0 {
             return Err(input(format!(
                 "{coarse} is not the geometry of {path}: {} seeds for {} cells, {off} not at a \
-                 cell centre",
+                 cell centre of their own",
                 from.seeds.len(),
                 m.n_cells
             )));
@@ -292,6 +295,8 @@ mod with_hdf {
             assert!(check_outputs(&[&g, &j], &[&a], false).is_ok());
             assert!(check_outputs(&[&g, &a], &[&a], true).is_err());
             assert!(check_outputs(&[&g, &g], &[&a], true).is_err());
+            let folder = d.display().to_string();
+            assert!(check_outputs(&[&g, &folder], &[&a], true).is_err());
             // A report that cannot be written leaves no geometry behind.
             let nowhere = at("none/new.json");
             let files = |j: &str| [(g.clone(), b"g".to_vec()), (j.to_string(), b"{}".to_vec())];
