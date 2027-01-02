@@ -56,8 +56,13 @@ geometry where that run holds water, and mesh with `--seeds stored --repair
 - It serves the diffusion wave and LTS alike: both need the same mesh.
 - Compare with a uniform mesh of about as many cells, in feet at flooded cells only. On a hillside the
   stage of a coarse cell is not comparable with that of a small one.
-- Say that it was measured on one watershed. Check shallow flooding (1 to 3 ft)
-  separately, and use `--min-depth 0.25` (ft) where it matters.
+- Coarsen the breakline spacings of that uniform mesh too, by the same factor. One size everywhere is
+  an unfair comparison when the original is finer along its lines.
+- "Use the same face" from HEC-RAS: two boundary condition lines are less than a coarse cell apart.
+  Shorten one in the coarse text.
+- Say that it was measured on two neighbouring areas, against meshes that share its fine cells: it
+  reproduces the fine mesh and does not show that the fine mesh is right. Check shallow flooding
+  (1 to 3 ft) separately, and use `--min-depth 0.25` (ft) where it matters.
 
 ## Choosing a method
 

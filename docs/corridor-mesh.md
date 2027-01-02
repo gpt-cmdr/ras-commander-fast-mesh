@@ -34,6 +34,10 @@ ras-commander-fast-mesh mesh <new.g##> --seeds stored --repair \
   fine perimeter differs. It does not compare breaklines: the new mesh follows those of the coarse text.
 - Beside a breakline a seed can be nearer to the centre of the cell across it, and is then treated as
   part of that cell. The meshes below were made the same way.
+- Keep the ends of neighbouring boundary condition lines at least one cell apart in the coarse text.
+  Where two lines claim the same face, HEC-RAS refuses the geometry ("use the same face"). The second
+  area below needed 700 ft between the lines at 500 ft cells. The new mesh takes its boundary lines
+  from the coarse text, so shortened lines stay shortened: compare the edge outflows.
 - Needs the `hdf` feature.
 
 ## Measured
@@ -53,23 +57,58 @@ maximum over all steps, against the finest mesh at the centres of its flooded ce
 | **`corridor`, default 0.35 ft** | 164,196 | 3,342 s | 0.10 / 0.47 | 1 % | 0.21 / 2.88 | 13 % |
 | **`corridor`, 0.25 ft** | 204,336 | 4,405 s | 0.12 / 0.39 | 1 % | 0.18 / 1.78 | 9 % |
 | 200 ft | 320,251 | 9,195 s | 0.41 / 1.90 | 17 % | 0.28 / 1.62 | 12 % |
-| finest: 200 ft, channels 100 ft | 413,150 | 15,289 s | | | | |
+| finest: 200 ft, breaklines 100 and 50 ft | 413,150 | 15,289 s | | | | |
 
 Peak outflow: 198,900 cfs at 500 ft, 194,700 at 305 ft, 201,300 at 200 ft, 216,700 and 219,900 for
 corridor B and A, 220,300 and 221,000 for the two meshes of the command, 220,500 for the finest mesh.
 Corridor A and B were made by hand before the command existed. The two meshes of the command shared a
 node with another job, so their times are high.
 
-- **With fewer cells than the 305 ft mesh, corridor B has a third of its median error.**
+- **With fewer cells than the 305 ft mesh, corridor B has a third of its median error.** The 200 to
+  500 ft meshes use one size everywhere, breaklines too, while the corridors keep the 100 and 50 ft
+  cells of the finest mesh along the lines. Part of the gain may be that. The second area below has
+  the fair comparison, this one does not yet.
 - **Corridor A gives the deep crests of the finest mesh to 0.09 ft in the median, in under a fifth of
   the time.** One cell in twenty is off by more than 0.44 ft.
 - With local time stepping (fast-unsteady Mode 2, experimental, not HEC-RAS) the result is the same:
   corridor A is 0.09 ft from the finest mesh in the median of the deep cells, the 305 ft mesh 0.52 ft
   (hourly crests). It took 11 minutes on a small GPU against 24 for the finest mesh, and 4 for 305 ft.
 
+### A second area
+
+The next area downstream (9.2 billion square feet, 1,676 breaklines, the same kind of storm plus a
+river inflow of 291,000 cfs, 48 h), measured 2027-01-02 in the same way. The reference is the original
+mesh: 200 ft cells, 100 ft along most breaklines and 50 ft along 91 of them. "Deep" is 6.7 % of this
+area, "shallow" 2.8 %.
+
+| mesh | cells | solve | deep: median / p95, ft | deep: over 1 ft | shallow: median / p95, ft | shallow: over 1 ft | peak outflow, cfs |
+|---|---|---|---|---|---|---|---|
+| 500 ft | 40,552 | 422 s | 3.57 / 17.34 | 90 % | 2.92 / 22.23 | 81 % | 268,900 |
+| 300 ft | 105,974 | 1,557 s | 3.69 / 11.06 | 89 % | 1.96 / 10.90 | 72 % | 286,900 |
+| 260 ft | 139,535 | 3,535 s | 3.59 / 9.90 | 89 % | 1.73 / 8.94 | 68 % | 288,300 |
+| original, every spacing x 1.45 | 156,503 | 3,953 s | 2.39 / 11.78 | 85 % | 1.26 / 8.70 | 58 % | 277,100 |
+| **`corridor`, default 0.35 ft** | 141,066 | 3,150 s | 0.03 / 0.54 | 1 % | 0.27 / 10.14 | 23 % | 289,500 |
+| original | 292,677 | 9,053 s | | | | | 290,200 |
+
+The 500, 300 and 260 ft meshes use one size everywhere, breaklines too. The fair comparison is the
+original with every spacing 1.45 times as large. Most runs shared a node with other jobs, so the
+times are good to some tens of percent.
+
+- **The corridor gives the original's deep crests in about a third of its time.** A mesh of about as
+  many cells, coarsened evenly, does not.
+- **This shows that the corridor reproduces the original, not that the original is right.** 99 % of the
+  deep area has the very same cells in both. That evenly coarser cells move the deep crests by 2.4 ft
+  suggests that the original may be too coarse as well.
+- **Where it keeps coarse cells it is worse than the evenly coarsened mesh.** A quarter of the shallow
+  area (23 %) has other cells than the original. There 72 % is over 1 ft off, against 61 % for the
+  evenly coarsened mesh. At mean depths of 0.3 to 1 ft, 59 % of the whole class is over 1 ft off.
+- The two normal-depth edges let out 28 % and 34 % more at the peak than in the original. Their cells
+  are coarse and their lines were shortened; which of the two does it was not separated.
+
 ### How far to trust this
 
-- **One watershed and one storm.** Check the recipe on your model before relying on it.
+- **Two neighbouring areas and one kind of storm.** Check the recipe on your model before relying on
+  it.
 - **The corridor meshes share their fine cells with the reference, which favours them.** Against the
   200 ft mesh, which shares no fine cells with them, corridor A is 0.36 ft off in the median and the
   finest mesh itself 0.40 ft. So A is as good as the finest mesh, but two fine meshes differ by that

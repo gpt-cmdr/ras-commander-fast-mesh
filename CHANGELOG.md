@@ -11,7 +11,8 @@
 - **`corridor`: fine cells only where water collects.** Takes the seeds of a fine geometry where a
   coarse run holds water and the coarse seeds elsewhere, and writes geometry text to mesh from. On one
   model, 165,000 such cells gave the deep crests of a 413,000-cell mesh to 0.09 ft in the median in
-  under a fifth of the time. Library: `corridor`. See [corridor-mesh](docs/corridor-mesh.md).
+  under a fifth of the time; on a second one, 141,000 cells gave those of a 293,000-cell mesh to
+  0.03 ft in about a third. Library: `corridor`. See [corridor-mesh](docs/corridor-mesh.md).
 - `ras-commander-fast-mesh.exe` in the Windows wheel is signed by CLB Engineering Corporation.
   `netpow32.exe` is not: the engine counts results as verified only with the helper whose SHA-256 is
   built into it, and a signature would change that hash.
