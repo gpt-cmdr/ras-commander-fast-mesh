@@ -70,8 +70,8 @@ node with another job, so their times are high.
   meshes use one size everywhere, breaklines too. **It is 0.34 ft off, the mesh of the command 0.10 ft
   with fewer cells.** But 92 % of the deep area has the same cells in the finest mesh and in corridor A,
   and the command's meshes are made the same way.
-- **Against the 200 ft mesh, which has the same cells in only 5 % of the deep area, the two are level**: 0.38 ft and
-  0.36 ft. The finest mesh is 0.40 ft off there, so the 200 ft mesh is too coarse to tell them apart.
+- **Against the 200 ft mesh, which has the same cells in only 5 % of the deep area, the two are
+  level**: 0.38 ft and 0.36 ft. The finest mesh is 0.40 ft off there, so the 200 ft mesh is too coarse to tell them apart.
   The second area below has a finer judge, this one does not yet.
 - **Corridor A gives the deep crests of the finest mesh to 0.09 ft in the median, in under a fifth of
   the time.** One cell in twenty is off by more than 0.44 ft.
@@ -127,6 +127,9 @@ area has the same cells as the original or the corridor.
 
 ### How far to trust this
 
+- "Every spacing" leaves out one refinement region in each area (0.3 % of it), 50 ft in all meshes: its
+  spacing is in the geometry HDF, not in the text. Without the region no median of the deep cells
+  moves by more than 0.04 ft.
 - **Two neighbouring areas and one kind of storm.** Check the recipe on your model before relying on
   it.
 - **The corridor meshes share their fine cells with the reference, which favours them.** Against the
