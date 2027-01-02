@@ -105,7 +105,8 @@ times are good to some tens of percent.
   are coarse and their lines were shortened; which of the two does it was not separated.
 
 The same meshes against a finer one: a corridor from the original with every spacing divided by 1.45
-(246,293 cells, 5,466 s), whose fine cells are not those of any mesh in the table.
+(246,293 cells, 5,466 s). Only 0.3 % of its deep area has the same cells as the original or the
+corridor.
 
 | mesh | deep: median / p95, ft | deep: over 1 ft | shallow: median / p95, ft | shallow: over 1 ft |
 |---|---|---|---|---|
@@ -114,8 +115,8 @@ The same meshes against a finer one: a corridor from the original with every spa
 | original, every spacing x 1.45 | 2.02 / 12.64 | 80 % | 1.28 / 8.12 | 59 % |
 | 260 ft | 3.31 / 10.66 | 87 % | 1.65 / 8.31 | 68 % |
 
-- **Judged by a mesh that shares no fine cells with either, the corridor is as good as the original in
-  deep water**, with half the cells and a third of the time. Two fine meshes still differ by a third of
+- **Judged by a mesh that shares almost no fine cells with either, the corridor is as good as the
+  original in deep water**, with half the cells and a third of the time. Two fine meshes still differ by a third of
   a foot in the median.
 - The judge and the corridor have the same coarse cells outside, which favours the corridor there.
 
