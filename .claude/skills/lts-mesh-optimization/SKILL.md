@@ -60,9 +60,9 @@ geometry where that run holds water, and mesh with `--seeds stored --repair
   an unfair comparison when the original is finer along its lines.
 - "Use the same face" from HEC-RAS: two boundary condition lines are less than a coarse cell apart.
   Shorten one in the coarse text.
-- Say that it was measured on two neighbouring areas, against meshes that share its fine cells: it
-  reproduces the fine mesh and does not show that the fine mesh is right. Check shallow flooding
-  (1 to 3 ft) separately, and use `--min-depth 0.25` (ft) where it matters.
+- It reproduces the fine mesh and is no better than it. To judge the fine mesh, run a second corridor
+  from a geometry with every spacing divided by about 1.5, and compare.
+- Say that it was measured on two neighbouring areas. Check shallow flooding (1 to 3 ft) separately, and use `--min-depth 0.25` (ft) where it matters.
 
 ## Choosing a method
 

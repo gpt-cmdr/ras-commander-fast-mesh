@@ -96,14 +96,28 @@ times are good to some tens of percent.
 
 - **The corridor gives the original's deep crests in about a third of its time.** A mesh of about as
   many cells, coarsened evenly, does not.
-- **This shows that the corridor reproduces the original, not that the original is right.** 99 % of the
-  deep area has the very same cells in both. That evenly coarser cells move the deep crests by 2.4 ft
-  suggests that the original may be too coarse as well.
+- 99 % of the deep area has the very same cells in both, so this table shows that the corridor
+  reproduces the original, not that the original is right. The next table answers that.
 - **Where it keeps coarse cells it is worse than the evenly coarsened mesh.** A quarter of the shallow
   area (23 %) has other cells than the original. There 72 % is over 1 ft off, against 61 % for the
   evenly coarsened mesh. At mean depths of 0.3 to 1 ft, 59 % of the whole class is over 1 ft off.
 - The two normal-depth edges let out 28 % and 34 % more at the peak than in the original. Their cells
   are coarse and their lines were shortened; which of the two does it was not separated.
+
+The same meshes against a finer one: a corridor from the original with every spacing divided by 1.45
+(246,293 cells, 5,466 s), whose fine cells are not those of any mesh in the table.
+
+| mesh | deep: median / p95, ft | deep: over 1 ft | shallow: median / p95, ft | shallow: over 1 ft |
+|---|---|---|---|---|
+| original | 0.34 / 2.85 | 12 % | 0.67 / 4.55 | 36 % |
+| **`corridor`, default 0.35 ft** | 0.32 / 2.74 | 11 % | 0.64 / 6.09 | 36 % |
+| original, every spacing x 1.45 | 2.02 / 12.64 | 80 % | 1.28 / 8.12 | 59 % |
+| 260 ft | 3.31 / 10.66 | 87 % | 1.65 / 8.31 | 68 % |
+
+- **Judged by a mesh that shares no fine cells with either, the corridor is as good as the original in
+  deep water**, with half the cells and a third of the time. Two fine meshes still differ by a third of
+  a foot in the median.
+- The judge and the corridor have the same coarse cells outside, which favours the corridor there.
 
 ### How far to trust this
 
