@@ -8,6 +8,24 @@ use std::path::Path;
 const SERIES: &str =
     "Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series/2D Flow Areas";
 
+const SUMMARY: &str =
+    "Results/Unsteady/Output/Output Blocks/Base Output/Summary Output/2D Flow Areas";
+
+/// The area called `wanted`, or the only one of the file.
+pub fn pick_area(path: &Path, wanted: Option<&str>) -> Result<String, String> {
+    if let Some(a) = wanted {
+        return Ok(a.to_string());
+    }
+    let mut names = reader::area_names(path).map_err(|e| e.to_string())?;
+    if names.len() != 1 {
+        return Err(format!(
+            "{} has areas {names:?}: choose one with --area",
+            path.display()
+        ));
+    }
+    Ok(names.remove(0))
+}
+
 /// One 2D flow area, open for reading saved states.
 pub struct Area {
     file: Hdf,
@@ -105,6 +123,21 @@ impl Area {
             face_crest: self.file.read(&join(&g, "Faces Minimum Elevation"))?,
             gravity,
         })
+    }
+
+    /// Vertices of the area's perimeter.
+    pub fn perimeter(&self) -> Result<Vec<[f64; 2]>, ExportError> {
+        let p: Vec<f64> = self
+            .file
+            .read(&join(&join(BASE, &self.name), "Perimeter"))?;
+        Ok(p.as_chunks::<2>().0.to_vec())
+    }
+
+    /// Highest water level of each cell over all steps of the run.
+    pub fn max_stage(&self) -> Result<Vec<f64>, ExportError> {
+        let g = join(SUMMARY, &self.name);
+        self.file
+            .row(&join(&g, "Maximum Water Surface"), 0, self.mesh.n_cells)
     }
 
     /// Water surface of the cells and velocity of the faces at output row `row`.

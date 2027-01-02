@@ -13,6 +13,7 @@
 
 pub mod conformance;
 pub mod contract;
+pub mod corridor;
 pub mod export;
 pub mod face_centric;
 pub mod fixture;

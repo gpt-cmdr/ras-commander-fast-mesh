@@ -1,5 +1,6 @@
 use ras_commander_fast_mesh::conformance::{self, Outcome};
 use ras_commander_fast_mesh::contract::{self, CliError, ErrorCode};
+use ras_commander_fast_mesh::corridor;
 use ras_commander_fast_mesh::export;
 use ras_commander_fast_mesh::face_centric::{self, FaceCentricInput};
 use ras_commander_fast_mesh::fixture::ReferenceFixture;
@@ -504,6 +505,9 @@ fn run(args: &[String]) -> Result<bool, CliError> {
     if let Some(result) = lts_cost::cli::run(args) {
         return result;
     }
+    if let Some(result) = corridor::cli::run(args) {
+        return result;
+    }
     if let Some(result) = pipeline::cli::run(args) {
         return result;
     }
@@ -770,9 +774,10 @@ fn run_research(args: &[String]) -> Result<bool, String> {
         }
         _ => {
             println!(
-                "{USAGE}{}\n{}\nEnd to end (writing needs the `hdf5` feature):\n{}",
+                "{USAGE}{}\n{}\n{}\nEnd to end (writing needs the `hdf5` feature):\n{}",
                 export::cli::USAGE,
                 lts_cost::cli::USAGE,
+                corridor::cli::USAGE,
                 pipeline::cli::USAGE
             );
             Ok(args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h"))
